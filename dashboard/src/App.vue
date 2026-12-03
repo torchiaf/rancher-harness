@@ -300,12 +300,12 @@ async function onCreated(id: string): Promise<void> {
           class="empty"
         >
           <img
-            src="/assets/rancher-cow-light.svg"
+            :src="'assets/rancher-cow-light.svg'"
             alt=""
             class="empty-logo logo-light"
           >
           <img
-            src="/assets/rancher-cow-dark.svg"
+            :src="'assets/rancher-cow-dark.svg'"
             alt=""
             class="empty-logo logo-dark"
           >

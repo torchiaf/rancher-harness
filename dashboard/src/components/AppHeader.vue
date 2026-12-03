@@ -17,12 +17,12 @@ defineEmits<{ navigate: [view: View]; newRun: [] }>();
         <!-- Official Rancher icon (rancher/dashboard shell/assets/images/pl/half-logo.svg) -->
         <img
           class="logo logo-light"
-          src="/assets/rancher-cow-light.svg"
+          :src="'assets/rancher-cow-light.svg'"
           alt="Rancher"
         >
         <img
           class="logo logo-dark"
-          src="/assets/rancher-cow-dark.svg"
+          :src="'assets/rancher-cow-dark.svg'"
           alt="Rancher"
         >
       </a>

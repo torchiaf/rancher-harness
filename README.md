@@ -55,7 +55,7 @@ The theme toggle offers light, dark and auto (which follows the OS).
 ## Deploying to Rancher (Helm)
 
 The harness also runs as an application in a Rancher (or any Kubernetes) cluster: one pod with the dashboard and the
-orchestrator, exposed through an Ingress. Running it locally (above) does not change.
+orchestrator, opened through Rancher. Running it locally (above) does not change.
 
 - **Image**: [`Dockerfile`](./Dockerfile) – Node 24, the engine and dashboard, `git`, `gh` and the agent CLIs (build arg
   `AGENT_CLIS`). It contains no configuration. A tag `v1.2.3` publishes `ghcr.io/<owner>/rancher-harness:1.2.3` and the
@@ -69,7 +69,8 @@ orchestrator, exposed through an Ingress. Running it locally (above) does not ch
 | ConfigMap `<release>-settings` | runner defaults (`settings.json`) and the non-sensitive settings declared in the config | read and written through the Kubernetes API |
 | Secret `<release>-secrets` | the secret settings declared in the config (tokens, passwords) and the MCP OAuth tokens | read and written through the Kubernetes API |
 | PVC `<release>-data` | runs, CLI logins, the target checkout (the config's `target.repo`, cloned on first start) | mounted at `/data` |
-| Ingress | the dashboard, behind HTTP basic auth by default | the link Rancher shows |
+| Service `<release>-rancher-harness` | the dashboard | opened through Rancher's service proxy (below) |
+| Ingress (optional, `ingress.enabled`) | the dashboard on a host of its own, behind HTTP basic auth by default | the link Rancher shows in Service Discovery → Ingresses |
 
 Install it with your configuration's git repository and your settings file – the same `harness.settings.json` you
 use locally:
@@ -77,10 +78,27 @@ use locally:
 ```bash
 helm install harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y.z> -n rancher-harness --create-namespace \
   --set config.git.url=https://github.com/<owner>/<my-harness-config> \
-  --set-file settingsFile=./harness.settings.json \
-  --set ingress.host=harness.<ingress-ip>.sslip.io
+  --set-file settingsFile=./harness.settings.json
+```
 
-# Basic auth password:
+**Opening the dashboard.** Rancher serves it through its service proxy, behind Rancher's own login and permissions – no
+Ingress, hostname or DNS needed (the install notes print the URL):
+
+```text
+https://<rancher>/k8s/clusters/<cluster-id>/api/v1/namespaces/rancher-harness/services/http:harness-rancher-harness:80/proxy/
+```
+
+`<cluster-id>` is `local` for Rancher's own cluster, else the `c-xxxxx` in the cluster's URL. The dashboard uses relative
+URLs only, so it works under that path. To give it a host of its own, enable the Ingress with a name that resolves to the
+cluster's ingress controller – e.g. a subdomain of the Rancher host when that is an sslip.io name – and, with
+cert-manager, a certificate:
+
+```bash
+helm install … --set ingress.enabled=true --set ingress.host=harness.<rancher-ip>.sslip.io \
+  --set 'ingress.annotations.cert-manager\.io/cluster-issuer=letsencrypt-prod' \
+  --set 'ingress.tls[0].secretName=harness-tls' --set 'ingress.tls[0].hosts[0]=harness.<rancher-ip>.sslip.io'
+
+# its basic auth password (ingress-nginx; Traefik ignores these annotations):
 kubectl -n rancher-harness get secret harness-rancher-harness-basic-auth -o jsonpath='{.data.password}' | base64 -d
 ```
 
@@ -103,8 +121,7 @@ configuration your `.env` points to as `config.files`, and your `harness.setting
 `target` path is ignored in the cluster). Then:
 
 ```bash
-helm install harness ./chart/rancher-harness -n rancher-harness --create-namespace -f chart.values.json \
-  --set ingress.host=harness.<ingress-ip>.sslip.io
+helm install harness ./chart/rancher-harness -n rancher-harness --create-namespace -f chart.values.json
 ```
 
 Several ConfigMaps are merged (e.g. one per team). Edits to them, in Rancher or with `kubectl apply`, restart the harness
@@ -128,12 +145,13 @@ declares `secret` (or whose name looks like a token or password) goes to the Sec
 within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects.
 
 `browserSidecar.enabled` adds a container with browsers to the pod (same network and data volume): a command runner on
-`$BROWSER_SIDECAR_URL` and Chrome's DevTools endpoint on `$BROWSER_CDP_URL`. `extraEnv` adds environment variables for
+`$BROWSER_SIDECAR_URL` (`http://127.0.0.1:7900`) and Chrome's DevTools endpoint on `$BROWSER_CDP_URL`
+(`http://127.0.0.1:9222`), for the configuration to use (e.g. with `${BROWSER_CDP_URL:-}` in `mcp.json`). `extraEnv` adds environment variables for
 the harness and its agents.
 
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
-`RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers, e.g. the Ingress host), `RANCHER_HARNESS_SETTINGS_BACKEND` /
+`RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
 `_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`. `GET /healthz` answers probes.
 
 ## Connecting to an LLM
@@ -381,7 +399,7 @@ Each agent declares what it needs in its `agent.json`, and only gets that (least
 
 - **`settings`**: `{ key, label, help?, secret? }`. The dashboard shows the fields on the agent's card in the **Agents** page, with its own Save button, next to the agent's MCP servers and their status; the CLI asks for them in `npm run setup` and shows their owners in `npm run settings`. Values are saved under `env` in `harness.settings.json`. Several agents may declare the same key; they share the value.
 - **`mcp`**: the MCP servers of `mcp/mcp.json` the agent uses. Each agent session gets an MCP config with only these servers.
-- **MCP server variables**: the `${VAR}` references in an `mcp.json` entry belong to that server, and so to the agents that use it. An entry can describe them with a harness-only `"settings"` field (same shape as above), which is shown on the server's row and removed before the config reaches the agent.
+- **MCP server variables**: the `${VAR}` references in an `mcp.json` entry belong to that server, and so to the agents that use it. An entry can describe them with a harness-only `"settings"` field (same shape as above), which is shown on the server's row and removed before the config reaches the agent. `${VAR:-default}` is different: the harness fills it in (the variable, else the default, which may be empty), it is not a setting, and it never leaves a server out – e.g. `"PLAYWRIGHT_MCP_CDP_ENDPOINT": "${BROWSER_CDP_URL:-}"` uses the chart's browser sidecar in Kubernetes and a local browser elsewhere.
 - **Scoping**: a variable declared by an agent or used by an MCP server is passed only to its owners. It is also removed from the environment other agents inherit from your shell. Runner logins and custom variables (Settings → Other environment variables) are not owned, so every agent gets them.
 
 A configuration documents what its agents and MCP servers own in its own README.

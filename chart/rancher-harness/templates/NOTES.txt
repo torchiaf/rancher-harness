@@ -8,11 +8,12 @@ Dashboard: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host 
 Basic auth user: {{ .Values.ingress.basicAuth.username }}
 Password: kubectl -n {{ .Release.Namespace }} get secret {{ include "rancher-harness.fullname" . }}-basic-auth -o jsonpath='{.data.password}' | base64 -d; echo
 {{- end }}
-{{- else }}
-
-Dashboard: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rancher-harness.fullname" . }} 4848:{{ .Values.service.port }}
-  then open http://localhost:4848
 {{- end }}
+
+Dashboard through Rancher (its login and permissions), from the Rancher URL:
+  https://<rancher>/k8s/clusters/{{ dig "cattle" "clusterId" "<cluster-id>" (.Values.global | default dict) }}/api/v1/namespaces/{{ .Release.Namespace }}/services/http:{{ include "rancher-harness.fullname" . }}:{{ .Values.service.port }}/proxy/
+  (<cluster-id> is "local" for Rancher's own cluster, else the c-xxxxx in the cluster's URL)
+Or: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rancher-harness.fullname" . }} 4848:{{ .Values.service.port }}, then http://localhost:4848
 
 Configuration:
   - Config bundle:                   ConfigMap(s) {{ include "rancher-harness.configMaps" . | fromJsonArray | join ", " }}   (mounted; the harness restarts to apply edits)

@@ -32,7 +32,7 @@ spec:
     {{- end }}
   {{- end }}
   rules:
-    - host: {{ .Values.ingress.host | quote }}
+    - host: {{ required "ingress.host is required with ingress.enabled (e.g. harness.<rancher-ip>.sslip.io)" .Values.ingress.host | quote }}
       http:
         paths:
           - path: /

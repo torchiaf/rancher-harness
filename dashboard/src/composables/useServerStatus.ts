@@ -16,7 +16,7 @@ export function useServerStatus({ pollMs = 2000, waitMs = 2000 } = {}) {
 
   async function poll(): Promise<void> {
     try {
-      const res = await fetch('/api/status', { cache: 'no-store' });
+      const res = await fetch('api/status', { cache: 'no-store' });
 
       if (!res.ok) throw new Error(String(res.status));
       const status = await res.json() as { bootId: string; restart: RestartInfo | null };
@@ -34,7 +34,7 @@ export function useServerStatus({ pollMs = 2000, waitMs = 2000 } = {}) {
 
   async function waitForBoot(): Promise<void> {
     try {
-      const res = await fetch('/healthz', { cache: 'no-store' });
+      const res = await fetch('healthz', { cache: 'no-store' });
       const health = res.ok ? await res.json() as { bootId?: string } : null;
 
       if (health?.bootId && health.bootId !== bootId) return location.reload();

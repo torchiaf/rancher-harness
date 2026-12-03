@@ -108,11 +108,12 @@ Create the name of the service account to use
 {{- default (printf "%s-secrets" (include "rancher-harness.fullname" .)) .Values.secrets.existingSecret }}
 {{- end }}
 
-{{/* Host headers the dashboard accepts besides localhost: the Ingress host and its TLS hosts. */}}
+{{/*
+Host headers the dashboard accepts. In the cluster the pod is only reached through its Service – Rancher's service proxy
+(behind Rancher's login) or the Ingress – whose Host headers vary, so any host is accepted.
+*/}}
 {{- define "rancher-harness.allowedHosts" -}}
-{{- $hosts := list .Values.ingress.host }}
-{{- range .Values.ingress.tls }}{{ $hosts = concat $hosts .hosts }}{{ end }}
-{{- $hosts | compact | uniq | join "," }}
+*
 {{- end }}
 
 {{/*

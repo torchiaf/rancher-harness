@@ -82,7 +82,8 @@ export class CommandRunner implements Runner {
   /**
    * Writes the MCP config for one agent session: servers connected through OAuth (McpOAuth) get their access token as
    * `Authorization: Bearer …`; a server whose config still references an unset `${VAR}` is left out instead of
-   * failing with a broken header. `servers` limits it to the agent's MCP servers. Harness-only fields (`oauth`,
+   * failing with a broken header. `${VAR:-default}` is filled in here – the variable, else the default (may be empty) –
+   * and never leaves a server out. `servers` limits it to the agent's MCP servers. Harness-only fields (`oauth`,
    * `settings`) are removed. Returns the file path (mode 600).
    */
   static async resolveMcpConfig(
@@ -98,7 +99,7 @@ export class CommandRunner implements Runner {
 
     for (const [name, entry] of Object.entries(config.mcpServers || {})) {
       if (only && !only.includes(name)) continue;
-      const server = McpConfig.forAgent(entry);
+      const server = CommandRunner.withDefaults(McpConfig.forAgent(entry), env);
       const token = server.url && tokenFor ? await tokenFor(name) : null;
 
       if (token) {
@@ -117,6 +118,15 @@ export class CommandRunner implements Runner {
     fs.writeFileSync(out, `${ JSON.stringify({ ...config, mcpServers: servers }, null, 2) }\n`, { mode: 0o600 });
 
     return out;
+  }
+
+  /** `${VAR:-default}` → the variable's value, else the default, in every string of an MCP server entry. */
+  static withDefaults<T>(value: T, env: Record<string, string | undefined>): T {
+    if (typeof value === 'string') return value.replace(/\$\{(\w+):-([^}]*)\}/g, (_m, k: string, d: string) => env[k] || d) as T;
+    if (Array.isArray(value)) return value.map((v) => CommandRunner.withDefaults(v, env)) as T;
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, CommandRunner.withDefaults(v, env)])) as T;
+
+    return value;
   }
 
   /** Replaces {placeholders} in each argument; unknown placeholders are kept. */

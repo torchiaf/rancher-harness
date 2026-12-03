@@ -94,7 +94,7 @@ test('MCP OAuth: a server that rejects dynamic registration gets an actionable e
   await assert.rejects(oauth.begin('remote', 'http://localhost/cb'), (e) => e instanceof OAuthError && /approved clients.*"oauth": \{ "clientId"/.test(e.message));
 });
 
-test('per-run MCP config: OAuth tokens become bearer headers, servers missing a variable are skipped, oauth is stripped', async() => {
+test('per-run MCP config: OAuth tokens become bearer headers, servers missing a variable are skipped, ${VAR:-default} is filled in, oauth is stripped', async() => {
   const dir = tmpDir('rh-mcpcfg-');
   const file = path.join(dir, 'mcp.json');
   const logs: string[] = [];
@@ -102,14 +102,15 @@ test('per-run MCP config: OAuth tokens become bearer headers, servers missing a 
   fs.writeFileSync(file, JSON.stringify({ mcpServers: {
     remote:     { type: 'http', url: 'https://remote/mcp', headers: { Authorization: 'Bearer ${REMOTE_TOKEN}' } },
     signedIn:   { type: 'http', url: 'https://x/mcp', headers: { Authorization: 'Bearer ${X_TOKEN}' }, oauth: { clientId: 'abc' } },
-    local:      { type: 'stdio', command: 'npx' }
+    local:      { type: 'stdio', command: 'npx', env: { ENDPOINT: '${CDP_URL:-}', MODE: '${MODE_X:-headless}', SET: '${SET_X:-no}' } }
   } }));
-  const out = await CommandRunner.resolveMcpConfig(file, {}, dir, { log: (l) => logs.push(l), tokenFor: async(s) => (s === 'signedIn' ? 'tok' : null) });
+  const out = await CommandRunner.resolveMcpConfig(file, { SET_X: 'yes' }, dir, { log: (l) => logs.push(l), tokenFor: async(s) => (s === 'signedIn' ? 'tok' : null) });
   const resolved = JSON.parse(fs.readFileSync(out, 'utf8')).mcpServers;
 
   assert.deepEqual(Object.keys(resolved), ['signedIn', 'local']);
   assert.equal(resolved.signedIn.headers.Authorization, 'Bearer tok');
   assert.equal(resolved.signedIn.oauth, undefined);
+  assert.deepEqual(resolved.local.env, { ENDPOINT: '', MODE: 'headless', SET: 'yes' });
   assert.equal(fs.statSync(out).mode & 0o777, 0o600);
   assert.deepEqual(logs, ['MCP servers signed in with OAuth: signedIn', 'MCP servers skipped: remote (REMOTE_TOKEN not set)']);
 });

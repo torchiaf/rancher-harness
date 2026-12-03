@@ -35,17 +35,21 @@ service:
   type: ClusterIP
   port: 80
 
-# The dashboard. Rancher shows the Ingress host as a link in Service Discovery → Ingresses.
+# The dashboard is always reachable through Rancher's service proxy, behind Rancher's own login and RBAC (no Ingress):
+#   https://<rancher>/k8s/clusters/<cluster-id>/api/v1/namespaces/<namespace>/services/http:<release>-rancher-harness:80/proxy/
+# An Ingress adds a host of its own; Rancher shows it as a link in Service Discovery → Ingresses.
 ingress:
-  enabled: true
+  enabled: false
   # Empty = the cluster's default IngressClass (nginx on RKE2, traefik on k3s).
   className: ""
-  # Use a name that resolves to the cluster's ingress, e.g. rancher-harness.<node-ip>.sslip.io.
-  host: rancher-harness.local
+  # A name that resolves to the cluster's ingress controller, e.g. a subdomain of the Rancher host when that is an
+  # sslip.io name: harness.<rancher-ip>.sslip.io.
+  host: ""
+  # e.g. cert-manager.io/cluster-issuer: letsencrypt-prod (with tls below)
   annotations: {}
   tls: []
   #  - secretName: rancher-harness-tls
-  #    hosts: [rancher-harness.local]
+  #    hosts: [harness.<rancher-ip>.sslip.io]
   # The dashboard has no login of its own and can start agents with your tokens: keep it behind HTTP basic auth.
   # Works with ingress-nginx annotations; with another controller, protect the Ingress another way.
   basicAuth:

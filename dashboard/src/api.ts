@@ -35,21 +35,21 @@ const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<
 const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
 
 export const api = {
-  config:    () => request<DashboardConfig>('/api/config'),
-  runs:      () => request<RunState[]>('/api/runs'),
-  startRun:  (body: NewRunRequest) => post<{ id: string }>('/api/runs', body),
-  cancelRun: (id: string) => post<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }/cancel`, {}),
-  rerunRun:  (id: string, step: string, prompt: string) => post<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt }),
-  deleteRun: (id: string, force = false) => request<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
-  eventsUrl: (id: string) => `/api/runs/${ encodeURIComponent(id) }/events`,
-  settings:       () => request<SettingsView>('/api/settings'),
-  saveSettings:   (update: SettingsUpdate) => send<SettingsView>('PUT', '/api/settings', update),
-  testConnection: (runner: string, live: boolean) => post<ConnectionResult>('/api/settings/test', { runner, live }),
-  mcpServers:     () => request<McpServerView[]>('/api/mcp'),
-  mcpConnect:     (name: string) => post<{ url: string }>(`/api/mcp/${ encodeURIComponent(name) }/connect`, {}),
-  mcpDisconnect:  (name: string) => request<{ ok: boolean }>(`/api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
+  config:    () => request<DashboardConfig>('api/config'),
+  runs:      () => request<RunState[]>('api/runs'),
+  startRun:  (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
+  cancelRun: (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
+  rerunRun:  (id: string, step: string, prompt: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt }),
+  deleteRun: (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
+  eventsUrl: (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
+  settings:       () => request<SettingsView>('api/settings'),
+  saveSettings:   (update: SettingsUpdate) => send<SettingsView>('PUT', 'api/settings', update),
+  testConnection: (runner: string, live: boolean) => post<ConnectionResult>('api/settings/test', { runner, live }),
+  mcpServers:     () => request<McpServerView[]>('api/mcp'),
+  mcpConnect:     (name: string) => post<{ url: string }>(`api/mcp/${ encodeURIComponent(name) }/connect`, {}),
+  mcpDisconnect:  (name: string) => request<{ ok: boolean }>(`api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
   async file(id: string, file: string): Promise<string | null> {
-    const res = await fetch(`/api/runs/${ encodeURIComponent(id) }/files/${ file }`);
+    const res = await fetch(`api/runs/${ encodeURIComponent(id) }/files/${ file }`);
 
     return res.ok ? res.text() : null;
   }

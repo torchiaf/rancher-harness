@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: >-
     Runs the configured pipeline of AI agents on a GitHub issue. Runs take minutes: start one, then follow it with
-    waitForRun (waits up to a minute for progress) or getRunResult. Operations marked `x-mcp-tool` are also the tools
+    waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
     of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API.
 
     The API has no authentication of its own: locally it only answers localhost; in a cluster it is reached through
@@ -128,19 +128,22 @@ paths:
       - $ref: '#/components/parameters/RunId'
     get:
       operationId: waitForRun
-      summary: Wait (up to `seconds`, at most 60) for the run to make progress, then return its result
+      summary: Follow a run – wait until a step finishes or the run ends, then return only what changed
       description: >-
-        Returns as soon as the run's status or a step's status changes, or when the time is up – with the same body as
-        getRunResult. Call it again to keep following a running run.
+        Returns the steps that finished since `since` (pass the previous call's `cursor`), the steps running now and the
+        run's status – as soon as there is a change or the run ended, at most `seconds` later. It never repeats what an
+        earlier call returned. Call it again with the new cursor until the status is passed, failed or cancelled, then
+        use getRunResult for the outputs.
       x-mcp-tool: true
       parameters:
-        - { name: seconds, in: query, description: 'Longest wait (1–60, default 30)', schema: { type: integer, minimum: 1, maximum: 60 } }
+        - { name: since, in: query, description: 'The cursor of the previous call (default: now)', schema: { type: string, format: date-time } }
+        - { name: seconds, in: query, description: 'Longest wait (1–240, default 240)', schema: { type: integer, minimum: 1, maximum: 240 } }
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/RunResult' }
+              schema: { $ref: '#/components/schemas/RunProgress' }
         '404': { $ref: '#/components/responses/Error' }
 
   /runs/{id}/events:
@@ -275,6 +278,28 @@ components:
           type: object
           description: The latest artifact of each step, by step id
           additionalProperties: { type: object }
+
+    RunProgress:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, running, passed, failed, cancelled] }
+        error: { type: string }
+        cursor: { type: string, format: date-time, description: Pass it as `since` to the next call }
+        changes:
+          type: array
+          description: The steps that finished since `since`, oldest first
+          items:
+            type: object
+            properties:
+              step: { type: string }
+              title: { type: string }
+              status: { type: string }
+              iteration: { type: integer }
+              summary: { type: string }
+              error: { type: string }
+              at: { type: string, format: date-time }
+        running: { type: array, items: { type: string }, description: The steps running now }
 
     RunState:
       type: object

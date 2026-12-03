@@ -198,11 +198,19 @@ test('API v1: OpenAPI spec, 202 + Location, Idempotency-Key, result, wait and th
 
   assert.equal(again.status, 200, 'the same Idempotency-Key returns the run it started');
   assert.equal((await again.json() as { id: string }).id, created.id);
-  let result: { status: string; outputs: Record<string, unknown> } = { status: 'running', outputs: {} };
+  // Follow the run with the cursor: each finished step is reported once, nothing is repeated.
+  const reported: string[] = [];
+  let progress = { status: 'running', cursor: new Date(0).toISOString(), changes: [] as { step: string; iteration: number }[] };
 
-  for (let i = 0; i < 20 && result.status === 'running'; i++) result = await (await fetch(`${ base }/api/v1/runs/${ created.id }/wait?seconds=2`)).json() as typeof result;
-  assert.equal(result.status, 'passed');
-  assert.deepEqual(result, await (await fetch(`${ base }${ created.links.result }`)).json());
+  for (let i = 0; i < 30 && !['passed', 'failed'].includes(progress.status); i++) {
+    progress = await (await fetch(`${ base }/api/v1/runs/${ created.id }/wait?seconds=5&since=${ progress.cursor }`)).json() as typeof progress;
+    reported.push(...progress.changes.map((c) => `${ c.step }#${ c.iteration }`));
+  }
+  assert.equal(progress.status, 'passed');
+  assert.equal(new Set(reported).size, reported.length, 'no change is reported twice');
+  const result = await (await fetch(`${ base }${ created.links.result }`)).json() as { status: string; steps: Record<string, unknown>; outputs: Record<string, unknown> };
+
+  assert.deepEqual(new Set(reported.map((r) => r.split('#')[0])), new Set(Object.keys(result.steps)), 'every step was reported');
   assert.equal((result.outputs.start as { summary: string }).summary, 'ok', 'outputs hold every step\'s artifact');
   for (let i = 0; i < 50 && !callbacks.length; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal((callbacks[0] as { id: string; status: string }).id, created.id);
@@ -223,12 +231,12 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   assert.ok(!('Idempotency-Key' in (startRun?.inputSchema.properties || {})), 'headers are not tool arguments');
   const text = (r: unknown) => ((r as { content: { text: string }[] }).content[0].text);
   const started = JSON.parse(text(await client.callTool({ name: 'startRun', arguments: { issue: 'https://github.com/example/repo/issues/10' } }))) as { id: string };
-  let result = { status: 'running' };
+  let progress = { status: 'running', cursor: new Date(0).toISOString() };
 
-  for (let i = 0; i < 20 && result.status === 'running'; i++) {
-    result = JSON.parse(text(await client.callTool({ name: 'waitForRun', arguments: { id: started.id, seconds: 2 } })));
+  for (let i = 0; i < 30 && progress.status === 'running'; i++) {
+    progress = JSON.parse(text(await client.callTool({ name: 'waitForRun', arguments: { id: started.id, since: progress.cursor, seconds: 5 } })));
   }
-  assert.equal(result.status, 'passed');
+  assert.equal(progress.status, 'passed');
   const missing = await client.callTool({ name: 'getRunResult', arguments: { id: '20200101-000000-dead' } });
 
   assert.equal(missing.isError, true);

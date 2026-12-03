@@ -15,7 +15,8 @@ import type { RunInputs, RunState } from '../../types.ts';
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
- * GET    /api/runs/:id/wait[?seconds] the result, once the run made progress (or after `seconds`, at most 60)
+ * GET    /api/runs/:id/wait[?since&seconds] the steps that finished since `since`, once one did or the run ended
+ *                                     (or after `seconds`, at most 240)
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
@@ -58,22 +59,31 @@ export class RunsController {
       if (!state) throw HttpError.notFound('run not found');
       res.json(RunResult.build(state, this.#repository));
     });
+    // Long-poll for a caller following a run (e.g. an agent through MCP): it returns only what is new since `since`
+    // (the previous call's cursor), as soon as a step finished or the run ended – at most `seconds` later, which
+    // stays under the 5-minute read timeout of MCP clients.
     router.get('/:id/wait', async(req, res) => {
-      const seconds = Math.max(1, Math.min(60, Number(req.query.seconds) || 30));
-      const progress = (s: RunState | null) => s && [s.status, ...Object.values(s.steps).map((st) => `${ st.id }:${ st.status }:${ st.iteration }`)].join('|');
-      const start = this.#repository.get(req.params.id);
-
-      if (!start) throw HttpError.notFound('run not found');
-      const before = progress(start);
+      const seconds = Math.max(1, Math.min(240, Number(req.query.seconds) || 240));
+      const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : new Date().toISOString();
       const deadline = Date.now() + seconds * 1000;
-      let state = start;
+      const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
+      // The cursor is taken before reading the state (minus a second for a write in progress): a step that finishes
+      // after the read is reported by the next call, never lost.
+      const read = () => ({ cursor: new Date(Date.now() - 1000).toISOString(), state: this.#repository.get(req.params.id) });
+      let { cursor, state } = read();
 
-      while (Date.now() < deadline && !req.socket.destroyed && !['passed', 'failed', 'cancelled'].includes(state.status)) {
-        await new Promise((r) => setTimeout(r, 500));
-        state = this.#repository.get(req.params.id) || state;
-        if (progress(state) !== before) break;
+      if (!state) throw HttpError.notFound('run not found');
+      let progress = RunResult.progress(state, since, cursor);
+
+      while (!progress.changes.length && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const next = read();
+
+        cursor = next.cursor;
+        state = next.state || state;
+        progress = RunResult.progress(state, since, cursor);
       }
-      res.json(RunResult.build(state, this.#repository));
+      res.json(progress);
     });
     router.delete('/:id', (req, res) => {
       const result = this.#runs.delete(req.params.id, { force: req.query.force === '1' });

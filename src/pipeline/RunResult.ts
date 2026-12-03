@@ -18,7 +18,40 @@ export interface RunResultView {
   outputs: Record<string, Artifact>;
 }
 
+/** What changed in a run since a moment: the steps that finished since then, for a caller following the run. */
+export interface RunProgressView {
+  id: string;
+  status: RunState['status'];
+  error?: string;
+  /** Pass it back as `since` to get only what happens next. */
+  cursor: string;
+  changes: { step: string; title: string; status: string; iteration: number; summary?: string; error?: string; at: string }[];
+  running: string[];
+}
+
+const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
+
 export class RunResult {
+  /** The steps that finished after `since` (oldest first), and the steps running now. */
+  static progress(state: RunState, since: string, cursor: string): RunProgressView {
+    const changes = Object.values(state.steps)
+      .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since)
+      .sort((a, b) => a.finishedAt!.localeCompare(b.finishedAt!))
+      .map((s) => ({
+        step: s.id, title: s.title, status: s.status, iteration: s.iteration, at: s.finishedAt!,
+        ...(s.summary ? { summary: s.summary } : {}), ...(s.error ? { error: s.error } : {})
+      }));
+
+    return {
+      id:      state.id,
+      status:  state.status,
+      ...(state.error ? { error: state.error } : {}),
+      cursor,
+      changes,
+      running: Object.values(state.steps).filter((s) => s.status === 'running').map((s) => s.id)
+    };
+  }
+
   static build(state: RunState, repository: RunRepository): RunResultView {
     const outputs: Record<string, Artifact> = {};
 

@@ -27,74 +27,26 @@ export interface RunProgressView {
   /** Pass it back as `since` to get only what happens next. */
   cursor: string;
   changes: { step: string; title: string; status: string; iteration: number; summary?: string; error?: string; at: string }[];
-  /** The steps running now, with their latest activity (the agent's log lines since the previous call). */
-  running: { step: string; title: string; iteration: number; log: string[] }[];
+  /** The steps running now, with the last lines of their agent's log, raw. */
+  running: { step: string; title: string; iteration: number; log: string }[];
 }
-
-/** Where a caller following a run is: a moment (steps finished after it are new) and how far each step log was read. */
-export interface ProgressCursor {
-  at: string;
-  logs: Record<string, number>;
-}
-
-/** Reads a run file (relative to the run folder) from a byte offset – or later, see `from`; null when it does not exist. */
-export type ReadFrom = (rel: string, offset: number) => { from: number; data: Buffer } | null;
 
 const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
 
 export class RunResult {
-  /** Most log lines reported per running step and call. */
-  static readonly LOG_LINES = 8;
-
-  /** `<ISO time>` or `<ISO time>~<log>:<offset>,…`; anything else (or nothing) means now. */
-  static parseCursor(value: unknown, now = new Date().toISOString()): ProgressCursor {
-    const [at, logs = ''] = typeof value === 'string' ? value.split('~') : [];
-
-    if (!at || Number.isNaN(Date.parse(at))) return { at: now, logs: {} };
-
-    return {
-      at:   new Date(at).toISOString(),
-      logs: Object.fromEntries(logs.split(',').map((e) => e.split(':')).filter(([k, v]) => k && /^\d+$/.test(v)).map(([k, v]) => [k, Number(v)]))
-    };
-  }
-
-  static formatCursor({ at, logs }: ProgressCursor): string {
-    const entries = Object.entries(logs).map(([k, v]) => `${ k }:${ v }`);
-
-    return entries.length ? `${ at }~${ entries.join(',') }` : at;
-  }
-
   /**
-   * The activity in a chunk of agent output: its complete, non-indented lines (what the agent says and the tools it
-   * calls), without the harness's own command lines (`$ …`) – indented lines are command bodies and tool output.
+   * The steps that finished after `since` (oldest first), and the steps running now with the last `logLines` lines of
+   * their log, raw. The returned cursor is the latest finish time in `state`: the state is saved as soon as a step
+   * finishes, so a step finishing later always gets a later time – nothing is lost or repeated.
    */
-  static activity(text: string): string[] {
-    return text.split('\n')
-      .filter((line) => line.trim() && !/^\s{2}/.test(line) && !line.startsWith('$ '))
-      .map((line) => line.trim().replace(/\s+/g, ' '))
-      .map((line) => (line.length > 200 ? `${ line.slice(0, 199) }…` : line));
-  }
-
-  /**
-   * The steps that finished after `since.at` (oldest first), and the steps running now with the log lines written
-   * after `since.logs`. `at` is the moment of the state read; the returned cursor continues from there.
-   */
-  static progress(state: RunState, since: ProgressCursor, at: string, readFrom?: ReadFrom): RunProgressView {
-    const logs: Record<string, number> = {};
+  static progress(state: RunState, since: string, readLog?: (rel: string) => string | null, logLines = 0): RunProgressView {
     const running = Object.values(state.steps).filter((s) => s.status === 'running').map((s) => {
-      const base = Orchestrator.fileBase(s.id, s.pass, s.iteration);
-      const offset = since.logs[base] || 0;
-      const chunk = readFrom?.(`logs/${ base }.log`, offset);
-      // Only complete lines: a line being written is reported by the next call.
-      const complete = chunk ? chunk.data.subarray(0, chunk.data.lastIndexOf(10) + 1) : Buffer.alloc(0);
+      const log = logLines ? readLog?.(`logs/${ Orchestrator.fileBase(s.id, s.pass, s.iteration) }.log`) || '' : '';
 
-      logs[base] = (chunk?.from ?? offset) + complete.length;
-
-      return { step: s.id, title: s.title, iteration: s.iteration, log: RunResult.activity(complete.toString('utf8')).slice(-RunResult.LOG_LINES) };
+      return { step: s.id, title: s.title, iteration: s.iteration, log: log.trimEnd().split('\n').slice(-logLines).join('\n') };
     });
-
     const changes = Object.values(state.steps)
-      .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since.at)
+      .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since)
       .sort((a, b) => a.finishedAt!.localeCompare(b.finishedAt!))
       .map((s) => ({
         step: s.id, title: s.title, status: s.status, iteration: s.iteration, at: s.finishedAt!,
@@ -105,7 +57,7 @@ export class RunResult {
       id:      state.id,
       status:  state.status,
       ...(state.error ? { error: state.error } : {}),
-      cursor: RunResult.formatCursor({ at, logs }),
+      cursor:  Object.values(state.steps).reduce((t, s) => (s.finishedAt && s.finishedAt > t ? s.finishedAt : t), since),
       changes,
       running
     };

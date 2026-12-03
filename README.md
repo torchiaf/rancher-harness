@@ -172,9 +172,9 @@ Other agents and services drive the harness through its API – the same one the
 
 - **REST**: `/api/v1/…`, described by [`openapi.yaml`](./openapi.yaml) (also served at `/api/v1/openapi.yaml` and
   `/api/v1/openapi.json`). Runs take minutes, so it is asynchronous: `POST /api/v1/runs` answers `202 Accepted` with the
-  run id and a `Location`; follow the run with `GET /api/v1/runs/{id}/wait?since=<cursor>` (returns only what is new
-  since the previous call's `cursor`: the steps that finished, and the running steps' latest log activity – as soon as a
-  step finished or the run ended, about every 30 s while there is activity, at most after 240 s), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
+  run id and a `Location`; follow the run with `GET /api/v1/runs/{id}/wait?since=<cursor>` (waits up to 240 s, or until the run ends, then
+  returns the steps that finished since the previous call's `cursor` and, with `logLines`, the end of the running steps'
+  logs – few, long calls, as an agent pays a turn for each), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
   every step in `outputs`), or the SSE stream `…/events`. Services can pass a `callbackUrl` (called with the result
   when the run ends, also after a rerun) and an `Idempotency-Key` header (a repeat returns the same run).
 - **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as

@@ -128,17 +128,17 @@ paths:
       - $ref: '#/components/parameters/RunId'
     get:
       operationId: waitForRun
-      summary: Follow a run – wait for progress (a step finished, new activity, the run ended), then return only what changed
+      summary: Follow a run – wait, then return the steps that finished meanwhile and the end of the running steps' logs
       description: >-
-        Returns the steps that finished since `since` (pass the previous call's `cursor`), the steps running now with
-        their latest activity (the agent's log lines written since the previous call) and the run's status. It returns
-        as soon as a step finished or the run ended, after about 30 seconds when the running steps have new activity, and
-        at most `seconds` later. It never repeats what an earlier call returned. Call it again with the new cursor until
-        the status is passed, failed or cancelled, then use getRunResult for the outputs.
+        Waits `seconds` (or less, if the run ends), then returns the steps that finished since `since` (pass the
+        previous call's `cursor`; a finished step is never returned twice), the steps running now with the last
+        `logLines` lines of their log (raw), and the run's status. Call it again with the new cursor until the status
+        is passed, failed or cancelled, then use getRunResult for the outputs.
       x-mcp-tool: true
       parameters:
-        - { name: since, in: query, description: 'The cursor of the previous call, as returned (default: now)', schema: { type: string } }
-        - { name: seconds, in: query, description: 'Longest wait (1–240, default 240)', schema: { type: integer, minimum: 1, maximum: 240 } }
+        - { name: since, in: query, description: 'The cursor of the previous call (default: now)', schema: { type: string, format: date-time } }
+        - { name: seconds, in: query, description: 'How long to wait, unless the run ends first (1–240, default 240)', schema: { type: integer, minimum: 1, maximum: 240 } }
+        - { name: logLines, in: query, description: 'How many of the last lines of each running step log to return (default 0)', schema: { type: integer, minimum: 0 } }
       responses:
         '200':
           description: OK
@@ -286,7 +286,7 @@ components:
         id: { type: string }
         status: { type: string, enum: [pending, running, passed, failed, cancelled] }
         error: { type: string }
-        cursor: { type: string, description: 'Pass it as `since` to the next call, unchanged (a time, plus how far each step log was read)' }
+        cursor: { type: string, format: date-time, description: Pass it as `since` to the next call }
         changes:
           type: array
           description: The steps that finished since `since`, oldest first
@@ -310,9 +310,8 @@ components:
               title: { type: string }
               iteration: { type: integer }
               log:
-                type: array
-                items: { type: string }
-                description: The agent's latest activity since the previous call (what it says, the tools it runs), oldest first
+                type: string
+                description: The last `logLines` lines of the step's agent log, raw
 
     RunState:
       type: object

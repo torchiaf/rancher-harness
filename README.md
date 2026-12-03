@@ -164,6 +164,26 @@ Environment the image and chart use – all optional, so local runs keep their d
 `_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
 (the folder of the per-run worktrees). `GET /healthz` answers probes.
 
+## API for other agents (REST + MCP)
+
+Other agents and services drive the harness through its API – the same one the dashboard uses:
+
+- **REST**: `/api/v1/…`, described by [`openapi.yaml`](./openapi.yaml) (also served at `/api/v1/openapi.yaml` and
+  `/api/v1/openapi.json`). Runs take minutes, so it is asynchronous: `POST /api/v1/runs` answers `202 Accepted` with the
+  run id and a `Location`; follow the run with `GET /api/v1/runs/{id}/wait?seconds=…` (returns as soon as a step or the
+  run changes, at most 60 s), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
+  every step in `outputs`), or the SSE stream `…/events`. Services can pass a `callbackUrl` (called with the result
+  when the run ends, also after a rerun) and an `Idempotency-Key` header (a repeat returns the same run).
+- **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as
+  tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`, `getRunFile` – and
+  a tool call is the same REST request, so the REST API and the MCP tools share one contract.
+
+Any MCP client – a coding agent, or an AI assistant that takes its tools from MCP servers – can use the harness this way:
+its MCP URL is `<harness>/mcp`.
+
+Without authentication of its own, the API is reached locally on localhost only, and in a cluster through Rancher's
+service proxy (Rancher login or `Authorization: Bearer <Rancher API token>`) or, for clients in the cluster, through its Service.
+
 ## Connecting to an LLM
 
 The pipeline runs each step in a coding agent CLI: GitHub Copilot CLI or Claude Code. Install one and log in once (`copilot` → `/login`, or `claude`). Then point the harness at it:
@@ -280,7 +300,8 @@ src/
   pipeline/
     HarnessGraphBuilder.ts       LangGraph StateGraph (nodes, joins, loop gate, retry/timeout policies)
     Orchestrator.ts              graph hooks: prompts, runner calls, artifact validation, state + events
-    RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them
+    RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them; callbacks, idempotency
+    RunResult.ts                 a run's outcome for API callers (status, steps, every step's latest artifact)
     Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), created and removed with the run
     dag.ts                       downstream() / directDependencies() helpers
   runners/
@@ -297,7 +318,8 @@ src/
     RunStore.ts                  writes one run folder (.runs/<id>/…)
     RunRepository.ts             lists/reads/cancels/deletes runs, path-traversal safe
   server/                        Express app
-    DashboardServer.ts           app assembly, listen/close, static Vue app
+    DashboardServer.ts           app assembly (/api, /api/v1, /mcp), listen/close, static Vue app
+    McpEndpoint.ts               /mcp: the x-mcp-tool operations of openapi.yaml as MCP tools, calling the REST API
     controllers/                 ConfigController, SettingsController, RunsController, McpController (one Router each)
     RunEventStream.ts            Server-Sent Events: tails events.jsonl + state.json
     middleware.ts                localhost-only, JSON-only POST/PUT, no-store, JSON errors
@@ -308,6 +330,7 @@ src/
 dashboard/               Vue 3 + Vite app (src/App.vue, components/, composables/, styles/theme.css) → dist/
 scripts/sync-rancher-theme.ts   regenerates the SUSE theme + cow logo from rancher/dashboard
 test/                    node:test suites
+openapi.yaml             the REST API (/api/v1) and which operations are MCP tools
 Dockerfile               the container image (dashboard + orchestrator + agent CLIs, no configuration)
 chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMaps)
 .github/workflows/       ci.yml (checks), release.yml (v* tag → image + chart on GHCR)

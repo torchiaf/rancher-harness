@@ -1,0 +1,286 @@
+openapi: 3.1.0
+info:
+  title: Rancher Harness API
+  version: 1.0.0
+  description: >-
+    Runs the configured pipeline of AI agents on a GitHub issue. Runs take minutes: start one, then follow it with
+    waitForRun (waits up to a minute for progress) or getRunResult. Operations marked `x-mcp-tool` are also the tools
+    of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API.
+
+    The API has no authentication of its own: locally it only answers localhost; in a cluster it is reached through
+    Rancher's service proxy, with Rancher's login or an API token (Authorization: Bearer <token>).
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+# Relative to this document, so it works behind any path prefix (e.g. Rancher's service proxy).
+servers:
+  - url: .
+security: []
+
+paths:
+  /config:
+    get:
+      operationId: getPipeline
+      summary: The pipeline – its steps, agents, run inputs and defaults
+      x-mcp-tool: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+
+  /runs:
+    get:
+      operationId: listRuns
+      summary: List runs, newest first
+      x-mcp-tool: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RunState' } }
+    post:
+      operationId: startRun
+      summary: Start a run on a GitHub issue
+      description: Returns at once with the run id (202); the run takes minutes. Follow it with waitForRun or getRunResult.
+      x-mcp-tool: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: A key of the caller for this request – repeating it returns the run it started (200) instead of a new one
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartRun' }
+      responses:
+        '202':
+          description: Started
+          headers:
+            Location: { description: The run, schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunCreated' }
+        '200':
+          description: The run an earlier request with the same Idempotency-Key started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunCreated' }
+        '400': { $ref: '#/components/responses/Error' }
+      callbacks:
+        runFinished:
+          '{$request.body#/callbackUrl}':
+            post:
+              summary: Sent when the run ends (passed, failed or cancelled) – also after a rerun; retried up to 3 times
+              requestBody:
+                content:
+                  application/json:
+                    schema: { $ref: '#/components/schemas/RunResult' }
+              responses:
+                '2XX': { description: Received }
+
+  /runs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      operationId: getRun
+      summary: The full state of a run (steps, history, iterations, reruns)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunState' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteRun
+      summary: Delete a finished run
+      parameters:
+        - { name: force, in: query, description: '1 – also a run still marked running', schema: { type: string, enum: ['1'] } }
+      responses:
+        '200': { description: Deleted }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/result:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      operationId: getRunResult
+      summary: The outcome of a run – its status, each step's status and summary, and the latest artifact of every step
+      description: >-
+        status is pending or running until the run ends with passed, failed or cancelled. `outputs` holds the agents'
+        structured results by step id (e.g. a pull request URL).
+      x-mcp-tool: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/wait:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      operationId: waitForRun
+      summary: Wait (up to `seconds`, at most 60) for the run to make progress, then return its result
+      description: >-
+        Returns as soon as the run's status or a step's status changes, or when the time is up – with the same body as
+        getRunResult. Call it again to keep following a running run.
+      x-mcp-tool: true
+      parameters:
+        - { name: seconds, in: query, description: 'Longest wait (1–60, default 30)', schema: { type: integer, minimum: 1, maximum: 60 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      operationId: streamRunEvents
+      summary: Server-Sent Events – the run's state and events as they happen
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      operationId: cancelRun
+      summary: Cancel a running run
+      x-mcp-tool: true
+      responses:
+        '202': { description: Cancel requested }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/rerun:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      operationId: rerunRun
+      summary: Restart a run from one of its steps, optionally with a new prompt for the steps that run again
+      x-mcp-tool: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step]
+              properties:
+                step: { type: string, description: Id of the step to restart from (see getPipeline) }
+                prompt: { type: string, description: 'New run prompt, replacing the previous one' }
+      responses:
+        '202': { description: Restarted }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/files/{path}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - { name: path, in: path, required: true, description: 'Path inside the run folder, may contain "/"', schema: { type: string } }
+    get:
+      operationId: getRunFile
+      summary: >-
+        A file of the run – SUMMARY.md, prompts/<step>-<iteration>.md, artifacts/<step>-<iteration>.json|md,
+        logs/<step>-<iteration>.log
+      x-mcp-tool: true
+      responses:
+        '200': { description: The file }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /status:
+    get:
+      operationId: getStatus
+      summary: Process status – boot id and a pending restart
+      responses:
+        '200': { description: OK }
+
+components:
+  parameters:
+    RunId:
+      name: id
+      in: path
+      required: true
+      description: Run id, e.g. 20261203-143919-05f8
+      schema: { type: string }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    StartRun:
+      type: object
+      required: [issue]
+      properties:
+        issue: { type: string, format: uri, description: URL of the GitHub issue to implement }
+        notes: { type: string, description: Extra instructions for every agent (the run prompt) }
+        title: { type: string, description: Run title }
+        runner: { type: string, description: Agent runner (default – the configured one; see getPipeline) }
+        maxIterations: { type: integer, minimum: 1, maximum: 10, description: Cap of the implement ⇄ test loop }
+        inputs:
+          type: object
+          description: 'Run inputs declared by the pipeline (see getPipeline `inputs`), e.g. { "designLinks": ["https://…"] }'
+          additionalProperties: true
+        callbackUrl:
+          type: string
+          format: uri
+          description: For services – called with the run's result (POST, RunResult) when the run ends. Agents use waitForRun instead.
+
+    RunCreated:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string }
+        links: { type: object, additionalProperties: { type: string } }
+
+    RunResult:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, running, passed, failed, cancelled] }
+        error: { type: string }
+        summary: { type: string }
+        inputs: { type: object }
+        iteration: { type: integer }
+        steps:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status: { type: string }
+              iteration: { type: integer }
+              summary: { type: string }
+              error: { type: string }
+        outputs:
+          type: object
+          description: The latest artifact of each step, by step id
+          additionalProperties: { type: object }
+
+    RunState:
+      type: object
+      description: The full run state
+
+    Error:
+      type: object
+      properties:
+        error: { type: string }

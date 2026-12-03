@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { Orchestrator } from './Orchestrator.ts';
 import { Workspaces } from './Workspaces.ts';
+import { RunResult } from './RunResult.ts';
+import fs from 'node:fs';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { RunnerFactory } from '../runners/RunnerFactory.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
@@ -18,7 +20,14 @@ export interface StartOptions {
   runnerName?: string;
   targetPath?: string;
   limits?: Partial<Limits>;
+  /** Called with the run's result (POST, JSON) whenever the run ends – also after a rerun. */
+  callbackUrl?: string;
+  /** A caller's key for this request: starting again with the same key returns the same run. */
+  idempotencyKey?: string;
 }
+
+/** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
+export interface RunRequest { callbackUrl?: string; idempotencyKey?: string }
 
 export interface StartedRun {
   orchestrator: Orchestrator;
@@ -66,7 +75,7 @@ export class RunManager {
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
-  start({ inputs, runnerName, targetPath, limits = {} }: StartOptions): StartedRun {
+  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
     const name = runnerName || defaults.runner;
@@ -74,6 +83,8 @@ export class RunManager {
     if (!this.#runners.has(name)) throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
     this.#checkRequired(name, settings);
     const store = this.repository.create();
+
+    if (callbackUrl || idempotencyKey) store.writeFile(RunManager.REQUEST_FILE, JSON.stringify({ callbackUrl, idempotencyKey } satisfies RunRequest));
     const base = path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target);
     // An explicit target path (CLI --target) is used as is; otherwise each run may get its own workspace.
     const target = this.workspaces && !targetPath ? this.workspaces.dirFor(store.runId) : base;
@@ -175,9 +186,49 @@ export class RunManager {
     };
   }
 
+  static readonly REQUEST_FILE = 'request.json';
+
+  /** The caller's request details of a run (callback, idempotency key), if any. */
+  request(id: string): RunRequest {
+    const file = this.repository.file(id, RunManager.REQUEST_FILE);
+
+    try {
+      return file ? JSON.parse(fs.readFileSync(file, 'utf8')) as RunRequest : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** The run started with this idempotency key, if any. */
+  findByIdempotencyKey(key: string): RunState | null {
+    return this.repository.list().find((r) => this.request(r.id).idempotencyKey === key) || null;
+  }
+
+  /** POSTs the run's result to its callbackUrl (3 attempts); a failed callback never affects the run. */
+  async #notify(state: RunState): Promise<void> {
+    const { callbackUrl } = this.request(state.id);
+
+    if (!callbackUrl) return;
+    const body = JSON.stringify(RunResult.build(state, this.repository));
+
+    for (const delay of [0, 2000, 10_000]) {
+      await new Promise((r) => setTimeout(r, delay));
+      try {
+        const res = await fetch(callbackUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(10_000) });
+
+        if (res.ok) return;
+      } catch {
+        // retried below
+      }
+    }
+    console.warn(`run ${ state.id }: callback ${ callbackUrl } failed`);
+  }
+
   #launch(orchestrator: Orchestrator, store: RunStore): StartedRun {
     // Start on the next tick so callers can attach event listeners before the first event fires.
     const done = new Promise<void>((resolve) => setImmediate(resolve)).then(() => orchestrator.run());
+
+    done.then((state) => this.#notify(state)).catch(() => {});
     const run: StartedRun = { orchestrator, store, done };
 
     this.#active.set(store.runId, run);

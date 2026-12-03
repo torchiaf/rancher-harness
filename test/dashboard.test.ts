@@ -6,6 +6,8 @@ import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
 import type { Runner } from '../src/types.ts';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const instant: Runner = {
   async execute(ctx) {
@@ -27,7 +29,7 @@ test('dashboard API launches runs and guards host, content-type and file access'
 
   const created = await post({ issue: 'https://github.com/example/repo/issues/7', inputs: { links: 'https://example.com/a\nhttps://example.com/b' } });
 
-  assert.equal(created.status, 201);
+  assert.equal(created.status, 202);
   const { id } = await created.json() as { id: string };
 
   const status = async() => ((await (await fetch(`${ base }/api/runs/${ id }`)).json()) as { status: string }).status;
@@ -109,10 +111,10 @@ test('a run does not start while an agent of the pipeline misses a required sett
 
   assert.equal(refused.status, 400);
   assert.match(((await refused.json()) as { error: string }).error, /Required settings are not set: Reporter – REPORT_URL/);
-  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'simulate' })).status, 201, 'the simulate runner needs no settings');
+  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'simulate' })).status, 202, 'the simulate runner needs no settings');
 
   await fetch(`${ base }/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ env: { REPORT_URL: 'https://r' } }) });
-  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'cli-a' })).status, 201);
+  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'cli-a' })).status, 202);
 });
 
 test('/healthz answers Kubernetes probes, whatever their Host header', async(t) => {
@@ -162,4 +164,73 @@ test('a config change detected in a ConfigMap-style volume restarts the process 
   release();
   for (let i = 0; i < 100 && !exited.length; i++) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(exited, [0]);
+});
+
+test('API v1: OpenAPI spec, 202 + Location, Idempotency-Key, result, wait and the completion callback', async(t) => {
+  const callbacks: Record<string, unknown>[] = [];
+  const hook = http.createServer((req, res) => {
+    let body = '';
+
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      callbacks.push(JSON.parse(body));
+      res.end();
+    });
+  });
+
+  await new Promise<void>((r) => hook.listen(0, '127.0.0.1', r));
+  t.after(() => hook.close());
+  const { base } = await startServer(t, { runner: instant });
+  const spec = await (await fetch(`${ base }/api/v1/openapi.json`)).json() as { paths: Record<string, Record<string, { operationId: string }>> };
+
+  assert.equal(spec.paths['/runs'].post.operationId, 'startRun');
+  const start = () => fetch(`${ base }/api/v1/runs`, {
+    method:  'POST',
+    headers: { 'content-type': 'application/json', 'idempotency-key': 'job-1' },
+    body:    JSON.stringify({ issue: 'https://github.com/example/repo/issues/9', callbackUrl: `http://127.0.0.1:${ (hook.address() as { port: number }).port }/done` })
+  });
+  const first = await start();
+  const created = await first.json() as { id: string; links: { result: string } };
+
+  assert.equal(first.status, 202);
+  assert.equal(first.headers.get('location'), `/api/v1/runs/${ created.id }`);
+  const again = await start();
+
+  assert.equal(again.status, 200, 'the same Idempotency-Key returns the run it started');
+  assert.equal((await again.json() as { id: string }).id, created.id);
+  let result: { status: string; outputs: Record<string, unknown> } = { status: 'running', outputs: {} };
+
+  for (let i = 0; i < 20 && result.status === 'running'; i++) result = await (await fetch(`${ base }/api/v1/runs/${ created.id }/wait?seconds=2`)).json() as typeof result;
+  assert.equal(result.status, 'passed');
+  assert.deepEqual(result, await (await fetch(`${ base }${ created.links.result }`)).json());
+  assert.equal((result.outputs.start as { summary: string }).summary, 'ok', 'outputs hold every step\'s artifact');
+  for (let i = 0; i < 50 && !callbacks.length; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal((callbacks[0] as { id: string; status: string }).id, created.id);
+  assert.equal((callbacks[0] as { status: string }).status, 'passed');
+});
+
+test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and calls the REST API', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const client = new Client({ name: 'test-agent', version: '1' });
+
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${ base }/mcp`)));
+  t.after(() => client.close());
+  const { tools } = await client.listTools();
+  const startRun = tools.find((tool) => tool.name === 'startRun');
+
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['cancelRun', 'getPipeline', 'getRunFile', 'getRunResult', 'listRuns', 'rerunRun', 'startRun', 'waitForRun']);
+  assert.deepEqual(startRun?.inputSchema.required, ['issue']);
+  assert.ok(!('Idempotency-Key' in (startRun?.inputSchema.properties || {})), 'headers are not tool arguments');
+  const text = (r: unknown) => ((r as { content: { text: string }[] }).content[0].text);
+  const started = JSON.parse(text(await client.callTool({ name: 'startRun', arguments: { issue: 'https://github.com/example/repo/issues/10' } }))) as { id: string };
+  let result = { status: 'running' };
+
+  for (let i = 0; i < 20 && result.status === 'running'; i++) {
+    result = JSON.parse(text(await client.callTool({ name: 'waitForRun', arguments: { id: started.id, seconds: 2 } })));
+  }
+  assert.equal(result.status, 'passed');
+  const missing = await client.callTool({ name: 'getRunResult', arguments: { id: '20200101-000000-dead' } });
+
+  assert.equal(missing.isError, true);
+  assert.match(text(missing), /HTTP 404/);
 });

@@ -36,7 +36,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dashboard/dist ./dashboard/dist
 COPY src ./src
 COPY tools ./tools
-COPY langgraph.json ./
+COPY langgraph.json openapi.yaml ./
 
 RUN mkdir -p /data /config && chown node:node /data /config
 USER node

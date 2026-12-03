@@ -2,15 +2,20 @@ import { Router, type Request } from 'express';
 import { HttpError } from '../HttpError.ts';
 import { RunInputParser } from '../../pipeline/RunInputParser.ts';
 import { RunEventStream } from '../RunEventStream.ts';
+import { RunResult } from '../../pipeline/RunResult.ts';
 import { RunRepository } from '../../storage/RunRepository.ts';
 import { RerunRejected } from '../../errors.ts';
 import type { RunManager } from '../../pipeline/RunManager.ts';
-import type { RunInputs } from '../../types.ts';
+import type { RunInputs, RunState } from '../../types.ts';
 
 /**
+ * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs                    list runs (newest first)
- * POST   /api/runs                    start a run { issue, notes?, title?, runner?, maxIterations?, target? }
+ * POST   /api/runs                    start a run { issue, notes?, title?, runner?, maxIterations?, target?, inputs?, callbackUrl? }
+ *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
+ * GET    /api/runs/:id/result         outcome and the latest artifact of every step
+ * GET    /api/runs/:id/wait[?seconds] the result, once the run made progress (or after `seconds`, at most 60)
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
@@ -31,13 +36,44 @@ export class RunsController {
       res.json(this.#repository.list());
     });
     router.post('/', (req, res) => {
-      res.status(201).json(this.#start(req));
+      const key = req.get('idempotency-key')?.trim();
+      const existing = key ? this.#runs.findByIdempotencyKey(key) : null;
+      const { id, status } = existing || { id: this.#start(req, key).id, status: 'running' };
+      const self = `${ req.baseUrl }/${ id }`;
+
+      // A repeated request (same Idempotency-Key) gets the run it started, with 200 instead of 202.
+      res.status(existing ? 200 : 202).location(self).json({
+        id, status, links: { self, result: `${ self }/result`, events: `${ self }/events`, dashboard: `#/runs/${ id }` }
+      });
     });
     router.get('/:id', (req, res) => {
       const state = this.#repository.get(req.params.id);
 
       if (!state) throw HttpError.notFound('run not found');
       res.json(state);
+    });
+    router.get('/:id/result', (req, res) => {
+      const state = this.#repository.get(req.params.id);
+
+      if (!state) throw HttpError.notFound('run not found');
+      res.json(RunResult.build(state, this.#repository));
+    });
+    router.get('/:id/wait', async(req, res) => {
+      const seconds = Math.max(1, Math.min(60, Number(req.query.seconds) || 30));
+      const progress = (s: RunState | null) => s && [s.status, ...Object.values(s.steps).map((st) => `${ st.id }:${ st.status }:${ st.iteration }`)].join('|');
+      const start = this.#repository.get(req.params.id);
+
+      if (!start) throw HttpError.notFound('run not found');
+      const before = progress(start);
+      const deadline = Date.now() + seconds * 1000;
+      let state = start;
+
+      while (Date.now() < deadline && !req.socket.destroyed && !['passed', 'failed', 'cancelled'].includes(state.status)) {
+        await new Promise((r) => setTimeout(r, 500));
+        state = this.#repository.get(req.params.id) || state;
+        if (progress(state) !== before) break;
+      }
+      res.json(RunResult.build(state, this.#repository));
     });
     router.delete('/:id', (req, res) => {
       const result = this.#runs.delete(req.params.id, { force: req.query.force === '1' });
@@ -80,15 +116,18 @@ export class RunsController {
     return this.#runs.repository;
   }
 
-  #start(req: Request): { id: string } {
+  #start(req: Request, idempotencyKey?: string): { id: string } {
     const body = (req.body || {}) as Record<string, unknown>;
 
     if (!body.issue) throw HttpError.badRequest('"issue" is required');
+    const callbackUrl = body.callbackUrl === undefined ? undefined : String(body.callbackUrl);
+
+    if (callbackUrl && !/^https?:\/\//.test(callbackUrl)) throw HttpError.badRequest('"callbackUrl" must be an http(s) URL');
     const runnerName = body.runner ? String(body.runner) : undefined;
 
     if (runnerName && !this.#runs.config.runners[runnerName]) throw HttpError.badRequest(`unknown runner "${ runnerName }"`);
     const limits = body.maxIterations ? { maxIterations: Math.max(1, Math.min(10, Number(body.maxIterations))) } : {};
-    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined });
+    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey });
 
     return { id: run.store.runId };
   }

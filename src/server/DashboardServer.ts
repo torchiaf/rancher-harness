@@ -7,6 +7,8 @@ import express, { type Express } from 'express';
 import { ConfigController } from './controllers/ConfigController.ts';
 import { McpController } from './controllers/McpController.ts';
 import { RunsController } from './controllers/RunsController.ts';
+import { McpEndpoint, loadOpenApiSpec } from './McpEndpoint.ts';
+import { stringify } from 'yaml';
 import { SettingsController } from './controllers/SettingsController.ts';
 import { apiNotFound, errorHandler, hostGuard, noStore, requireJson } from './middleware.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
@@ -107,8 +109,20 @@ export class DashboardServer {
     api.use('/settings', new SettingsController(config, settings, new ConnectionTester(config), () => this.runs.scope().fields()).router);
     api.use('/runs', new RunsController(this.runs).router);
     api.use('/mcp', new McpController(this.runs.oauth).router);
+    const spec = loadOpenApiSpec();
+
+    api.get('/openapi.json', (_req, res) => void res.json(spec));
+    api.get('/openapi.yaml', (_req, res) => void res.type('application/yaml').send(stringify(spec)));
     api.use(apiNotFound);
+    // /api/v1 is the stable API (openapi.yaml); /api is the same router, used by the dashboard.
+    app.use('/api/v1', api);
     app.use('/api', api);
+
+    // The API as an MCP server (streamable HTTP, stateless): its tools are the `x-mcp-tool` operations of openapi.yaml.
+    const mcp = new McpEndpoint(spec, () => `http://127.0.0.1:${ this.port }/api/v1`);
+
+    app.post('/mcp', express.json({ limit: '1mb' }), (req, res, next) => void mcp.handle(req, res).catch(next));
+    app.all('/mcp', (_req, res) => void res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed: POST /mcp (stateless streamable HTTP)' }, id: null }));
 
     app.use(express.static(this.staticDir));
     app.use((_req, res) => {

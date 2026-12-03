@@ -1,0 +1,105 @@
+{{- /*
+config.git: on every install and upgrade, before the Deployment, clone the repository and create (or replace) the
+<release>-config-git ConfigMap from its files with `rancher-harness bundle --apply`. Hook resources run before the
+release's own objects exist, so the Job has its own ServiceAccount and Role (create, then get/update that ConfigMap).
+*/ -}}
+{{- if .Values.config.git.url }}
+{{- $name := printf "%s-config-git" (include "rancher-harness.fullname" .) }}
+{{- $hook := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+    helm.sh/hook-weight: "-10"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+    helm.sh/hook-weight: "-10"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["{{ $name }}"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+    helm.sh/hook-weight: "-10"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+    helm.sh/hook-weight: "0"
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        {{- include "rancher-harness.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: config-git
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: config-git
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              git clone --quiet --depth 1 ${GIT_REF:+--branch "$GIT_REF"} "$GIT_URL" /tmp/config
+              node src/cli.ts bundle "/tmp/config/$GIT_PATH" --configmap {{ $name }} --apply {{- range .Values.config.git.exclude }} --exclude {{ . | quote }}{{ end }}
+          env:
+            - name: GIT_URL
+              value: {{ .Values.config.git.url | quote }}
+            - name: GIT_REF
+              value: {{ .Values.config.git.ref | quote }}
+            - name: GIT_PATH
+              value: {{ .Values.config.git.path | quote }}
+            - name: HOME
+              value: /tmp
+            - name: RANCHER_HARNESS_SETTINGS
+              value: /tmp/harness.settings.json
+            - name: RANCHER_HARNESS_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_EXTRA_CA_CERTS
+              value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+{{- end }}

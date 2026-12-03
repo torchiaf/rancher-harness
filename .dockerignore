@@ -6,6 +6,7 @@ chart
 .github
 harness.settings.json
 harness.oauth.json
+chart.values.json
 .langgraph_api
 *.log
 .env

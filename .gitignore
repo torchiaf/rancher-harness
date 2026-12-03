@@ -8,6 +8,7 @@ dashboard/dist/
 # Local LLM settings (tokens) – never commit
 harness.settings.json
 harness.oauth.json
+chart.values.json
 .env
 
 # Local development files

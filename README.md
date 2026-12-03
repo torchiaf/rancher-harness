@@ -71,31 +71,61 @@ orchestrator, exposed through an Ingress. Running it locally (above) does not ch
 | PVC `<release>-data` | runs, CLI logins, the target checkout (the config's `target.repo`, cloned on first start) | mounted at `/data` |
 | Ingress | the dashboard, behind HTTP basic auth by default | the link Rancher shows |
 
-`node src/cli.ts bundle <config folder>` turns a config folder into that bundle, either as a ConfigMap or as Helm values:
+Install it with your configuration's git repository and your settings file – the same `harness.settings.json` you
+use locally:
 
 ```bash
-# a) your own ConfigMap, referenced by name
-node src/cli.ts bundle /path/to/my-harness-config --configmap my-config | kubectl apply -n rancher-harness -f -
-helm install harness oci://ghcr.io/<owner>/charts/rancher-harness -n rancher-harness \
-  --set ingress.host=harness.<ingress-ip>.sslip.io --set 'config.existingConfigMaps={my-config}'
-
-# b) or as values: the chart creates <release>-config
-node src/cli.ts bundle /path/to/my-harness-config > config.json
-helm install harness oci://ghcr.io/<owner>/charts/rancher-harness -n rancher-harness -f config.json \
+helm install harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y.z> -n rancher-harness --create-namespace \
+  --set config.git.url=https://github.com/<owner>/<my-harness-config> \
+  --set-file settingsFile=./harness.settings.json \
   --set ingress.host=harness.<ingress-ip>.sslip.io
 
 # Basic auth password:
 kubectl -n rancher-harness get secret harness-rancher-harness-basic-auth -o jsonpath='{.data.password}' | base64 -d
 ```
 
+**Configuration.** With `config.git.url` (plus optional `config.git.ref`, `config.git.path`, `config.git.exclude`), a
+Helm hook Job clones the repository on every install and upgrade and creates (or replaces) the `<release>-config-git`
+ConfigMap from its files (`rancher-harness bundle --apply`). Instead of, or next to, a repository:
+
+```bash
+# your own ConfigMap, referenced by name
+node src/cli.ts bundle /path/to/my-harness-config --configmap my-config | kubectl apply -n rancher-harness -f -
+helm install … --set 'config.existingConfigMaps={my-config}'
+
+# or the files as values: the chart creates <release>-config
+node src/cli.ts bundle /path/to/my-harness-config > config.json
+helm install … -f config.json
+```
+
+From a local setup, `npm run chart:values` writes both at once to `chart.values.json` (gitignored, mode 600): the
+configuration your `.env` points to as `config.files`, and your `harness.settings.json` as `settingsFile` (its local
+`target` path is ignored in the cluster). Then:
+
+```bash
+helm install harness ./chart/rancher-harness -n rancher-harness --create-namespace -f chart.values.json \
+  --set ingress.host=harness.<ingress-ip>.sslip.io
+```
+
 Several ConfigMaps are merged (e.g. one per team). Edits to them, in Rancher or with `kubectl apply`, restart the harness
-once no run is executing; the dashboard waits and reloads. `--exclude <glob...>` leaves files out of the bundle.
+once no run is executing; the dashboard waits and reloads. The git one is replaced from the repository on the next
+`helm upgrade`. `--exclude <glob...>` leaves files out of the bundle.
+
+**Settings.** `--set-file settingsFile=<harness.settings.json>` sets the runner defaults (`defaultRunner`, `runners`,
+`maxIterations`) and every variable of its `env` (runner logins, agent and MCP server settings);
+`--set secrets.env.<KEY>=…`, `--set settings.env.<KEY>=…` and `settings.initial` set single values and win over the
+file. Values set through Helm are applied on every install and upgrade – for those keys Helm wins over the cluster –
+while keys saved only from the dashboard are kept. Helm 4 applies objects server-side and refuses to overwrite a value
+the harness has changed since, so upgrade with `--force-conflicts` (Helm 3 and Rancher's Apps page need nothing):
+
+```bash
+helm upgrade harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y.z> -n rancher-harness --reuse-values --force-conflicts
+```
 
 With `RANCHER_HARNESS_SETTINGS_BACKEND=kubernetes` (set by the chart), settings saved in the dashboard or with
 `npm run settings -- set` are written to the settings ConfigMap or Secret – a variable a runner, agent or MCP server
 declares `secret` (or whose name looks like a token or password) goes to the Secret. Edits made in Rancher reach new runs
-within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects. `helm upgrade` keeps what was saved in the
-cluster: chart values (`settings.env`, `secrets.env`) only seed missing keys.
+within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects.
 
 `browserSidecar.enabled` adds a container with browsers to the pod (same network and data volume): a command runner on
 `$BROWSER_SIDECAR_URL` and Chrome's DevTools endpoint on `$BROWSER_CDP_URL`. `extraEnv` adds environment variables for
@@ -160,6 +190,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 | `npm start` / `npm run dashboard` | build + start the dashboard on :4848 |
 | `npm run demo` | simulated run + dashboard (always uses the `simulate` runner) |
 | `npm run setup` / `settings` / `settings:test` | LLM connection, see above |
+| `npm run chart:values` | `chart.values.json` for `helm install -f`: your config and settings (see [Deploying to Rancher (Helm)](#deploying-to-rancher-helm)) |
 | `npm run harness -- <any command>` | the raw CLI |
 
 ```bash

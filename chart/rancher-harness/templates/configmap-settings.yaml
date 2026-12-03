@@ -1,12 +1,18 @@
 {{- /*
 Non-sensitive settings, read and written by the harness through the Kubernetes API: `settings.json` (runner defaults)
-and one key per non-sensitive agent variable. Values already in the cluster win over the chart's on upgrade, so what
-was saved from the dashboard or edited in Rancher is kept.
+and one key per non-sensitive variable. Keys set through Helm (values, settingsFile) are applied on every install and
+upgrade; the others – saved from the dashboard or edited in Rancher – are kept.
 */ -}}
 {{- $name := printf "%s-settings" (include "rancher-harness.fullname" .) }}
-{{- $existing := (lookup "v1" "ConfigMap" .Release.Namespace $name).data | default dict }}
-{{- $data := dict "settings.json" (.Values.settings.initial | toPrettyJson) }}
-{{- range $key, $value := .Values.settings.env }}{{ $_ := set $data $key (toString $value) }}{{ end }}
+{{- $helm := include "rancher-harness.helmSettings" . | fromJson }}
+{{- $data := deepCopy ((lookup "v1" "ConfigMap" .Release.Namespace $name).data | default dict) }}
+{{- $runner := dict }}
+{{- with (get $data "settings.json") }}{{ $runner = fromJson . }}{{ end }}
+{{- $runner = mergeOverwrite (omit $runner "Error") $helm.runner }}
+{{- $data = mergeOverwrite $data $helm.plain }}
+{{- /* A key Helm puts in the Secret leaves the ConfigMap. */ -}}
+{{- range $key, $_ := $helm.secret }}{{ $_ := unset $data $key }}{{ end }}
+{{- $_ := set $data "settings.json" ($runner | toPrettyJson) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -14,6 +20,6 @@ metadata:
   labels:
     {{- include "rancher-harness.labels" . | nindent 4 }}
 data:
-  {{- range $key, $value := merge $existing $data }}
+  {{- range $key, $value := $data }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}

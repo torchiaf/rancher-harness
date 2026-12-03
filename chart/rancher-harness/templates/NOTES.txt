@@ -19,5 +19,10 @@ Configuration:
   - Settings (non-sensitive):        ConfigMap {{ include "rancher-harness.fullname" . }}-settings  (read and written live by the harness)
   - Tokens, passwords, OAuth tokens: Secret {{ include "rancher-harness.secretName" . }}  (read and written live by the harness)
 Settings edited in the dashboard are saved there; edits made in Rancher (Storage → ConfigMaps / Secrets) reach new runs within 15 seconds.
+Settings given to Helm (settingsFile, settings.env, secrets.env) are applied again on every helm upgrade
+(with Helm 4, add --force-conflicts: the harness may have changed them since).
+{{- if .Values.config.git.url }}
+The config comes from {{ .Values.config.git.url }}{{ with .Values.config.git.ref }} ({{ . }}){{ end }}: helm upgrade fetches it again.
+{{- end }}
 Edits to the config ConfigMaps reach the pod within about a minute; the harness then restarts once no run is
 executing, and the dashboard waits and reloads by itself.

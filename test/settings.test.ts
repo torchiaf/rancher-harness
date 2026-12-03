@@ -234,3 +234,27 @@ test('a config folder packs into flat ConfigMap keys and expands back into the s
   assert.throws(() => ConfigBundle.pathOf('agents____x'), /invalid/);
   assert.throws(() => ConfigBundle.keyOf('agents/my__agent/SKILL.md'), /may not contain/);
 });
+
+test('a config bundle is applied as a ConfigMap: created when missing, replaced (with its resourceVersion) after', async() => {
+  const stored: Record<string, { metadata: Record<string, unknown>; data: Record<string, string> }> = {};
+  const calls: string[] = [];
+  const fakeFetch = (async(url: string, init: RequestInit) => {
+    const name = url.replace(/^.*\/configmaps\/?/, '');
+
+    calls.push(`${ init.method } ${ name || '(collection)' }`);
+    if (init.method === 'GET') return new Response(JSON.stringify(stored[name] || {}), { status: stored[name] ? 200 : 404 });
+    const body = JSON.parse(init.body as string);
+
+    if (init.method === 'PUT' && body.metadata.resourceVersion !== stored[name].metadata.resourceVersion) return new Response('{}', { status: 409 });
+    stored[body.metadata.name] = { metadata: { ...body.metadata, resourceVersion: String(calls.length) }, data: body.data };
+
+    return new Response(JSON.stringify(stored[body.metadata.name]), { status: init.method === 'POST' ? 201 : 200 });
+  }) as typeof fetch;
+  const client = new KubernetesClient({ namespace: 'ns', base: 'https://k8s', token: () => 't', fetch: fakeFetch });
+
+  assert.equal(await client.applyConfigMap('cfg', { a: '1' }), 'created');
+  assert.equal(await client.applyConfigMap('cfg', { b: '2' }, { team: 'x' }), 'replaced');
+  assert.deepEqual(stored.cfg.data, { b: '2' });
+  assert.equal(stored.cfg.metadata.labels && (stored.cfg.metadata.labels as Record<string, string>).team, 'x');
+  assert.deepEqual(calls, ['GET cfg', 'POST (collection)', 'GET cfg', 'PUT cfg']);
+});

@@ -11,6 +11,7 @@ import { SettingsCommand } from './SettingsCommand.ts';
 import { ConfigLoader } from '../config/ConfigLoader.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { ConfigBundle } from '../config/ConfigBundle.ts';
+import { KubernetesClient } from '../kubernetes/KubernetesClient.ts';
 import { RunManager } from '../pipeline/RunManager.ts';
 import { DashboardServer } from '../server/DashboardServer.ts';
 import { McpController } from '../server/controllers/McpController.ts';
@@ -179,7 +180,10 @@ export class HarnessCli {
       .argument('[dir]', 'config folder (default: the folder of the pipeline config)')
       .option('--configmap <name>', 'print a ConfigMap manifest with this name (default: Helm values `config.files`)')
       .option('--exclude <glob...>', 'paths to leave out, relative to the folder (e.g. "**/*.test.ts")')
-      .action((dir: string | undefined, opts: { configmap?: string; exclude?: string[] }) => this.bundle(dir, opts));
+      .option('--apply', 'with --configmap, in a pod: create or replace the ConfigMap through the Kubernetes API instead of printing it')
+      .option('--settings <file>', 'Helm values: also put this settings file (harness.settings.json format) in `settingsFile`')
+      .option('--out <file>', 'write to this file (mode 600) instead of printing')
+      .action((dir: string | undefined, opts: { configmap?: string; exclude?: string[]; apply?: boolean; settings?: string; out?: string }) => this.bundle(dir, opts));
 
     SettingsCommand.register(program, () => new SettingsCommand(this.config, this.settings, this.runs.scope().fields()));
 
@@ -343,11 +347,30 @@ export class HarnessCli {
     if (res.status !== 0) throw new Error(`git clone of ${ repo } failed`);
   }
 
-  bundle(dir: string | undefined, { configmap, exclude = [] }: { configmap?: string; exclude?: string[] }): void {
-    const data = ConfigBundle.pack(path.resolve(dir || path.dirname(this.configFile)), exclude);
-    const out = configmap ? { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: configmap }, data } : { config: { files: data } };
+  async bundle(dir: string | undefined, { configmap, exclude = [], apply = false, settings, out: outFile }: {
+    configmap?: string; exclude?: string[]; apply?: boolean; settings?: string; out?: string;
+  }): Promise<void> {
+    const folder = path.resolve(dir || path.dirname(this.configFile));
+    const data = ConfigBundle.pack(folder, exclude);
 
-    console.log(JSON.stringify(out, null, 2));
+    if (apply) {
+      if (!configmap) throw new Error('--apply needs --configmap <name>');
+      const client = new KubernetesClient();
+      const result = await client.applyConfigMap(configmap, data, { 'app.kubernetes.io/component': 'config', 'app.kubernetes.io/managed-by': 'rancher-harness' });
+
+      return console.log(`✔ ConfigMap ${ client.namespace }/${ configmap } ${ result } (${ Object.keys(data).length } files)`);
+    }
+    if (settings && configmap) throw new Error('--settings goes with Helm values, not with --configmap');
+    const settingsFile = settings && fs.existsSync(settings) ? fs.readFileSync(settings, 'utf8') : '';
+    const out = configmap ?
+      { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: configmap }, data } :
+      { config: { files: data }, ...(settingsFile ? { settingsFile } : {}) };
+    const json = `${ JSON.stringify(out, null, 2) }\n`;
+
+    if (!outFile) return void process.stdout.write(json);
+    fs.writeFileSync(outFile, json, { mode: 0o600 });
+    fs.chmodSync(outFile, 0o600);
+    console.log(`✔ ${ outFile }: ${ Object.keys(data).length } config files from ${ folder }${ settingsFile ? `, settings from ${ settings }` : settings ? ` (no ${ settings }: no settings)` : '' }`);
   }
 
   agents(): void {

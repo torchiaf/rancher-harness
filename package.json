@@ -30,6 +30,7 @@
     "dev:dashboard": "vite --config dashboard/vite.config.ts",
     "typecheck": "tsc --noEmit && vue-tsc -p dashboard/tsconfig.json",
     "sync-theme": "node scripts/sync-rancher-theme.ts",
+    "chart:values": "node src/cli.ts bundle --settings harness.settings.json --out chart.values.json",
     "chart:lint": "helm lint chart/rancher-harness --set config.existingConfigMaps={example}",
     "test": "node --test 'test/**/*.test.ts' 'tools/**/*.test.ts'"
   },

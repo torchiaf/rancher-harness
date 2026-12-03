@@ -70,9 +70,10 @@ Create the name of the service account to use
 {{- define "rancher-harness.configMaps" -}}
 {{- $names := list }}
 {{- if .Values.config.files }}{{ $names = append $names (printf "%s-config" (include "rancher-harness.fullname" .)) }}{{ end }}
+{{- if .Values.config.git.url }}{{ $names = append $names (printf "%s-config-git" (include "rancher-harness.fullname" .)) }}{{ end }}
 {{- $names = concat $names .Values.config.existingConfigMaps }}
 {{- if not $names }}
-{{- fail "no configuration: set config.existingConfigMaps or config.files (generate them with `node src/cli.ts bundle <config folder>`)" }}
+{{- fail "no configuration: set config.git.url, config.existingConfigMaps or config.files" }}
 {{- end }}
 {{- $names | toJson }}
 {{- end }}
@@ -112,4 +113,24 @@ Create the name of the service account to use
 {{- $hosts := list .Values.ingress.host }}
 {{- range .Values.ingress.tls }}{{ $hosts = concat $hosts .hosts }}{{ end }}
 {{- $hosts | compact | uniq | join "," }}
+{{- end }}
+
+{{/*
+Settings given through Helm, as JSON: `runner` (settings.json fields), `plain` (ConfigMap keys), `secret` (Secret keys).
+Precedence: settingsFile < settings.initial / settings.env / secrets.env. The file's `target` (a local checkout path)
+is ignored: in the cluster the target is the chart's checkout on the data volume.
+*/}}
+{{- define "rancher-harness.helmSettings" -}}
+{{- $file := dict }}
+{{- if .Values.settingsFile }}
+{{- $file = .Values.settingsFile | fromJson }}
+{{- if hasKey $file "Error" }}{{ fail (printf "settingsFile is not valid JSON: %s" $file.Error) }}{{ end }}
+{{- end }}
+{{- $secret := dict }}
+{{- range $key, $value := ($file.env | default dict) }}{{ if $value }}{{ $_ := set $secret $key (toString $value) }}{{ end }}{{ end }}
+{{- range $key, $value := .Values.secrets.env }}{{ if $value }}{{ $_ := set $secret $key (toString $value) }}{{ end }}{{ end }}
+{{- $plain := dict }}
+{{- range $key, $value := .Values.settings.env }}{{ $_ := set $plain $key (toString $value) }}{{ $_ := unset $secret $key }}{{ end }}
+{{- $runner := mergeOverwrite (omit $file "env" "target") (deepCopy .Values.settings.initial) }}
+{{- dict "runner" $runner "plain" $plain "secret" $secret | toJson }}
 {{- end }}

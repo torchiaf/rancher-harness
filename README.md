@@ -68,7 +68,7 @@ orchestrator, opened through Rancher. Running it locally (above) does not change
 | Config ConfigMap(s) | your config folder as a bundle: keys are its paths with `/` written as `__` (`agents__<name>__SKILL.md`) | mounted at `/config-bundle`, expanded into a folder at start |
 | ConfigMap `<release>-settings` | runner defaults (`settings.json`) and the non-sensitive settings declared in the config | read and written through the Kubernetes API |
 | Secret `<release>-secrets` | the secret settings declared in the config (tokens, passwords) and the MCP OAuth tokens | read and written through the Kubernetes API |
-| PVC `<release>-data` | runs, CLI logins, the target checkout (the config's `target.repo`, cloned on first start) | mounted at `/data` |
+| `/data` volume | runs, CLI logins, the target checkout (the config's `target.repo`, cloned at start) | a temporary `emptyDir` by default, lost when the pod restarts; `persistence.enabled=true` keeps it on a PersistentVolumeClaim |
 | Service `<release>-rancher-harness` | the dashboard | opened through Rancher's service proxy (below) |
 | Ingress (optional, `ingress.enabled`) | the dashboard on a host of its own, behind HTTP basic auth by default | the link Rancher shows in Service Discovery → Ingresses |
 
@@ -126,7 +126,9 @@ helm install harness ./chart/rancher-harness -n rancher-harness --create-namespa
 
 Several ConfigMaps are merged (e.g. one per team). Edits to them, in Rancher or with `kubectl apply`, restart the harness
 once no run is executing; the dashboard waits and reloads. The git one is replaced from the repository on the next
-`helm upgrade`. `--exclude <glob...>` leaves files out of the bundle.
+`helm upgrade`. A bundle holds only what the harness reads – `harness.config.json`, its MCP servers file, every agent's
+`agent.json` and `SKILL.md`, and a config-local `toolsDir` – not the repository's README, LICENSE or other files;
+`--exclude <glob...>` leaves more out.
 
 **Settings.** `--set-file settingsFile=<harness.settings.json>` sets the runner defaults (`defaultRunner`, `runners`,
 `maxIterations`) and every variable of its `env` (runner logins, agent and MCP server settings);
@@ -314,7 +316,7 @@ chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMap
 | `inputs` | Extra run inputs: `[{ key, label, type: "urls" \| "list" \| "text", placeholder?, help? }]`. Shown in the New-run form, set with `--input key=value` or `inputs` in `POST /api/runs`, listed in every prompt. |
 | `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
 | `demo` | `{ issue, title?, inputs? }` used by `run --demo` / `npm run demo`. |
-| `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `prepare` clones `repo` into the path when it is missing. |
+| `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. |
 
 The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
 

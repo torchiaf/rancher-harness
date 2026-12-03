@@ -73,6 +73,9 @@ jobs:
       - name: Package and push the Helm chart
         run: |
           v="${{ steps.version.outputs.version }}"
+          # The packaged chart defaults to the image of this release.
+          sed -i -E "0,/^  tag: .*/s//  tag: \"$v\"/" chart/rancher-harness/values.yaml
+          grep -q "^  tag: \"$v\"" chart/rancher-harness/values.yaml
           helm package chart/rancher-harness --version "$v" --app-version "$v" --destination dist
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           helm push "dist/rancher-harness-$v.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"

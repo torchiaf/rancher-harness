@@ -68,7 +68,11 @@ export interface InstallConfig {
 
 export interface HarnessConfig {
   name: string;
-  target?: { repo?: string; path?: string };
+  /**
+   * The target repository: `repo` (a GitHub `owner/name`, or any git URL), its checkout `path` (relative to the config),
+   * and `setup`, a command run in a fresh checkout to install its dependencies (`prepare`).
+   */
+  target?: { repo?: string; path?: string; setup?: string[] };
   runner: string;
   runners: Record<string, RunnerConfig>;
   mcpConfig?: string;

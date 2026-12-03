@@ -171,12 +171,12 @@ export class HarnessCli {
 
     program
       .command('prepare')
-      .description('clone the target repository (config `target.repo`) into the target path when it is missing')
+      .description('clone the target repository (config `target.repo`) when its checkout is missing, then run `target.setup` in it')
       .action(() => this.prepare());
 
     program
       .command('bundle')
-      .description('print a config folder as a ConfigMap (keys: paths with "/" as "__") or as Helm values, in JSON')
+      .description('print the files of a config folder the harness reads (config, MCP servers, agents) as a ConfigMap (keys: paths with "/" as "__") or as Helm values, in JSON')
       .argument('[dir]', 'config folder (default: the folder of the pipeline config)')
       .option('--configmap <name>', 'print a ConfigMap manifest with this name (default: Helm values `config.files`)')
       .option('--exclude <glob...>', 'paths to leave out, relative to the folder (e.g. "**/*.test.ts")')
@@ -340,11 +340,21 @@ export class HarnessCli {
 
     if (fs.existsSync(path.join(target, '.git'))) return console.log(`✔ ${ target } is already a checkout`);
     if (!repo) throw new Error(`${ target } is missing and the config has no \`target.repo\` to clone`);
+    // `owner/name` is a GitHub repository; anything else (https://…, git@…, a path) is used as is.
+    const url = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${ repo }.git` : repo;
+
     console.log(`cloning ${ repo } into ${ target }…`);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    const res = spawnSync('git', ['clone', `https://github.com/${ repo }.git`, target], { stdio: 'inherit' });
+    if (spawnSync('git', ['clone', url, target], { stdio: 'inherit' }).status !== 0) throw new Error(`git clone of ${ repo } failed`);
+    const setup = this.config.target?.setup;
 
-    if (res.status !== 0) throw new Error(`git clone of ${ repo } failed`);
+    if (setup) {
+      console.log(`setting up the checkout: ${ setup.join(' ') }`);
+      if (spawnSync(setup[0], setup.slice(1), { cwd: target, stdio: 'inherit' }).status !== 0) {
+        fs.rmSync(target, { recursive: true, force: true });
+        throw new Error(`\`${ setup.join(' ') }\` failed in the fresh checkout of ${ repo } (removed, so the next start tries again)`);
+      }
+    }
   }
 
   async bundle(dir: string | undefined, { configmap, exclude = [], apply = false, settings, out: outFile }: {

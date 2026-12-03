@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { RunnerFactory } from '../src/runners/RunnerFactory.ts';
 import { CommandRunner } from '../src/runners/CommandRunner.ts';
@@ -217,11 +218,18 @@ test('the dashboard accepts only local and configured Host headers; /healthz ans
   assert.equal(hostGuard(['*'])({ headers: { host: 'anything' } } as never, {} as never, () => {}), undefined, '`*` allows any host');
 });
 
-test('a config folder packs into flat ConfigMap keys and expands back into the same folder', () => {
-  const dir = path.resolve(import.meta.dirname, 'fixtures', 'pipeline');
+test('a config folder packs only what the harness reads into flat ConfigMap keys, and expands back into the same folder', () => {
+  const dir = tmpDir();
+
+  fs.cpSync(path.resolve(import.meta.dirname, 'fixtures', 'pipeline'), dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'README.md'), '# not config');
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs', 'notes.md'), 'not config');
   const data = ConfigBundle.pack(dir, ['tools/**']);
 
-  assert.ok(data['harness.config.json'] && data['agents__maker__SKILL.md'] && !Object.keys(data).some((k) => k.startsWith('tools')));
+  assert.ok(data['harness.config.json'] && data['mcp.json'] && data['agents__maker__SKILL.md'] && data['agents__maker__agent.json']);
+  assert.ok(!Object.keys(data).some((k) => /README|docs|tools/.test(k)), 'files the harness does not read are left out');
+  assert.ok(Object.keys(ConfigBundle.pack(dir)).includes('tools__sample.ts'), 'a config-local toolsDir is bundled');
   assert.ok(Object.keys(data).every((k) => /^[-._a-zA-Z0-9]+$/.test(k)));
   const bundle = tmpDir();
 
@@ -257,4 +265,41 @@ test('a config bundle is applied as a ConfigMap: created when missing, replaced 
   assert.deepEqual(stored.cfg.data, { b: '2' });
   assert.equal(stored.cfg.metadata.labels && (stored.cfg.metadata.labels as Record<string, string>).team, 'x');
   assert.deepEqual(calls, ['GET cfg', 'POST (collection)', 'GET cfg', 'PUT cfg']);
+});
+
+test('prepare clones the target repository and runs target.setup in the fresh checkout; a failed setup removes it', () => {
+  const dir = tmpDir();
+  const source = path.join(dir, 'source');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: source, stdio: 'pipe' });
+
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'package.json'), '{}');
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  const prepare = (setup: string[]) => {
+    const config = path.join(dir, `cfg-${ setup.length }-${ Date.now() }`);
+
+    fs.cpSync(path.resolve(import.meta.dirname, 'fixtures', 'pipeline'), config, { recursive: true });
+    const file = path.join(config, 'harness.config.json');
+
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), target: { repo: source, setup } }));
+    const target = path.join(dir, `target-${ setup.length }`);
+    const run = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', 'src', 'cli.ts'), '--config', file, 'prepare'], {
+      env: { ...process.env, RANCHER_HARNESS_TARGET: target, RANCHER_HARNESS_SETTINGS: path.join(dir, 'none.json') }, encoding: 'utf8'
+    });
+
+    return { target, status: run.status, output: run.stdout + run.stderr };
+  };
+
+  const ok = prepare(['sh', '-c', 'touch setup-ran']);
+
+  assert.equal(ok.status, 0, ok.output);
+  assert.ok(fs.existsSync(path.join(ok.target, 'package.json')) && fs.existsSync(path.join(ok.target, 'setup-ran')));
+  const failed = prepare(['sh', '-c', 'exit 3', 'x']);
+
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.output, /failed in the fresh checkout/);
+  assert.ok(!fs.existsSync(failed.target), 'the half-prepared checkout is removed, so the next start tries again');
+  assert.throws(() => new ConfigLoader(catalog).validate({ ...config, target: { setup: [] } }), /"target.setup" must be a non-empty array/);
 });

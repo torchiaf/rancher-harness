@@ -31,6 +31,11 @@ export class ConfigLoader {
     const steps = Array.isArray(config.steps) ? config.steps : [];
 
     if (!steps.length) errors.push('"steps" must be a non-empty array');
+    const setup = config.target?.setup;
+
+    if (setup !== undefined && (!Array.isArray(setup) || !setup.length || setup.some((a) => typeof a !== 'string'))) {
+      errors.push('"target.setup" must be a non-empty array of strings (a command and its arguments)');
+    }
     for (const s of steps) {
       if (!s.id || !s.agent) errors.push(`step ${ JSON.stringify(s) } needs "id" and "agent"`);
       else if (!this.catalog.has(s.agent)) errors.push(`step "${ s.id }" uses unknown agent "${ s.agent }" (no agents/${ s.agent }/agent.json)`);

@@ -1,0 +1,53 @@
+{
+  "name": "rancher-harness",
+  "version": "0.1.0",
+  "description": "Rancher Harness: an AI harness (LangGraph orchestrator, specialised agents, skills, dashboard) for implementing Rancher UI and Rancher Extensions",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "rancher-harness": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "harness": "node src/cli.ts",
+    "setup": "node src/cli.ts settings init",
+    "settings": "node src/cli.ts settings",
+    "settings:test": "node src/cli.ts settings test",
+    "start": "npm run build && node src/cli.ts dashboard",
+    "dashboard": "npm run build && node src/cli.ts dashboard",
+    "harness:run": "node src/cli.ts run",
+    "harness:runs": "node src/cli.ts runs",
+    "harness:cancel": "node src/cli.ts cancel",
+    "harness:rerun": "node src/cli.ts rerun",
+    "harness:delete": "node src/cli.ts delete",
+    "harness:list": "node src/cli.ts agents",
+    "harness:install": "node src/cli.ts install",
+    "demo": "npm run build && node src/cli.ts run --runner simulate --demo --dashboard",
+    "build": "vite build --config dashboard/vite.config.ts",
+    "dev:dashboard": "vite --config dashboard/vite.config.ts",
+    "typecheck": "tsc --noEmit && vue-tsc -p dashboard/tsconfig.json",
+    "sync-theme": "node scripts/sync-rancher-theme.ts",
+    "chart:lint": "helm lint chart/rancher-harness --set config.existingConfigMaps={example}",
+    "test": "node --test 'test/**/*.test.ts' 'tools/**/*.test.ts'"
+  },
+  "devDependencies": {
+    "@rancher/icons": "^2.0.67",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.1.0",
+    "sass": "^1.108.2",
+    "typescript": "~5.9",
+    "vite": "^8.4.0",
+    "vue": "^3.5.46",
+    "vue-tsc": "^3.3.14"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.5",
+    "commander": "^15.1.0",
+    "express": "^5.3.0"
+  }
+}

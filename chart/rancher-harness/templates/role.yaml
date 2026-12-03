@@ -1,0 +1,31 @@
+# The harness reads and writes its settings ConfigMap and Secret, and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "rancher-harness.fullname" . }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["{{ include "rancher-harness.fullname" . }}-settings"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["{{ include "rancher-harness.secretName" . }}"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "rancher-harness.fullname" . }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "rancher-harness.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "rancher-harness.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

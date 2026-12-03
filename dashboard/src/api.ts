@@ -1,0 +1,180 @@
+import type { Agent, HarnessConfig, RunState, StepConfig, StepState } from '../../src/types.ts';
+
+export type { ConnectionResult, EnvView, RunEvent, RunState, SettingsUpdate, SettingsView, StepConfig, StepState } from '../../src/types.ts';
+import type { ConnectionResult, McpServerView, SettingsUpdate, SettingsView } from '../../src/types.ts';
+
+export type { McpServerView } from '../../src/types.ts';
+
+export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
+  runners: string[];
+  agents: Omit<Agent, 'dir' | 'skillMeta'>[];
+};
+
+export interface NewRunRequest {
+  issue: string;
+  notes?: string;
+  /** Values of the inputs declared in the config (`inputs`), by key. */
+  inputs?: Record<string, string>;
+  runner?: string;
+  maxIterations?: number;
+  target?: string;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const isJson = res.headers.get('content-type')?.includes('json');
+  const body = isJson ? await res.json() : await res.text();
+
+  if (!res.ok) throw new Error(isJson && body?.error ? body.error : `${ res.status } ${ res.statusText }`);
+
+  return body as T;
+}
+
+// POST/PUT bodies must be JSON: the server rejects other content types (CSRF guard).
+const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<T>(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
+
+export const api = {
+  config:    () => request<DashboardConfig>('/api/config'),
+  runs:      () => request<RunState[]>('/api/runs'),
+  startRun:  (body: NewRunRequest) => post<{ id: string }>('/api/runs', body),
+  cancelRun: (id: string) => post<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }/cancel`, {}),
+  rerunRun:  (id: string, step: string, prompt: string) => post<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt }),
+  deleteRun: (id: string, force = false) => request<{ ok: boolean }>(`/api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
+  eventsUrl: (id: string) => `/api/runs/${ encodeURIComponent(id) }/events`,
+  settings:       () => request<SettingsView>('/api/settings'),
+  saveSettings:   (update: SettingsUpdate) => send<SettingsView>('PUT', '/api/settings', update),
+  testConnection: (runner: string, live: boolean) => post<ConnectionResult>('/api/settings/test', { runner, live }),
+  mcpServers:     () => request<McpServerView[]>('/api/mcp'),
+  mcpConnect:     (name: string) => post<{ url: string }>(`/api/mcp/${ encodeURIComponent(name) }/connect`, {}),
+  mcpDisconnect:  (name: string) => request<{ ok: boolean }>(`/api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
+  async file(id: string, file: string): Promise<string | null> {
+    const res = await fetch(`/api/runs/${ encodeURIComponent(id) }/files/${ file }`);
+
+    return res.ok ? res.text() : null;
+  }
+};
+
+/** Same naming as Orchestrator.fileBase: `<step>-<iteration>`, or `<step>-r<pass>-<iteration>` for reruns. */
+export function fileBase(step: string, pass: number | undefined, iteration: number): string {
+  return pass ? `${ step }-r${ pass }-${ iteration }` : `${ step }-${ iteration }`;
+}
+
+/** Mirrors Orchestrator.rerunBlocker: why the run cannot restart from `stepId` now, or null. */
+export function rerunBlocker(run: RunState, stepId: string): string | null {
+  const st = run.steps[stepId];
+
+  if (!st) return 'unknown step';
+  if (st.rerunEnabled === false) return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
+  const busy = Object.values(run.steps).find((s) => s.status === 'running' && s.rerunEnabled === false);
+
+  if (busy) return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
+  if (run.status === 'pending') return 'the run has not started yet';
+
+  return null;
+}
+
+/** Steps a rerun from `stepId` executes again: the step, the steps after it, and any step without a result. */
+export function rerunSteps(run: RunState, steps: StepConfig[], stepId: string): string[] {
+  const out = new Set([stepId]);
+
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const s of steps) {
+      if (!out.has(s.id) && (s.dependsOn || []).some((d) => out.has(d))) grew = out.add(s.id).size > 0;
+    }
+  }
+  for (const s of steps) if (!['done', 'skipped'].includes(run.steps[s.id]?.status)) out.add(s.id);
+
+  return steps.map((s) => s.id).filter((id) => out.has(id));
+}
+
+/** Elapsed time `m:ss` / `h:mm:ss`; pass the reactive clock as `nowMs` for live values. */
+export function duration(from?: string, to?: string, nowMs = Date.now()): string {
+  if (!from) return '';
+  const s = Math.max(0, Math.round(((to ? Date.parse(to) : nowMs) - Date.parse(from)) / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+
+  return `${ h ? `${ h }:` : '' }${ String(m).padStart(h ? 2 : 1, '0') }:${ String(s % 60).padStart(2, '0') }`;
+}
+
+export function ago(iso: string, nowMs = Date.now()): string {
+  const s = (nowMs - Date.parse(iso)) / 1000;
+
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${ Math.floor(s / 60) }m ago`;
+  if (s < 86400) return `${ Math.floor(s / 3600) }h ago`;
+
+  return new Date(iso).toLocaleDateString();
+}
+
+export function issueLabel(url: string): string {
+  const m = url.match(/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)/);
+
+  return m ? `${ m[1] }#${ m[2] }` : url;
+}
+
+/** Same transitive reduction the LangGraph builder uses for fan-in edges (src/pipeline/dag.ts). */
+export function directDeps(steps: StepConfig[], step: StepConfig): string[] {
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const ancestors = (id: string, seen = new Set<string>()): Set<string> => {
+    for (const d of byId.get(id)?.dependsOn || []) if (!seen.has(d)) ancestors(d, seen.add(d));
+
+    return seen;
+  };
+  const deps = step.dependsOn || [];
+
+  return deps.filter((d) => !deps.some((o) => o !== d && ancestors(o).has(d)));
+}
+
+/** Groups steps into columns by dependency depth. */
+export function levels(steps: StepConfig[]): StepConfig[][] {
+  const level = new Map<string, number>();
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const of = (id: string): number => {
+    if (!level.has(id)) level.set(id, Math.max(-1, ...(byId.get(id)?.dependsOn || []).map(of)) + 1);
+
+    return level.get(id) as number;
+  };
+  const cols: StepConfig[][] = [];
+
+  for (const s of steps) (cols[of(s.id)] ||= []).push(s);
+
+  return cols;
+}
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+/** Tiny markdown renderer for SUMMARY.md (headings, bold, code, lists, tables). Input is HTML-escaped first. */
+export function markdown(md: string): string {
+  const inline = (s: string) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+  const out: string[] = [];
+  let table: string[][] = [];
+  const flush = () => {
+    if (!table.length) return;
+    out.push(`<table>${ table.map((r, i) => `<tr>${ r.map((c) => (i ? `<td>${ inline(c) }</td>` : `<th>${ inline(c) }</th>`)).join('') }</tr>`).join('') }</table>`);
+    table = [];
+  };
+
+  for (const line of md.split('\n')) {
+    if (line.startsWith('|')) {
+      if (!/^\|[-| ]+\|$/.test(line)) table.push(line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')));
+      continue;
+    }
+    flush();
+    if (line.startsWith('# ')) out.push(`<h2>${ inline(line.slice(2)) }</h2>`);
+    else if (line.startsWith('- ')) out.push(`<div>• ${ inline(line.slice(2)) }</div>`);
+    else if (line.trim()) out.push(`<p>${ inline(line) }</p>`);
+  }
+  flush();
+
+  return out.join('');
+}
+
+/** The agent of a step; runs saved before the harness → agent rename stored it as `harness`. */
+export function agentOf(step?: StepState): string {
+  return step?.agent ?? step?.harness ?? '';
+}

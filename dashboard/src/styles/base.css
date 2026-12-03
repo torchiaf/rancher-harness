@@ -1,0 +1,134 @@
+/* Global styles modelled on rancher/dashboard (shell/assets/styles/global/*): every color comes from
+ * the generated SUSE brand variables in theme.css, so light/dark switch automatically. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) { color-scheme: dark; } }
+
+body {
+  margin: 0;
+  background: var(--body-bg);
+  color: var(--body-text);
+  font-family: 'Lato', arial, helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.43;
+}
+
+h1, h2, h3, h4 { font-family: var(--title-font-family); font-weight: 600; margin: 0; }
+h1 { font-size: 24px; }
+h2 { font-size: 20px; }
+h3 { font-size: 16px; }
+
+a, .link { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.text-muted { color: var(--muted); }
+[hidden] { display: none !important; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Icon-font glyphs sit on the text baseline and look too high next to lowercase text. Nudge inline icons
+   down to the x-height centre (no effect on flex items, which are centred by their container). */
+[class^="icon-"], [class*=" icon-"] { vertical-align: -0.125em; }
+
+/* Buttons – shell/assets/styles/global/_button.scss */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+.btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.btn:disabled { background: var(--disabled-bg); color: var(--disabled-text); cursor: not-allowed; }
+.btn.btn-sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.role-primary { background: var(--primary); color: var(--primary-text); }
+.role-primary:hover:not(:disabled) { background: var(--primary-hover-bg); }
+.role-secondary { background: var(--secondary); color: var(--on-secondary); border-color: var(--secondary-border); }
+.role-secondary:hover:not(:disabled) { background: var(--secondary-hover); }
+.role-tertiary { background: var(--tertiary); color: var(--on-tertiary); }
+.role-tertiary:hover:not(:disabled) { background: var(--tertiary-hover); }
+.role-link { background: transparent; color: var(--link); padding: 0 8px; }
+.role-danger { background: transparent; color: var(--error); border-color: var(--error); }
+.role-danger:hover:not(:disabled) { background: var(--error-banner-bg); }
+
+/* State badges – BadgeState / bg-<state> */
+.badge-state {
+  --state: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 10px;
+  border: 1px solid var(--state);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--state) 12%, transparent);
+  color: color-mix(in srgb, var(--state) 75%, var(--body-text));
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.badge-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state); }
+.badge-state.running { --state: var(--info); }
+.badge-state.running::before { animation: rh-blink 1s infinite; }
+.badge-state.done, .badge-state.passed, .badge-state.pass { --state: var(--success); }
+.badge-state.failed, .badge-state.fail { --state: var(--error); }
+.badge-state.cancelled, .badge-state.warning { --state: var(--warning); }
+@keyframes rh-blink { 50% { opacity: .2; } }
+
+/* Banners – components/Banner */
+.banner { padding: 10px 14px; border-left: 4px solid var(--state, var(--info)); border-radius: var(--border-radius); background: var(--info-banner-bg); }
+.banner.error { --state: var(--error); background: var(--error-banner-bg); }
+
+/* Boxes / cards */
+.box { background: var(--body-bg); border: 1px solid var(--border); border-radius: var(--border-radius); }
+
+/* Form controls – LabeledInput / LabeledSelect look */
+.labeled-input { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--input-border); border-radius: var(--border-radius); background: var(--input-bg); }
+.labeled-input:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.labeled-input label { color: var(--muted); font-size: 12px; }
+.labeled-input label .required { color: var(--error); }
+.labeled-input input, .labeled-input textarea, .labeled-input select {
+  border: 0; outline: 0; padding: 0; background: transparent; color: var(--input-text); font: inherit; resize: vertical;
+}
+.labeled-input select option { background: var(--dropdown-bg); color: var(--input-text); }
+
+/* Tabs – components/Tabbed */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs button {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer;
+}
+.tabs button:hover { color: var(--body-text); }
+.tabs button.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+/* Tags / chips */
+.tag { display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--border-radius); background: var(--tertiary); color: var(--on-tertiary); font-size: 12px; line-height: 22px; }
+.tag.outline { background: transparent; border: 1px solid var(--border); color: var(--body-text); }
+
+/* Official Rancher cow: blue on light, white on dark (like rancher-logo.svg / dark/rancher-logo.svg) */
+.logo-dark { display: none; }
+html[data-theme="dark"] .logo-light { display: none; }
+html[data-theme="dark"] .logo-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .logo-light { display: none; }
+  html:not([data-theme="light"]) .logo-dark { display: block; }
+}
+
+/* Loading icons spin everywhere (buttons, step cards, banners). */
+.icon-spinner, .icon-spin { display: inline-block; animation: rh-spin 2s linear infinite; }
+@keyframes rh-spin { to { transform: rotate(360deg); } }

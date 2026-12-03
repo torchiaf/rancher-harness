@@ -1,0 +1,390 @@
+# Rancher Harness
+
+An AI harness for building the **Rancher UI and Rancher Extensions**. Give it a GitHub issue and it runs a pipeline of
+specialised AI agents – each inside a coding agent CLI (GitHub Copilot CLI, Claude Code) – that analyse the issue, read
+its designs, find reusable Rancher components, implement the change and test it, looping implement ⇄ test until the
+tests pass. A dashboard shows the whole run live. It is built on LangGraph.js and runs locally or in a Rancher cluster.
+
+The harness is only the engine: the pipeline, the agents and the MCP servers form a **configuration** that lives in its
+own repository, one per Rancher UI project or extension – for example
+[rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config) for the Rancher AI UI extension. The harness loads `--config <file>`, else `$RANCHER_HARNESS_CONFIG`, else `harness.config.json` in the current directory; the agents and `mcp/` are found next to that file. The bundled tools in [`tools/`](./tools) are part of the harness, so every configuration can use them.
+
+## Getting started
+
+- Node.js ≥ 22.18. Node runs the TypeScript sources directly, so there is no build step for the backend.
+- The dashboard is a Vue 3 + TypeScript app built with Vite. It uses the official Rancher SUSE-brand theme (light/dark), the Rancher cow logo and `@rancher/icons`.
+- `tsc` and `vue-tsc` type-check everything.
+
+```bash
+npm install
+git clone https://github.com/torchiaf/rancher-ai-ui-harness-config ../rancher-ai-ui-harness-config   # or your own configuration
+echo "RANCHER_HARNESS_CONFIG=$PWD/../rancher-ai-ui-harness-config/harness.config.json" > .env
+npm start                # build the dashboard and serve it on http://localhost:4848
+```
+
+The `.env` file (gitignored; shell variables win) keeps the harness on that configuration. Then connect an agent CLI
+([Connecting to an LLM](#connecting-to-an-llm)) and start a run from **New run** in the dashboard.
+
+Development:
+
+```bash
+npm test                 # engine (on the test-only pipeline in test/fixtures/pipeline), settings, dashboard API, bundled tools
+npm run typecheck        # tsc (backend) + vue-tsc (dashboard)
+npm run build            # build the Vue dashboard into dashboard/dist
+npm run demo             # build + simulated run of the config's `demo` block + live dashboard on :4848
+```
+
+### Dashboard development
+
+```bash
+node src/cli.ts dashboard          # API server on :4848 (serves dashboard/dist when built)
+npm run dev:dashboard              # Vite + HMR on :5173, proxies /api to :4848
+npm run sync-theme                 # regenerate the Rancher theme from rancher/dashboard
+```
+
+`sync-theme` (`scripts/sync-rancher-theme.ts`) works like this:
+1. It sparse-clones `rancher/dashboard`.
+2. It compiles the official `shell/assets/styles/themes/_modern.scss` + `_suse.scss` with `sass`.
+3. It writes the resolved SUSE light/dark CSS variables to `dashboard/src/styles/theme.css`. The variables use Rancher's own names, such as `--primary`, `--body-bg` and `--border`.
+4. It copies the official cow mark into `dashboard/public/assets/`: Rancher blue for light, white for dark.
+
+The theme toggle offers light, dark and auto (which follows the OS).
+
+## Deploying to Rancher (Helm)
+
+The harness also runs as an application in a Rancher (or any Kubernetes) cluster: one pod with the dashboard and the
+orchestrator, exposed through an Ingress. Running it locally (above) does not change.
+
+- **Image**: [`Dockerfile`](./Dockerfile) – Node 24, the engine and dashboard, `git`, `gh` and the agent CLIs (build arg
+  `AGENT_CLIS`). It contains no configuration. A tag `v1.2.3` publishes `ghcr.io/<owner>/rancher-harness:1.2.3` and the
+  chart `oci://ghcr.io/<owner>/charts/rancher-harness` ([`release.yml`](./.github/workflows/release.yml)); [`ci.yml`](./.github/workflows/ci.yml) checks every push.
+- **Chart**: [`chart/rancher-harness`](./chart/rancher-harness), created with `helm create`. It contains no configuration
+  either: you give it yours as ConfigMaps.
+
+| In the cluster | Holds | How the harness uses it |
+|---|---|---|
+| Config ConfigMap(s) | your config folder as a bundle: keys are its paths with `/` written as `__` (`agents__<name>__SKILL.md`) | mounted at `/config-bundle`, expanded into a folder at start |
+| ConfigMap `<release>-settings` | runner defaults (`settings.json`) and the non-sensitive settings declared in the config | read and written through the Kubernetes API |
+| Secret `<release>-secrets` | the secret settings declared in the config (tokens, passwords) and the MCP OAuth tokens | read and written through the Kubernetes API |
+| PVC `<release>-data` | runs, CLI logins, the target checkout (the config's `target.repo`, cloned on first start) | mounted at `/data` |
+| Ingress | the dashboard, behind HTTP basic auth by default | the link Rancher shows |
+
+`node src/cli.ts bundle <config folder>` turns a config folder into that bundle, either as a ConfigMap or as Helm values:
+
+```bash
+# a) your own ConfigMap, referenced by name
+node src/cli.ts bundle /path/to/my-harness-config --configmap my-config | kubectl apply -n rancher-harness -f -
+helm install harness oci://ghcr.io/<owner>/charts/rancher-harness -n rancher-harness \
+  --set ingress.host=harness.<ingress-ip>.sslip.io --set 'config.existingConfigMaps={my-config}'
+
+# b) or as values: the chart creates <release>-config
+node src/cli.ts bundle /path/to/my-harness-config > config.json
+helm install harness oci://ghcr.io/<owner>/charts/rancher-harness -n rancher-harness -f config.json \
+  --set ingress.host=harness.<ingress-ip>.sslip.io
+
+# Basic auth password:
+kubectl -n rancher-harness get secret harness-rancher-harness-basic-auth -o jsonpath='{.data.password}' | base64 -d
+```
+
+Several ConfigMaps are merged (e.g. one per team). Edits to them, in Rancher or with `kubectl apply`, restart the harness
+once no run is executing; the dashboard waits and reloads. `--exclude <glob...>` leaves files out of the bundle.
+
+With `RANCHER_HARNESS_SETTINGS_BACKEND=kubernetes` (set by the chart), settings saved in the dashboard or with
+`npm run settings -- set` are written to the settings ConfigMap or Secret – a variable a runner, agent or MCP server
+declares `secret` (or whose name looks like a token or password) goes to the Secret. Edits made in Rancher reach new runs
+within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects. `helm upgrade` keeps what was saved in the
+cluster: chart values (`settings.env`, `secrets.env`) only seed missing keys.
+
+`browserSidecar.enabled` adds a container with browsers to the pod (same network and data volume): a command runner on
+`$BROWSER_SIDECAR_URL` and Chrome's DevTools endpoint on `$BROWSER_CDP_URL`. `extraEnv` adds environment variables for
+the harness and its agents.
+
+Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
+`RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
+`RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers, e.g. the Ingress host), `RANCHER_HARNESS_SETTINGS_BACKEND` /
+`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`. `GET /healthz` answers probes.
+
+## Connecting to an LLM
+
+The pipeline runs each step in a coding agent CLI: GitHub Copilot CLI or Claude Code. Install one and log in once (`copilot` → `/login`, or `claude`). Then point the harness at it:
+
+```bash
+npm run setup                      # interactive: default runner, model, tokens, target repo
+npm run settings                   # show the current settings (secrets hidden)
+npm run settings:test              # check the CLI is installed and which credentials are set
+npm run settings:test -- --live    # also send a one-line prompt through the model (uses tokens)
+```
+
+You can also do this in the dashboard: **Settings** (gear icon) has the runner and MCP server fields, plus **Check connection** and **Send test prompt**; the values agents declare are on each card of the **Agents** page.
+
+Both the CLI and the dashboard edit `harness.settings.json`.
+- **Where it lives:** in the harness folder. It's gitignored and written with mode 600. Override the path with `RANCHER_HARNESS_SETTINGS`. See [harness.settings.example.json](./harness.settings.example.json) for what each field takes.
+- **What it holds:**
+
+| Key | Meaning |
+|---|---|
+| `defaultRunner` | a runner of the config's `runners` (e.g. `copilot`, `claude` or `simulate`) |
+| `runners.<name>.model` | Passed to the CLI through the runner's `modelArgs` (default `--model <model>`). Empty means the CLI's default. |
+| `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
+| `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
+| `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
+
+- **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
+- **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.
+- **Security:** secret values are never sent back by the API, so the UI only shows a hint such as `••••1234`. `PATH`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `HOME` can't be set from settings.
+
+Edit from the command line:
+
+```bash
+npm run settings -- set defaultRunner claude
+npm run settings -- set runners.claude.model <model>
+npm run settings -- set env.ANTHROPIC_API_KEY <key>
+npm run settings -- unset env.ANTHROPIC_API_KEY
+```
+
+## CLI
+
+The CLI is built on [Commander](https://github.com/tj/commander.js): every command has `--help` (e.g. `node src/cli.ts run --help`), and missing or invalid arguments are reported with a usage hint. All commands are also available as npm scripts. Pass flags after `--`.
+
+| npm script | Command |
+|---|---|
+| `npm run harness:run -- --issue <url> [...]` | `node src/cli.ts run …`: run the pipeline |
+| `npm run harness:runs` | list runs |
+| `npm run harness:cancel -- <run-id>` | cancel a run |
+| `npm run harness:rerun -- <run-id> --from <step> [--prompt <text>]` | restart a finished run from a step (see [Rerunning from a card](#rerunning-from-a-card)) |
+| `npm run harness:delete -- <run-id>... [--force]` / `-- --finished` | delete runs; `--force` also deletes runs still marked running (e.g. left by a crashed process), `--finished` deletes every passed/failed/cancelled run |
+| `npm run harness:list` | list agents and their skills |
+| `npm run harness:install -- --target <repo>` | install skills + agent into a repo |
+| `npm start` / `npm run dashboard` | build + start the dashboard on :4848 |
+| `npm run demo` | simulated run + dashboard (always uses the `simulate` runner) |
+| `npm run setup` / `settings` / `settings:test` | LLM connection, see above |
+| `npm run harness -- <any command>` | the raw CLI |
+
+```bash
+node src/cli.ts run --issue <issue-url> [--notes <text>] [--input <key>=<value>…] [--demo]
+                    [--runner <runner>] [--target <repo-path>]
+                    [--max-iterations 3] [--dashboard] [--verbose]
+node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
+node src/cli.ts runs
+node src/cli.ts cancel <run-id>
+node src/cli.ts rerun <run-id> --from <step> [--prompt <text>] [--verbose]
+node src/cli.ts delete <run-id>... [--force] | --finished
+node src/cli.ts agents
+node src/cli.ts mcp list | login <server> | logout <server>
+node src/cli.ts install --target <repo> [--force]
+node src/cli.ts settings [show|init|set|unset|test] [--live]
+node src/cli.ts prepare                       # clone the config's target.repo when the target checkout is missing
+node src/cli.ts bundle [dir] [--configmap <name>] [--exclude <glob...>]   # a config folder as a ConfigMap / Helm values
+
+# global options, before or after the command
+--config <file>     pipeline config (default: $RANCHER_HARNESS_CONFIG, else ./harness.config.json)
+--runs-dir <dir>    where runs are stored (default: .runs in the harness folder)
+```
+
+`install` copies a configuration into a repo, so developers can also use its agents interactively, to the targets of the
+config's `install` block:
+
+- each agent's `SKILL.md` (with the bundled tools it lists) into the `skills` folders, e.g. `.github/skills/<skill>/`
+- the orchestrator agent file to the `orchestrator.targets`, e.g. `.github/agents/<name>.agent.md`
+- the MCP config to `mcp`, e.g. `.mcp.json`
+
+## Layout
+
+A config folder (not part of the harness):
+
+```text
+harness.config.json      pipeline: steps (DAG), loop, limits, runners
+agents/<name>/           an agent is only these two files (validation rejects anything else):
+  SKILL.md               the agent skill (portable: Copilot CLI / Claude Code skill format)
+  agent.json             title, icon, settings, MCP servers, tools, output contract (required fields)
+mcp/mcp.json             MCP servers (+ `oauth` / `settings` harness fields)
+```
+
+The harness:
+
+```text
+tools/                   bundled tools any configuration's agents can list in agent.json `tools` (+ their tests):
+  figma.ts               Figma REST API: node tree, styles, text, PNG/SVG exports (FIGMA_TOKEN)
+  storybook.ts           the published Rancher Storybook: search components, stories, args, import paths
+  browser-sidecar.ts     runs a command in the chart's browser sidecar ($BROWSER_SIDECAR_URL)
+src/
+  cli.ts                         entry point → cli/HarnessCli
+  studio.ts                      LangGraph Studio entry (langgraph.json) – StudioSessions
+  types.ts  paths.ts  errors.ts  shared types, paths, error classes
+  config/
+    AgentCatalog.ts              agent manifests + SKILL.md files (cached)
+    ConfigLoader.ts              loads and validates harness.config.json
+    ConfigBundle.ts              a config folder as flat ConfigMap keys (`bundle`) and back (RANCHER_HARNESS_CONFIG_BUNDLE)
+    McpConfig.ts                 reads mcp/mcp.json entries, their variables, strips harness-only fields
+  pipeline/
+    HarnessGraphBuilder.ts       LangGraph StateGraph (nodes, joins, loop gate, retry/timeout policies)
+    Orchestrator.ts              graph hooks: prompts, runner calls, artifact validation, state + events
+    RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them
+    dag.ts                       downstream() / directDependencies() helpers
+  runners/
+    CommandRunner.ts             any agent CLI (copilot, claude, …) spawned without a shell
+    SimulateRunner.ts            offline stand-in: generic results from each agent's output contract, fails the loop source first
+    RunnerFactory.ts             builds the configured runner with settings applied
+    ConnectionTester.ts          "Check connection" / "Send test prompt"
+  oauth/McpOAuth.ts             MCP OAuth: discovery, client registration, PKCE flow, token store + refresh
+  settings/SettingsService.ts    settings: load/save/merge/validate, secret-safe view (file locally, ConfigMap + Secret in Kubernetes)
+  settings/SettingsStore.ts      where settings and MCP OAuth tokens are kept: a local file, or the Kubernetes API
+  kubernetes/KubernetesClient.ts minimal in-cluster API client (get/patch the settings ConfigMap and Secret)
+  settings/AgentScope.ts         which variables and MCP servers each agent receives (least privilege)
+  storage/
+    RunStore.ts                  writes one run folder (.runs/<id>/…)
+    RunRepository.ts             lists/reads/cancels/deletes runs, path-traversal safe
+  server/                        Express app
+    DashboardServer.ts           app assembly, listen/close, static Vue app
+    controllers/                 ConfigController, SettingsController, RunsController, McpController (one Router each)
+    RunEventStream.ts            Server-Sent Events: tails events.jsonl + state.json
+    middleware.ts                localhost-only, JSON-only POST/PUT, no-store, JSON errors
+    HttpError.ts
+  cli/
+    HarnessCli.ts                `rancher-harness` Commander program: commands (run, dashboard, runs, cancel, delete, …)
+    SettingsCommand.ts           `settings` subcommands (show, init wizard, set/unset, test)
+dashboard/               Vue 3 + Vite app (src/App.vue, components/, composables/, styles/theme.css) → dist/
+scripts/sync-rancher-theme.ts   regenerates the SUSE theme + cow logo from rancher/dashboard
+test/                    node:test suites
+Dockerfile               the container image (dashboard + orchestrator + agent CLIs, no configuration)
+chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMaps)
+.github/workflows/       ci.yml (checks), release.yml (v* tag → image + chart on GHCR)
+```
+
+## Pipeline config (`harness.config.json`)
+
+| Key | Meaning |
+|---|---|
+| `steps[]` | `{ id, agent, dependsOn?, optional? }`. Each step becomes a LangGraph node. Steps whose dependencies are satisfied run in parallel. |
+| `loop` | `{ from, to, until: { field, equals }, feedbackField }`. After `from` runs, the loop gate re-runs `to` and everything downstream of it, passing along `from.artifact[feedbackField]`. Steps that depend on `from` run **once, after the loop passed** (all of them in parallel); `from` must be their only direct dependency. They don't run when the loop is exhausted. |
+| `limits` | `maxIterations`, `retries` (extra attempts per step), `stepTimeoutSec`, `runTimeoutSec` |
+| `runner` / `runners` | Default runner and command templates. Placeholders: `{prompt}` `{promptFile}` `{artifact}` `{markdown}` `{cwd}` `{runDir}` `{agentDir}` `{toolsDir}` `{mcpConfig}`. `title`, `icon`, `login` and `settings` (its credentials, `{ key, label, help?, secret? }`) make up its Settings card; `simulate` takes `speed` and `failFirst`. |
+| `toolsDir` | Folder of the bundled tools, relative to the config (default: the harness's [`tools/`](./tools); the test fixture uses its own). An agent's `tools` entries that are files there are listed with their path in its prompt and copied next to its skill by `install`; other entries (`git`, `gh`…) are CLIs. |
+| `inputs` | Extra run inputs: `[{ key, label, type: "urls" \| "list" \| "text", placeholder?, help? }]`. Shown in the New-run form, set with `--input key=value` or `inputs` in `POST /api/runs`, listed in every prompt. |
+| `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
+| `demo` | `{ issue, title?, inputs? }` used by `run --demo` / `npm run demo`. |
+| `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `prepare` clones `repo` into the path when it is missing. |
+
+The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
+
+## Step contract
+
+For every step attempt the orchestrator:
+
+1. Builds a prompt and saves it to `.runs/<id>/prompts/<step>-<iteration>.md`. The prompt contains:
+   - the task inputs
+   - the upstream artifacts
+   - the loop feedback, for the loop target only
+   - the agent `SKILL.md`
+   - the output contract
+2. Runs the agent in the target repo, with the step's abort signal and timeout.
+3. Reads `.runs/<id>/artifacts/<step>-<iteration>.json` and checks it:
+   - **Missing file, invalid JSON or missing required fields**: the attempt fails and LangGraph's `retryPolicy` decides whether to retry.
+   - **`"status": "skipped"`**: the step is marked skipped.
+   - **`"status": "error"` or `"failed"`**: the attempt fails.
+   - **`"status": "blocked"`** (the agent can't do its job: no access, missing credentials, tools or input): the step fails without retries, even when optional, and stops the run for a human to fix.
+   - **`"status": "done"` but the artifact or report says a source could not be read** (e.g. `403`, `forbidden`, `not accessible`, `couldn't read/access/fetch`): the step completes with **access warnings**, shown as a warning icon on the card and a banner in the step detail (`warnings` in `state.json`, a `step.warning` event). The agent should have reported `blocked`; the warning makes the silent gap visible. Detection is keyword-based, so check the flagged lines.
+
+After retries run out, an optional step is marked skipped and a required step fails the run.
+
+## Adding an agent
+
+1. Create `agents/<name>/SKILL.md` (frontmatter `name` and `description`) and `agent.json` (`title`, `icon`, `description`, `args` (`{ "rerunEnabled": true }`), `settings` (the variables it needs, see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)), `mcp` (server names from `mcp/mcp.json`), `tools` (CLIs, or bundled tools of the harness's `tools/`), `output.required`, optional `output.nonEmptyUnless`: `{ "<array field>": "<reason field>" }` rejects an empty array unless the reason is given, e.g. `{ "checksAdded": "skipReason" }`).
+2. Add a step to `harness.config.json`.
+3. Put any new bundled tool in the harness's `tools/` (never in the agent folder), keep it free of configuration-specific values (take them as arguments or environment variables), and list it in `tools`.
+
+To remove an agent, delete its step from the config (and from other steps' `dependsOn` and from `loop`). Validation reports any dangling reference. The folder itself can stay.
+
+## Rerunning from a card
+
+In the dashboard, hover a card and click its edit icon (or use `rerun --from <step>` in the CLI). The dialog lets you change the **run prompt**: the new prompt replaces the previous one, is sent to every card that reruns (as a "Developer prompt" section that takes precedence over older instructions in upstream artifacts) and is shown in the run header. Earlier prompts stay in the rerun history (header tooltip). Skills and agent files are not changed. The icon is disabled, with the reason as tooltip, when the rerun is not allowed.
+
+- The run restarts **in the same run**. The chosen card, every card after it and any card without a result run again; the other cards keep their result. Earlier attempts stay in the card's iteration history.
+- Iterations restart at 1, so the implement ⇄ test loop gets a fresh budget of `maxIterations`. Each rerun is numbered, and its prompts, logs and artifacts are named `<step>-r<rerun>-<iteration>`, so nothing from earlier attempts is overwritten.
+- Restarting the loop target keeps the loop source's last failures as feedback.
+- **While the run is executing**, the current work stops and the run restarts from the card. Interrupted cards are not counted as failures.
+- **`args.rerunEnabled`** in `agent.json` (default `true`) protects non-idempotent agents, for example one that pushes commits. With `false`, the run cannot restart from that agent, and no rerun can interrupt it while it runs: wait until it has finished. Cards after it can still run again in a later rerun.
+- A run executing in another process (CLI, LangGraph Studio) can only be rerun from that process, or after it has finished.
+
+API: `POST /api/runs/:id/rerun` with `{ "step": "<step id>", "prompt": "<text>" }` (409 when the rerun is not allowed).
+
+## Configuring another Rancher UI project or extension
+
+The engine in `src/` is repo-agnostic. Everything specific to a target repo lives in its configuration, so pointing the harness at another Rancher extension or at `rancher/dashboard` needs no code changes: create a configuration repository (start from a copy of [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config)) and select it with `--config <folder>/harness.config.json` or `RANCHER_HARNESS_CONFIG`. Then adapt:
+
+1. **Pipeline config (`harness.config.json`):**
+   - `name`
+   - `target.repo` (e.g. `rancher/dashboard`) and `target.path` (a local clone, relative to the config file). You can also override the path per run with `--target <path>`, the `target` setting in `harness.settings.json`, or `RANCHER_HARNESS_TARGET` for LangGraph Studio.
+   - `steps` (which agent each step uses, dependencies, optional steps) and `loop`, if you change step ids
+2. **Agent skills (`agents/<name>/SKILL.md`).** Replace the repo-specific instructions: package paths, build, test, lint and e2e commands, conventions, reference PRs, and the CI scripts used to spawn Rancher.
+3. **Agent manifests (`agents/<name>/agent.json`).** Update `title`, `description`, `settings`, `tools`, `mcp` and the `output` contract if the artifacts change. Settings and MCP servers appear in the dashboard on their own.
+4. **MCP servers.** Add any new server to `mcp/mcp.json` and list it in the `mcp` of the agents that need it. Listing it in `agent.json` does not install it, and validation rejects a name that `mcp.json` doesn't define.
+5. **Orchestrator agent** (only if you use `install`). Update the agent file the config's `install.orchestrator.source` points to.
+
+To keep several projects side by side, copy the repo-specific agents under new folder names (e.g. `agents/<agent>-<project>/`) and reference them from that project's config.
+
+Things to keep in mind:
+- **An agent's name is its folder name.** If you rename a folder, update its `"agent"` value in the config steps. Validation reports unknown agents.
+- **Simulate mode works with any agent**: it writes a generic artifact that meets each agent's output contract and fails the loop source for the first `failFirst` iterations.
+- **Run inputs**: the issue URL, notes (the run prompt) and title are built in; anything else is declared in the config `inputs` (e.g. `--input <key>=<value>`). Every prompt lists them under "Run input: <label>" and in the task inputs.
+
+## Credentials and MCP servers
+
+Runs are unattended, so no agent ever has to open a browser. Credentials are set up once and the harness passes them to every run.
+
+### Agent settings and MCP servers
+
+Each agent declares what it needs in its `agent.json`, and only gets that (least privilege):
+
+```json
+{
+  "mcp": ["browser"],
+  "settings": [
+    { "key": "SERVICE_URL", "label": "Service URL", "help": "Instance the tests run against" },
+    { "key": "SERVICE_PASSWORD", "label": "Service password", "secret": true }
+  ]
+}
+```
+
+- **`settings`**: `{ key, label, help?, secret? }`. The dashboard shows the fields on the agent's card in the **Agents** page, with its own Save button, next to the agent's MCP servers and their status; the CLI asks for them in `npm run setup` and shows their owners in `npm run settings`. Values are saved under `env` in `harness.settings.json`. Several agents may declare the same key; they share the value.
+- **`mcp`**: the MCP servers of `mcp/mcp.json` the agent uses. Each agent session gets an MCP config with only these servers.
+- **MCP server variables**: the `${VAR}` references in an `mcp.json` entry belong to that server, and so to the agents that use it. An entry can describe them with a harness-only `"settings"` field (same shape as above), which is shown on the server's row and removed before the config reaches the agent.
+- **Scoping**: a variable declared by an agent or used by an MCP server is passed only to its owners. It is also removed from the environment other agents inherit from your shell. Runner logins and custom variables (Settings → Other environment variables) are not owned, so every agent gets them.
+
+A configuration documents what its agents and MCP servers own in its own README.
+
+**MCP servers with OAuth.** Remote servers in the config's `mcp/mcp.json` that use OAuth are connected once, the same way rancher-ai-agent connects its MCP servers ([src/oauth/McpOAuth.ts](./src/oauth/McpOAuth.ts)):
+
+1. **Settings → MCP servers → Connect** (or `node src/cli.ts mcp login <server>`) discovers the server's authorization server from its `401` (RFC 9728, RFC 8414) and registers the harness as a client (RFC 7591 dynamic registration).
+2. You sign in once in the browser (authorization code + PKCE). The callback is `http://localhost:<port>/api/mcp/oauth/callback`.
+3. The tokens are saved in `harness.oauth.json` next to the settings (mode 600, gitignored) and refreshed before they expire.
+4. Every agent session gets its own MCP config with `Authorization: Bearer <token>` for the connected servers. The file is mode 600 and deleted when the agent exits.
+
+Servers without dynamic registration (e.g. GitHub's) need a pre-registered OAuth app: add `"oauth": { "clientId": "…", "clientSecret": "${MY_SECRET}" }` to their entry in `mcp.json` (values may reference settings variables; the harness removes this field before passing the config to the agent). A server whose config references a variable that is not set (e.g. `${MY_TOKEN}`) is left out of the run, with a log line, instead of failing. `node src/cli.ts mcp list` shows every server and its status; `mcp logout <server>` forgets the tokens.
+
+Local (stdio) servers need no sign-in.
+
+## Runners
+
+Runners are declared in the config's `runners` (command template, `modelArgs`, login fields). A runner named `simulate`
+is the harness's built-in offline runner. The runners of [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config):
+
+| Runner | Command (+ `--model <model>` and `extraArgs` from settings) |
+|---|---|
+| `copilot` | `copilot -p <prompt> --allow-all-tools --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts, so `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Credentials and MCP servers](#credentials-and-mcp-servers)). |
+| `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
+| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
+
+> ⚠️ Real runners give an agent write access to the target repo, and `--allow-all-tools` lets it run any command. Use a dedicated clone. The dashboard binds to `127.0.0.1` and rejects non-local `Host` headers and non-JSON POST/PUT requests.
+
+If your CLI version takes the model differently, change `modelArgs` for that runner in the config's `harness.config.json` (for example `["--model", "{model}"]`). Check with `copilot --help` or `claude --help`.
+
+## LangGraph Studio
+
+```bash
+npx @langchain/langgraph-cli dev     # serves langgraph.json → src/studio.ts:graph
+```
+
+Open the printed Studio URL and start a thread with input `{ "inputs": { "issue": "<url>" } }`. Studio runs are also saved to `.runs/studio-*`, so they show up in the dashboard.
+
+Environment variables: `RANCHER_HARNESS_RUNNER`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_CONFIG`, `RANCHER_HARNESS_RUNS`.

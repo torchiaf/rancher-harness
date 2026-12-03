@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import BadgeState from './BadgeState.vue';
+import { agentOf, duration, type StepState } from '../api.ts';
+import { useNow } from '../composables/useNow.ts';
+
+/** `rerunBlocker`: why the run cannot restart from this card now (null = it can). */
+const props = defineProps<{ step: StepState; icon?: string; selected: boolean; rerunBlocker?: string | null }>();
+const emit = defineEmits<{ select: [id: string]; rerun: [id: string] }>();
+
+const now = useNow();
+const last = computed(() => props.step.history[props.step.history.length - 1]);
+const result = computed(() => (last.value?.result === 'pass' || last.value?.result === 'fail' ? last.value.result : null));
+const time = computed(() => (props.step.startedAt ? duration(props.step.startedAt, props.step.finishedAt, now.value) : ''));
+const text = computed(() => props.step.error || props.step.summary || props.step.description);
+
+// Summaries are clamped to a few lines; the toggle only appears when the text actually overflows.
+const summary = ref<HTMLElement | null>(null);
+const expanded = ref(false);
+const overflows = ref(false);
+const measure = () => {
+  const el = summary.value;
+
+  if (el && !expanded.value) overflows.value = el.scrollHeight > el.clientHeight + 1;
+};
+let observer: ResizeObserver | null = null;
+
+watch(text, () => {
+  expanded.value = false;
+  nextTick(measure);
+});
+onMounted(() => {
+  observer = new ResizeObserver(measure);
+  if (summary.value) observer.observe(summary.value);
+  measure();
+});
+onBeforeUnmount(() => observer?.disconnect());
+</script>
+
+<template>
+  <div
+    role="button"
+    tabindex="0"
+    class="node"
+    :class="[step.status, { selected }]"
+    :aria-pressed="selected"
+    :data-step="step.id"
+    :data-testid="`node-${ step.id }`"
+    @click="emit('select', step.id)"
+    @keydown.enter.self.prevent="emit('select', step.id)"
+    @keydown.space.self.prevent="emit('select', step.id)"
+  >
+    <span class="head">
+      <i
+        class="node-icon"
+        :class="step.status === 'running' ? 'icon-spinner icon-spin' : `icon-${ icon || 'gear' }`"
+      />
+      <span class="title">{{ step.title }}</span>
+      <span
+        v-if="step.optional"
+        class="tag outline"
+      >optional</span>
+      <button
+        type="button"
+        class="rerun"
+        :disabled="!!rerunBlocker"
+        :title="rerunBlocker || 'Edit the prompt and rerun from here'"
+        :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
+        :data-testid="`rerun-${ step.id }`"
+        @click.stop="emit('rerun', step.id)"
+        @keydown.stop
+      >
+        <i class="icon-edit" />
+      </button>
+    </span>
+    <span class="id">{{ step.id }} · {{ agentOf(step) }}</span>
+    <span
+      ref="summary"
+      class="summary"
+      :class="{ expanded }"
+      :title="expanded ? undefined : text"
+    >{{ text }}</span>
+    <button
+      v-if="overflows || expanded"
+      type="button"
+      class="toggle"
+      :aria-expanded="expanded"
+      :data-testid="`toggle-${ step.id }`"
+      @click.stop="expanded = !expanded"
+    >
+      <i :class="expanded ? 'icon-chevron-up' : 'icon-chevron-down'" /> {{ expanded ? 'Show less' : 'Show more' }}
+    </button>
+    <span class="foot">
+      <span class="badges">
+        <BadgeState :state="step.status" />
+        <BadgeState
+          v-if="result"
+          :state="result"
+        />
+        <BadgeState
+          v-if="step.status === 'done' && step.warnings?.length"
+          state="warning"
+          :title="`Reported done, but could not read:\n${ step.warnings.join('\n') }`"
+          :data-testid="`warning-${ step.id }`"
+        />
+      </span>
+      <span class="text-muted">
+        <template v-if="step.iteration">it {{ step.iteration }}</template>
+        <template v-if="step.attempts > 1"> · try {{ step.attempts }}</template>
+        <template v-if="time"> · {{ time }}</template>
+      </span>
+    </span>
+  </div>
+</template>
+
+<style scoped>
+.node {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: var(--border-radius);
+  background: var(--body-bg); color: var(--body-text);
+  font: inherit; text-align: left; cursor: pointer;
+  box-shadow: 0 1px 3px var(--shadow);
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.node:hover { transform: translateY(-1px); border-color: var(--primary); }
+.node:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.node.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+.node.running { border-color: var(--info); box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg); }
+.node.done { border-left: 4px solid var(--success); }
+.node.failed { border-left: 4px solid var(--error); }
+.node.cancelled { border-left: 4px solid var(--warning); }
+.node.skipped { opacity: .65; border-style: dashed; }
+.head { display: flex; align-items: center; gap: 10px; }
+.node-icon { font-size: 20px; color: var(--primary); }
+.running .node-icon { color: var(--info); }
+.title { flex: 1; font-family: var(--title-font-family); font-size: 15px; font-weight: 600; }
+.id { color: var(--muted); font-size: 11px; }
+.summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.summary.expanded { display: block; -webkit-line-clamp: unset; line-clamp: none; max-height: 240px; overflow-y: auto; }
+/* Shown on hover/focus. */
+.rerun {
+  display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; padding: 0;
+  border: 0; border-radius: var(--border-radius); background: none; color: var(--muted); cursor: pointer;
+  opacity: 0; transition: opacity .15s, color .15s, background-color .15s;
+}
+.node:hover .rerun, .node:focus-within .rerun { opacity: 1; }
+.rerun:hover:not(:disabled) { color: var(--primary); background: var(--tertiary); }
+.rerun:focus-visible { opacity: 1; outline: 2px solid var(--primary); }
+.rerun:disabled { cursor: not-allowed; opacity: .35; }
+.node:not(:hover):not(:focus-within) .rerun:disabled { opacity: 0; }
+.toggle {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px;
+  margin-top: -2px; padding: 0; border: 0; background: none;
+  color: var(--link); font: inherit; font-size: 12px; cursor: pointer;
+}
+.toggle:hover { text-decoration: underline; }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; }
+.badges { display: inline-flex; gap: 4px; }
+</style>

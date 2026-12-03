@@ -1,0 +1,14 @@
+{
+  "defaultRunner": "<a runner of harness.config.json `runners`, e.g. copilot>",
+  "target": "<checkout of the target repo, relative to harness.config.json>",
+  "maxIterations": 3,
+  "runners": {
+    "<runner>": { "model": "<model name>", "extraArgs": [] }
+  },
+  "env": {
+    "<RUNNER_TOKEN>": "<a runner credential declared in `runners.<runner>.settings`, e.g. GH_TOKEN>",
+    "<AGENT_SETTING>": "<a setting an agent declares in its agent.json `settings`>",
+    "<MCP_SERVER_TOKEN>": "<a ${VAR} an MCP server entry of mcp.json references>",
+    "<ANY_OTHER_VARIABLE>": "<passed to every agent>"
+  }
+}

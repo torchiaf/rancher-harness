@@ -1,0 +1,1 @@
+{ "title": "Maker", "icon": "4", "description": "Loop target.", "settings": [], "mcp": [], "tools": [], "output": { "required": ["status", "summary", "changes", "checksAdded"], "nonEmptyUnless": { "checksAdded": "skipReason" } } }

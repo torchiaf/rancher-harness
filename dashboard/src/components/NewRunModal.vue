@@ -1,0 +1,187 @@
+<script setup lang="ts">
+import { reactive, ref, watch } from 'vue';
+import { api, type DashboardConfig } from '../api.ts';
+
+const props = defineProps<{ open: boolean; config: DashboardConfig }>();
+const emit = defineEmits<{ close: []; created: [id: string] }>();
+
+const dialog = ref<HTMLDialogElement | null>(null);
+const error = ref('');
+const busy = ref(false);
+const form = reactive({ issue: '', notes: '', runner: '', maxIterations: 3, target: '' });
+// Values of the extra inputs declared in the config (`inputs`), by key.
+const extra = reactive<Record<string, string>>({});
+
+watch(() => props.open, (open) => {
+  if (open) {
+    Object.assign(form, { runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    error.value = '';
+    dialog.value?.showModal();
+  } else {
+    dialog.value?.close();
+  }
+});
+
+async function submit(): Promise<void> {
+  busy.value = true;
+  error.value = '';
+  try {
+    const { id } = await api.startRun({
+      issue:         form.issue.trim(),
+      notes:         form.notes.trim() || undefined,
+      inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
+      runner:        form.runner,
+      maxIterations: Number(form.maxIterations),
+      target:        form.target.trim() || undefined
+    });
+
+    Object.assign(form, { issue: '', notes: '', target: '' });
+    for (const k of Object.keys(extra)) delete extra[k];
+    emit('created', id);
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="modal"
+    @close="$emit('close')"
+  >
+    <form @submit.prevent="submit">
+      <h2><i class="icon-play" /> New run</h2>
+      <p class="text-muted">
+        The orchestrator runs the agent pipeline on the issue and loops implement ⇄ test until green.
+      </p>
+
+      <div class="labeled-input">
+        <label for="nr-issue">Issue URL <span class="required">*</span></label>
+        <input
+          id="nr-issue"
+          v-model="form.issue"
+          type="url"
+          required
+          :placeholder="`https://github.com/${ config.target?.repo || 'owner/repo' }/issues/123`"
+          data-testid="new-run-issue"
+        >
+      </div>
+      <div
+        v-for="d in config.inputs || []"
+        :key="d.key"
+        class="labeled-input"
+      >
+        <label :for="`nr-in-${ d.key }`">{{ d.label }}</label>
+        <textarea
+          v-if="d.type !== 'text'"
+          :id="`nr-in-${ d.key }`"
+          v-model="extra[d.key]"
+          rows="2"
+          spellcheck="false"
+          :placeholder="d.placeholder || 'one per line'"
+          :title="d.help"
+          :data-testid="`new-run-input-${ d.key }`"
+        />
+        <input
+          v-else
+          :id="`nr-in-${ d.key }`"
+          v-model="extra[d.key]"
+          :placeholder="d.placeholder"
+          :title="d.help"
+          :data-testid="`new-run-input-${ d.key }`"
+        >
+      </div>
+      <div class="labeled-input">
+        <label for="nr-notes">Prompt</label>
+        <textarea
+          id="nr-notes"
+          v-model="form.notes"
+          rows="2"
+          placeholder="e.g. reuse the existing Confirmation component"
+        />
+      </div>
+      <div class="row">
+        <div class="labeled-input">
+          <label for="nr-runner">Runner</label>
+          <select
+            id="nr-runner"
+            v-model="form.runner"
+          >
+            <option
+              v-for="r in config.runners"
+              :key="r"
+              :value="r"
+            >
+              {{ r }}
+            </option>
+          </select>
+        </div>
+        <div class="labeled-input">
+          <label for="nr-max">Max iterations</label>
+          <input
+            id="nr-max"
+            v-model.number="form.maxIterations"
+            type="number"
+            min="1"
+            max="10"
+          >
+        </div>
+      </div>
+      <div class="labeled-input">
+        <label for="nr-target">Target repo path (defaults to config)</label>
+        <input
+          id="nr-target"
+          v-model="form.target"
+          :placeholder="config.target?.path"
+        >
+      </div>
+
+      <div
+        v-if="error"
+        class="banner error"
+      >
+        <i class="icon-error" /> {{ error }}
+      </div>
+
+      <footer>
+        <button
+          type="button"
+          class="btn role-secondary"
+          @click="$emit('close')"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="btn role-primary"
+          :disabled="busy"
+          data-testid="new-run-submit"
+        >
+          <i :class="busy ? 'icon-spinner' : 'icon-play'" /> Start run
+        </button>
+      </footer>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.modal {
+  width: min(600px, 94vw);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--border-radius);
+  background: var(--modal-bg);
+  color: var(--body-text);
+  box-shadow: 0 8px 32px var(--shadow);
+}
+.modal::backdrop { background: var(--overlay-bg); }
+form { display: flex; flex-direction: column; gap: 14px; }
+h2 { display: flex; align-items: center; gap: 10px; }
+p { margin: 0; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.icon-error { margin-right: 4px; }
+</style>

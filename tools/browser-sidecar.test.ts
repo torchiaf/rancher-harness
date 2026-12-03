@@ -1,0 +1,26 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { runInSidecar } from './browser-sidecar.ts';
+
+const SERVER = path.join(import.meta.dirname, '..', 'chart', 'rancher-harness', 'sidecar', 'browser-sidecar.mjs');
+
+test('commands run in the browser sidecar stream their output, keep their exit code and see the caller\'s variables', async(t) => {
+  const port = 7900 + Math.floor(Math.random() * 1000);
+  const server = spawn(process.execPath, [SERVER], { env: { ...process.env, SIDECAR_PORT: String(port), SIDECAR_CHROME: '0' }, stdio: 'pipe' });
+
+  t.after(() => server.kill());
+  await new Promise<void>((resolve) => server.stdout.once('data', () => resolve()));
+
+  let out = '';
+  const code = await runInSidecar([process.execPath, '-e', 'console.log("api=" + process.env.API + " path-kept=" + (process.env.PATH !== "/evil")); process.exit(3)'], {
+    url: `http://127.0.0.1:${ port }`,
+    env: { API: 'https://rancher.example', PATH: '/evil' },
+    out: (text) => (out += text)
+  });
+
+  assert.equal(code, 3);
+  assert.match(out, /api=https:\/\/rancher\.example path-kept=true/);
+  assert.doesNotMatch(out, /__EXIT__/);
+});

@@ -1,0 +1,174 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rancher-harness.fullname" . }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+spec:
+  # Runs execute inside the pod and are stored on its volume: exactly one replica.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "rancher-harness.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap-config.yaml") . | sha256sum }}
+        checksum/browser-sidecar: {{ include (print $.Template.BasePath "/configmap-browser-sidecar.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "rancher-harness.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "rancher-harness.serviceAccountName" . }}
+      # The token is needed to read and write the settings ConfigMap and Secret.
+      automountServiceAccountToken: true
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        # Prepares the data volume and clones the target repository of the config when it is missing.
+        - name: prepare
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - mkdir -p /data/runs /data/home /data/workspace && node src/cli.ts prepare
+          env:
+            {{- include "rancher-harness.env" . | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config-bundle
+              readOnly: true
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          args: ["dashboard", "--host", "0.0.0.0", "--port", "4848"]
+          ports:
+            - name: http
+              containerPort: 4848
+              protocol: TCP
+          env:
+            # Config bundle (ConfigMaps) expanded at start; settings and MCP OAuth tokens through the Kubernetes API.
+            {{- include "rancher-harness.env" . | nindent 12 }}
+            # Edits to the config ConfigMaps restart the harness (once no run is executing) to apply them.
+            - name: RANCHER_HARNESS_RESTART_ON_CHANGE
+              value: "true"
+            {{- if .Values.browserSidecar.enabled }}
+            # The browser sidecar: a command runner and Chrome's DevTools endpoint, for the configuration to use.
+            - name: BROWSER_SIDECAR_URL
+              value: http://127.0.0.1:7900
+            - name: BROWSER_CDP_URL
+              value: http://127.0.0.1:9222
+            {{- end }}
+            - name: RANCHER_HARNESS_ALLOWED_HOSTS
+              value: {{ include "rancher-harness.allowedHosts" . | quote }}
+            - name: GIT_AUTHOR_NAME
+              value: {{ .Values.git.userName | quote }}
+            - name: GIT_COMMITTER_NAME
+              value: {{ .Values.git.userName | quote }}
+            - name: GIT_AUTHOR_EMAIL
+              value: {{ .Values.git.userEmail | quote }}
+            - name: GIT_COMMITTER_EMAIL
+              value: {{ .Values.git.userEmail | quote }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # Whole-volume mount (no subPath), so edits to the ConfigMaps reach the pod.
+            - name: config
+              mountPath: /config-bundle
+              readOnly: true
+        {{- if .Values.browserSidecar.enabled }}
+        - name: browser-sidecar
+          image: "{{ .Values.browserSidecar.image.repository }}:{{ .Values.browserSidecar.image.tag }}"
+          imagePullPolicy: {{ .Values.browserSidecar.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["node", "/sidecar/browser-sidecar.mjs"]
+          env:
+            - name: HOME
+              value: /data/home
+          # The runner only listens inside the pod (127.0.0.1), so the probe runs in the container.
+          readinessProbe:
+            exec:
+              command: ["node", "-e", "fetch('http://127.0.0.1:7900/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          {{- with .Values.browserSidecar.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: browser-sidecar
+              mountPath: /sidecar
+              readOnly: true
+            - name: dshm
+              mountPath: /dev/shm
+        {{- end }}
+      volumes:
+        {{- if .Values.browserSidecar.enabled }}
+        - name: browser-sidecar
+          configMap:
+            name: {{ include "rancher-harness.fullname" . }}-browser-sidecar
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.browserSidecar.shmSize }}
+        {{- end }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "rancher-harness.fullname" .)) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        # The config bundle: every key of every ConfigMap, flat (the harness expands "__" into folders).
+        - name: config
+          projected:
+            sources:
+              {{- range include "rancher-harness.configMaps" . | fromJsonArray }}
+              - configMap:
+                  name: {{ . }}
+              {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

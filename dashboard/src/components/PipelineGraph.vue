@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import StepNode from './StepNode.vue';
+import { directDeps, levels, rerunBlocker, type DashboardConfig, type RunState } from '../api.ts';
+
+const props = defineProps<{ run: RunState; config: DashboardConfig; selected: string }>();
+defineEmits<{ select: [id: string]; rerun: [id: string] }>();
+
+interface Edge { d: string; cls: string }
+
+const canvas = ref<HTMLElement | null>(null);
+const edges = ref<Edge[]>([]);
+const loopLabel = ref<{ x: number; y: number; text: string } | null>(null);
+const size = ref({ w: 0, h: 0 });
+const columns = computed(() => levels(props.config.steps));
+const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
+
+function draw(): void {
+  const el = canvas.value;
+
+  if (!el) return;
+  const origin = el.getBoundingClientRect();
+  const box = (id: string) => el.querySelector(`[data-step="${ id }"]`)?.getBoundingClientRect();
+  const out: Edge[] = [];
+
+  size.value = { w: el.scrollWidth, h: el.scrollHeight };
+
+  for (const step of props.config.steps) {
+    for (const dep of directDeps(props.config.steps, step)) {
+      const a = box(dep);
+      const b = box(step.id);
+
+      if (!a || !b) continue;
+      const x1 = a.right - origin.left;
+      const y1 = a.top + a.height / 2 - origin.top;
+      const x2 = b.left - origin.left - 6;
+      const y2 = b.top + b.height / 2 - origin.top;
+      const mx = (x1 + x2) / 2;
+      const target = props.run.steps[step.id];
+      const source = props.run.steps[dep];
+      // Only a dependency produced in the target's current iteration feeds it: on a loop re-run the target
+      // is fed by the loop edge, not by upstream steps that finished in an earlier iteration.
+      const feeding = target.status === 'running' && source.iteration === target.iteration && (source.pass || 0) === (target.pass || 0);
+
+      out.push({
+        d:   `M${ x1 },${ y1 } C${ mx },${ y1 } ${ mx },${ y2 } ${ x2 },${ y2 }`,
+        cls: feeding ? 'active' : source.status === 'done' || source.status === 'skipped' ? 'done' : ''
+      });
+    }
+  }
+
+  const loop = props.run.loop;
+  const from = loop && box(loop.from);
+  const to = loop && box(loop.to);
+
+  loopLabel.value = null;
+  if (loop && from && to) {
+    const x1 = from.left + from.width / 2 - origin.left;
+    const x2 = to.left + to.width / 2 - origin.left;
+    const y1 = from.bottom - origin.top;
+    const y2 = to.bottom - origin.top + 6;
+    const yb = Math.max(y1, y2) + 36;
+    // A cubic Bézier only reaches ~3/4 of the way to its control points: put the label below that.
+    const curveBottom = Math.max(y1, y2) + 0.75 * (yb - Math.max(y1, y2));
+    const looping = props.run.iteration > 1 && props.run.steps[loop.to].status === 'running';
+
+    out.push({ d: `M${ x1 },${ y1 } C${ x1 },${ yb } ${ x2 },${ yb } ${ x2 },${ y2 }`, cls: `loop ${ looping ? 'active' : '' }` });
+    loopLabel.value = {
+      x:    (x1 + x2) / 2,
+      y:    curveBottom + 18,
+      text: `loop-gate · until ${ loop.until.field } = ${ String(loop.until.equals) } · iteration ${ props.run.iteration }/${ props.run.limits.maxIterations }`
+    };
+  }
+
+  edges.value = out;
+}
+
+const redraw = () => nextTick(() => requestAnimationFrame(draw));
+let observer: ResizeObserver | null = null;
+
+watch(() => props.run, redraw, { deep: true });
+onMounted(() => {
+  observer = new ResizeObserver(redraw);
+  if (canvas.value) observer.observe(canvas.value);
+  redraw();
+});
+onBeforeUnmount(() => observer?.disconnect());
+</script>
+
+<template>
+  <div class="graph-panel">
+    <div
+      v-if="$slots.actions"
+      class="graph-actions"
+    >
+      <slot name="actions" />
+    </div>
+    <div class="graph-wrap">
+    <div
+      ref="canvas"
+      class="canvas"
+    >
+      <svg
+        class="edges"
+        :width="size.w"
+        :height="size.h + 64"
+      >
+        <defs>
+          <marker
+            id="rh-arrow"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          ><path
+            d="M0,0 L10,5 L0,10 z"
+            class="arrow"
+          /></marker>
+          <marker
+            id="rh-arrow-loop"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          ><path
+            d="M0,0 L10,5 L0,10 z"
+            class="arrow-loop"
+          /></marker>
+        </defs>
+        <path
+          v-for="(e, i) in edges"
+          :key="i"
+          :d="e.d"
+          :class="e.cls"
+          :marker-end="e.cls.startsWith('loop') ? 'url(#rh-arrow-loop)' : 'url(#rh-arrow)'"
+        />
+        <text
+          v-if="loopLabel"
+          :x="loopLabel.x"
+          :y="loopLabel.y"
+          text-anchor="middle"
+        >↻ {{ loopLabel.text }}</text>
+      </svg>
+      <div class="columns">
+        <div
+          v-for="(col, i) in columns"
+          :key="i"
+          class="col"
+        >
+          <StepNode
+            v-for="s in col"
+            :key="s.id"
+            :step="run.steps[s.id]"
+            :icon="icons[s.agent]"
+            :selected="selected === s.id"
+            :rerun-blocker="rerunBlocker(run, s.id)"
+            @select="$emit('select', $event)"
+            @rerun="$emit('rerun', $event)"
+          />
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.graph-panel {
+  position: relative;
+  margin: 16px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--border-radius);
+  background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 20px 20px, var(--box-bg);
+}
+/* Outside the horizontally scrolling area, so the actions stay in the panel's top-right corner. */
+.graph-actions { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; gap: 8px; background: var(--box-bg); border-radius: var(--border-radius); }
+.graph-wrap { overflow-x: auto; padding: 20px 16px 64px; }
+.graph-actions + .graph-wrap { padding-top: 56px; }
+.graph-actions :slotted(.btn) { gap: 6px; }
+.graph-actions :slotted(.btn .label) { white-space: nowrap; }
+.canvas { --loop: color-mix(in srgb, var(--warning) 55%, var(--body-text)); position: relative; min-width: max-content; }
+.columns { position: relative; z-index: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 280px; gap: 56px; align-items: center; }
+.col { display: flex; flex-direction: column; gap: 20px; }
+.edges { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
+.edges path { fill: none; stroke: var(--input-border); stroke-width: 2; }
+.edges path.done { stroke: var(--success); }
+.edges path.active { stroke: var(--info); stroke-dasharray: 6 6; animation: flow 1s linear infinite; }
+.edges path.loop { stroke: var(--loop); stroke-dasharray: 5 5; }
+.edges path.loop.active { animation: flow .8s linear infinite; }
+.edges .arrow { fill: var(--input-border); stroke: none; }
+.edges .arrow-loop { fill: var(--loop); stroke: none; }
+.edges text {
+  fill: var(--body-text);
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--box-bg);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+@keyframes flow { to { stroke-dashoffset: -24; } }
+</style>

@@ -1,0 +1,107 @@
+{
+  "$comment": "Test-only pipeline: neutral agents that exercise the engine (parallel steps, an optional step, a join, a loop) without depending on the real pipeline.",
+  "name": "fixture",
+  "target": {
+    "repo": "example/repo",
+    "path": "."
+  },
+  "runner": "simulate",
+  "mcpConfig": "mcp.json",
+  "toolsDir": "tools",
+  "limits": {
+    "maxIterations": 3,
+    "stepTimeoutSec": 60,
+    "runTimeoutSec": 120,
+    "retries": 1
+  },
+  "runners": {
+    "simulate": {
+      "speed": 0,
+      "failFirst": 1
+    },
+    "cli-a": {
+      "command": [
+        "cli-a",
+        "-p",
+        "{prompt}"
+      ],
+      "title": "CLI A",
+      "settings": [
+        {
+          "key": "A_API_KEY",
+          "label": "CLI A key",
+          "secret": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "start",
+      "agent": "intake"
+    },
+    {
+      "id": "side",
+      "agent": "side",
+      "dependsOn": [
+        "start"
+      ],
+      "optional": true
+    },
+    {
+      "id": "prep",
+      "agent": "prep",
+      "dependsOn": [
+        "start"
+      ]
+    },
+    {
+      "id": "make",
+      "agent": "maker",
+      "dependsOn": [
+        "start",
+        "side",
+        "prep"
+      ]
+    },
+    {
+      "id": "check",
+      "agent": "checker",
+      "dependsOn": [
+        "start",
+        "make"
+      ]
+    },
+    {
+      "id": "ship",
+      "agent": "shipper",
+      "dependsOn": [
+        "make",
+        "check"
+      ]
+    },
+    {
+      "id": "report",
+      "agent": "reporter",
+      "dependsOn": [
+        "check"
+      ]
+    }
+  ],
+  "loop": {
+    "from": "check",
+    "to": "make",
+    "until": {
+      "field": "status",
+      "equals": "pass"
+    },
+    "feedbackField": "failures"
+  },
+  "inputs": [
+    {
+      "key": "links",
+      "label": "Links",
+      "type": "urls"
+    }
+  ]
+}

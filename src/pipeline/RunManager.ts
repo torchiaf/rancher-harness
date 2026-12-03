@@ -1,0 +1,193 @@
+import path from 'node:path';
+import { Orchestrator } from './Orchestrator.ts';
+import { AgentCatalog } from '../config/AgentCatalog.ts';
+import { RunnerFactory } from '../runners/RunnerFactory.ts';
+import { SettingsService } from '../settings/SettingsService.ts';
+import { KubernetesOAuthStore, KubernetesSettingsStore } from '../settings/SettingsStore.ts';
+import { RerunRejected, SettingsError } from '../errors.ts';
+import { McpOAuth } from '../oauth/McpOAuth.ts';
+import type { AgentScope } from '../settings/AgentScope.ts';
+import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
+import type { RunStore } from '../storage/RunStore.ts';
+import type { HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
+
+export interface StartOptions {
+  inputs: RunInputs;
+  /** Explicit choices (CLI flags, New-run form) win over settings and harness.config.json. */
+  runnerName?: string;
+  targetPath?: string;
+  limits?: Partial<Limits>;
+}
+
+export interface StartedRun {
+  orchestrator: Orchestrator;
+  store: RunStore;
+  done: Promise<RunState>;
+}
+
+export interface RunManagerOptions {
+  config: HarnessConfig;
+  repository: RunRepository;
+  settings?: SettingsService;
+  catalog?: AgentCatalog;
+  /** Overrides runner creation (tests, custom embeddings). */
+  runnerFor?: (name: string, settings: Settings) => Runner;
+  /** MCP OAuth sign-ins; default: `harness.oauth.json` next to the settings file. */
+  oauth?: McpOAuth;
+}
+
+/** Starts pipeline runs with the current settings and tracks the ones executing in this process. */
+export class RunManager {
+  readonly config: HarnessConfig;
+  readonly repository: RunRepository;
+  readonly settings: SettingsService;
+  readonly catalog: AgentCatalog;
+  readonly oauth: McpOAuth;
+  readonly #runners: RunnerFactory;
+  readonly #runnerFor?: (name: string, settings: Settings) => Runner;
+  readonly #active = new Map<string, StartedRun>();
+
+  constructor({ config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth }: RunManagerOptions) {
+    this.config = config;
+    this.repository = repository;
+    this.settings = settings;
+    this.catalog = catalog;
+    const mcpConfigFile = config.mcpConfig ? path.resolve(config.dir || '.', config.mcpConfig) : '';
+
+    // Next to the settings: the settings Secret in Kubernetes, harness.oauth.json beside the settings file locally.
+    this.oauth = oauth || new McpOAuth(settings.store instanceof KubernetesSettingsStore ?
+      { store: new KubernetesOAuthStore(settings.store.backend), mcpConfigFile } :
+      { file: path.join(path.dirname(settings.file), 'harness.oauth.json'), mcpConfigFile });
+    this.#runners = new RunnerFactory(config, this.oauth, catalog);
+    this.#runnerFor = runnerFor;
+  }
+
+  start({ inputs, runnerName, targetPath, limits = {} }: StartOptions): StartedRun {
+    const settings = this.settings.load();
+    const defaults = SettingsService.effectiveDefaults(this.config, settings);
+    const name = runnerName || defaults.runner;
+
+    if (!this.#runners.has(name)) throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
+    this.#checkRequired(name, settings);
+    const store = this.repository.create();
+    const orchestrator = new Orchestrator({
+      config:     this.config,
+      store,
+      runner:     this.#runnerFor ? this.#runnerFor(name, settings) : this.#runners.create(name, settings),
+      runnerName: name,
+      model:      settings.runners?.[name]?.model,
+      inputs,
+      catalog:    this.catalog,
+      limits:     { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
+      targetPath: path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target)
+    });
+
+    return this.#launch(orchestrator, store);
+  }
+
+  /**
+   * Restarts run `id` from `step` (see Orchestrator.rerunFrom). A run executing here is interrupted and continues in
+   * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
+   * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
+   */
+  async rerun(id: string, step: string, prompt?: string): Promise<StartedRun | 'restarted' | null> {
+    const active = this.#active.get(id);
+
+    if (active?.orchestrator.state.status === 'running') {
+      active.orchestrator.rerunFrom(step, prompt);
+
+      return 'restarted';
+    }
+    if (active) await active.done;
+
+    const state = this.repository.get(id);
+    const store = this.repository.open(id);
+
+    if (!state || !store) return null;
+    if (state.status === 'running' || state.status === 'pending') {
+      throw new RerunRejected('the run is executing in another process (CLI or LangGraph Studio) – rerun it from there, or cancel it first');
+    }
+    if (!this.#runners.has(state.runner)) throw new RerunRejected(`runner "${ state.runner }" is no longer configured`);
+    const settings = this.settings.load();
+
+    this.#checkRequired(state.runner, settings);
+    const orchestrator = new Orchestrator({
+      config:     this.config,
+      store,
+      runner:     this.#runnerFor ? this.#runnerFor(state.runner, settings) : this.#runners.create(state.runner, settings),
+      runnerName: state.runner,
+      model:      state.model,
+      inputs:     state.inputs,
+      catalog:    this.catalog,
+      targetPath: state.target.path,
+      resume:     state
+    });
+
+    orchestrator.rerunFrom(step, prompt);
+
+    return this.#launch(orchestrator, store);
+  }
+
+  /** Required settings (agent.json `required`) that the pipeline's agents would not receive. */
+  missingSettings(settings: Settings = this.settings.load()): { agent: string; title: string; keys: string[] }[] {
+    const scope = this.scope();
+    const env = SettingsService.agentEnv(settings);
+    const agents = [...new Set(this.config.steps.map((s) => s.agent))].filter((a) => this.catalog.has(a)).map((a) => this.catalog.get(a));
+
+    return agents.map((agent) => {
+      const { env: scoped, drop } = scope.envFor(agent, env);
+      const has = (key: string) => !!scoped[key] || (!drop.includes(key) && !!process.env[key]);
+
+      return { agent: agent.name, title: agent.title, keys: (agent.settings || []).filter((s) => s.required && !has(s.key)).map((s) => s.key) };
+    }).filter((m) => m.keys.length);
+  }
+
+  /** A run must not start while an agent misses a required setting (the built-in simulate runner needs none). */
+  #checkRequired(runner: string, settings: Settings): void {
+    if (!this.config.runners[runner]?.command) return;
+    const missing = this.missingSettings(settings);
+
+    if (missing.length) {
+      throw new SettingsError(`Required settings are not set: ${ missing.map((m) => `${ m.title } – ${ m.keys.join(', ') }`).join('; ') }. Set them on the Agents page (or \`npm run settings -- set env.<KEY> <value>\`).`);
+    }
+  }
+
+  #launch(orchestrator: Orchestrator, store: RunStore): StartedRun {
+    // Start on the next tick so callers can attach event listeners before the first event fires.
+    const done = new Promise<void>((resolve) => setImmediate(resolve)).then(() => orchestrator.run());
+    const run: StartedRun = { orchestrator, store, done };
+
+    this.#active.set(store.runId, run);
+    done.finally(() => this.#active.delete(store.runId)).catch(() => {});
+
+    return run;
+  }
+
+  /** Which variables and MCP servers each agent receives (agent.json + mcp.json); also drives the Settings page. */
+  scope(): AgentScope {
+    return this.#runners.scope()!;
+  }
+
+  /** Runs executing in this process. */
+  get activeCount(): number {
+    return this.#active.size;
+  }
+
+  isActive(id: string): boolean {
+    return this.#active.has(id);
+  }
+
+  /** Cancels a run executing here immediately, and signals any other process through the CANCEL file. */
+  cancel(id: string): boolean {
+    this.#active.get(id)?.orchestrator.cancel();
+
+    return this.repository.requestCancel(id);
+  }
+
+  /** A run executing in this process must be cancelled first ('active'); see RunRepository.delete for `force`. */
+  delete(id: string, { force = false } = {}): DeleteResult | 'active' {
+    if (this.isActive(id)) return 'active';
+
+    return this.repository.delete(id, { force });
+  }
+}

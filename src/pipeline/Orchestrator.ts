@@ -1,0 +1,528 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph';
+import { AgentCatalog } from '../config/AgentCatalog.ts';
+import { AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError } from '../errors.ts';
+import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
+import { downstream } from './dag.ts';
+import { HARNESS_HOME } from '../paths.ts';
+import type { RunStore } from '../storage/RunStore.ts';
+import type {
+  Agent, Artifact, Feedback, HarnessConfig, Limits, RunEvent, RunInputs, Runner, RunState, RunStatus,
+  StepConfig, StepState, UpstreamContext
+} from '../types.ts';
+
+export interface OrchestratorOptions {
+  config: HarnessConfig;
+  store: RunStore;
+  runner: Runner;
+  runnerName?: string;
+  model?: string;
+  inputs: RunInputs;
+  targetPath: string;
+  catalog?: AgentCatalog;
+  limits?: Partial<Limits>;
+  checkpointer?: BaseCheckpointSaver;
+  /** Continue a stored run (used to rerun a finished run from one of its steps). */
+  resume?: RunState;
+}
+
+interface PendingRerun { step: string; prompt?: string }
+
+/**
+ * Runs a harness pipeline as a LangGraph StateGraph (see HarnessGraphBuilder):
+ *  - steps are graph nodes; independent steps run in parallel in the same superstep
+ *  - LangGraph retryPolicy / timeout handle per-step retries and the `stepTimeoutSec` budget
+ *  - optional steps that exhaust their retries are marked skipped (inside the node, so joins still fire)
+ *  - the loop gate re-runs `loop.to` until `loop.from` satisfies `loop.until`, at most `maxIterations`
+ *  - the run is bounded by `runTimeoutSec` and can be cancelled (cancel() or the CANCEL file)
+ *  - every graph superstep is checkpointed (thread_id = run id, plus `:<n>` for the n-th rerun pass)
+ *  - rerunFrom() restarts the pipeline from a step, in the same run: the steps before it keep their results
+ *
+ * The Orchestrator implements the graph's side effects: it builds prompts, invokes the runner,
+ * validates artifacts, and persists state + events to the RunStore for the CLI and the dashboard.
+ */
+export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements GraphHooks {
+  readonly state: RunState;
+  readonly limits: Limits;
+  readonly checkpointer: BaseCheckpointSaver;
+  readonly graph: ReturnType<HarnessGraphBuilder['compile']>;
+  readonly #builder: HarnessGraphBuilder;
+  readonly #config: HarnessConfig;
+  readonly #store: RunStore;
+  readonly #runner: Runner;
+  readonly #targetPath: string;
+  readonly #agents: Record<string, Agent>;
+  readonly #controller = new AbortController();
+  #pass: AbortController | null = null;
+  #pendingRerun: PendingRerun | null = null;
+
+  /** Artifact statuses meaning the agent could not do its job (see AgentFailure). */
+  static readonly FAILURE_STATUSES = ['error', 'failed', 'blocked'];
+  /** Phrases meaning an agent could not read a source; flagged when the agent still reports `done`. */
+  static readonly ACCESS_FAILURE = /\b40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load|check)/i;
+
+  static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
+
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume }: OrchestratorOptions) {
+    super();
+    this.#config = config;
+    this.#store = store;
+    this.#runner = runner;
+    this.#targetPath = targetPath;
+    this.limits = { ...Orchestrator.DEFAULT_LIMITS, ...config.limits, ...resume?.limits, ...limits };
+    this.#agents = Object.fromEntries(config.steps.map((s) => [s.id, catalog.get(s.agent)]));
+    this.checkpointer = checkpointer || new MemorySaver();
+    this.#builder = new HarnessGraphBuilder(config, this.limits);
+    this.graph = this.#builder.compile(this, this.checkpointer);
+
+    const steps: Record<string, StepState> = {};
+
+    for (const s of config.steps) {
+      const a = this.#agents[s.id];
+
+      steps[s.id] = {
+        ...resume?.steps[s.id] || { status: 'pending', attempts: 0, iteration: 0, history: [] },
+        id: s.id, agent: s.agent, title: a.title || s.agent, icon: a.icon || '•', description: a.description,
+        dependsOn: s.dependsOn || [], optional: !!s.optional, rerunEnabled: a.args?.rerunEnabled !== false
+      };
+    }
+
+    this.state = resume ? { ...resume, limits: this.limits, steps } : {
+      id:        store.runId,
+      pipeline:  config.name,
+      status:    'pending',
+      createdAt: new Date().toISOString(),
+      inputs,
+      runner:    runnerName,
+      model,
+      target:    { repo: config.target?.repo, path: targetPath },
+      limits:    this.limits,
+      iteration: 1,
+      loop:      config.loop || null,
+      steps
+    };
+    this.#persist();
+  }
+
+  get signal(): AbortSignal {
+    return this.#controller.signal;
+  }
+
+  cancel(reason = 'cancelled by user'): void {
+    if (!this.signal.aborted) this.#controller.abort(new CancelledError(reason));
+  }
+
+  /** Why the run cannot restart from `stepId` right now, or null if it can. */
+  rerunBlocker(stepId: string): string | null {
+    const st = this.state.steps[stepId];
+
+    if (!st) return `unknown step "${ stepId }"`;
+    if (st.rerunEnabled === false) return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
+    const busy = Object.values(this.state.steps).find((s) => s.status === 'running' && s.rerunEnabled === false);
+
+    if (busy) return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
+
+    return null;
+  }
+
+  /**
+   * Restarts the pipeline from `stepId` in this run: `stepId`, the steps after it and any step without a result run
+   * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
+   * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
+   */
+  rerunFrom(stepId: string, prompt?: string): void {
+    const blocker = this.rerunBlocker(stepId);
+
+    if (blocker) throw new RerunRejected(blocker);
+    if (this.signal.aborted) throw new RerunRejected('the run is being cancelled');
+    this.#pendingRerun = { step: stepId, prompt };
+    this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
+  }
+
+  async run(): Promise<RunState> {
+    const { runTimeoutSec, maxIterations } = this.limits;
+
+    if (this.state.status === 'running') throw new Error(`run ${ this.state.id } is already running`);
+    if (this.state.status !== 'pending' && !this.#pendingRerun) throw new Error(`run ${ this.state.id } already ${ this.state.status }`);
+    const runTimer = setTimeout(() => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)), runTimeoutSec * 1000);
+    const cancelPoll = setInterval(() => this.#store.cancelRequested() && this.cancel(), 500);
+
+    this.begin();
+
+    try {
+      let input: Partial<HarnessGraphState> = { inputs: this.state.inputs };
+      let final: HarnessGraphState;
+
+      // One graph invocation per pass; a rerun request aborts the pass and starts the next one.
+      for (;;) {
+        if (this.#pendingRerun) input = this.#startRerun();
+        this.#pass = new AbortController();
+        try {
+          final = await this.graph.invoke(input, {
+            signal:         AbortSignal.any([this.signal, this.#pass.signal]),
+            recursionLimit: this.#builder.recursionLimit,
+            configurable:   { thread_id: this.state.reruns?.length ? `${ this.state.id }:${ this.state.reruns.length }` : this.state.id }
+          }) as HarnessGraphState;
+        } catch (err) {
+          if (this.#pendingRerun && !this.signal.aborted) continue;
+          throw err;
+        }
+        if (this.#pendingRerun && !this.signal.aborted) continue;
+        break;
+      }
+      this.#pass = null;
+
+      if (this.signal.aborted) throw this.signal.reason;
+      if (final.verdict === 'exhausted') {
+        throw new StepError(`"${ this.#config.loop?.from }" still not passing after ${ maxIterations } iteration(s)`);
+      }
+      // Never report success for a graph that stopped early (e.g. a join that never fired).
+      const notRun = Object.values(this.state.steps).filter((s) => s.status !== 'done' && s.status !== 'skipped').map((s) => s.id);
+
+      if (notRun.length) throw new StepError(`pipeline stopped before step(s) ${ notRun.join(', ') } ran`);
+      if (this.#config.loop && final.verdict !== 'pass') throw new StepError(`pipeline ended without a "${ this.#config.loop.from }" verdict`);
+      this.end();
+    } catch (err) {
+      this.end(this.signal.aborted ? this.signal.reason : err);
+    } finally {
+      clearTimeout(runTimer);
+      clearInterval(cancelPoll);
+    }
+
+    return this.state;
+  }
+
+  /** Marks the run as running. Called by run(), or by an external driver such as LangGraph Studio. */
+  begin(): void {
+    const resumed = this.state.status !== 'pending';
+
+    Object.assign(this.state, { status: 'running', startedAt: this.state.startedAt || new Date().toISOString(), finishedAt: undefined, error: undefined });
+    this.#persist();
+    if (!resumed) this.#emit('run.started', { inputs: this.state.inputs, runner: this.state.runner });
+  }
+
+  /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
+  #startRerun(): Partial<HarnessGraphState> {
+    const { step: from, prompt } = this.#pendingRerun!;
+    const { steps, loop } = this.#config;
+    const states = this.state.steps;
+    const hasResult = (id: string) => (states[id].status === 'done' || states[id].status === 'skipped') && !!states[id].artifact;
+    const rerun = new Set([...downstream(steps, from), ...steps.filter((s) => !hasResult(s.id)).map((s) => s.id)]);
+    const keep = steps.map((s) => s.id).filter((id) => !rerun.has(id));
+    const outputs: Record<string, Artifact> = {};
+    const statuses: Record<string, 'done' | 'skipped'> = {};
+
+    this.#pendingRerun = null;
+    for (const id of keep) {
+      outputs[id] = Orchestrator.readArtifact(this.#store.path(states[id].artifact!));
+      statuses[id] = states[id].status as 'done' | 'skipped';
+    }
+    const previousPrompt = this.state.inputs.notes;
+
+    if (prompt !== undefined) {
+      const { notes: _previous, ...rest } = this.state.inputs;
+
+      this.state.inputs = prompt.trim() ? { ...rest, notes: prompt.trim() } : rest;
+    }
+    for (const id of rerun) Object.assign(states[id], { status: 'pending', attempts: 0, summary: undefined, error: undefined, warnings: undefined, finishedAt: undefined });
+
+    // Restarting the loop target keeps the loop's last feedback for it.
+    let feedback: Feedback | null = null;
+    const last = loop && from === loop.to && states[loop.from].artifact ? Orchestrator.readArtifact(this.#store.path(states[loop.from].artifact!)) : null;
+
+    if (loop && last && last[loop.until.field] !== loop.until.equals) {
+      const items = last[loop.feedbackField];
+
+      feedback = { fromStep: loop.from, iteration: states[loop.from].iteration, summary: last.summary, items: Array.isArray(items) ? items : [] };
+    }
+
+    // A rerun is a fresh pass: iterations restart at 1, and its files are told apart by the rerun number.
+    this.state.reruns = [...this.state.reruns || [], { at: new Date().toISOString(), from, pass: (this.state.reruns?.length || 0) + 1, steps: [...rerun], prompt: this.state.inputs.notes, previousPrompt }];
+    this.state.iteration = 1;
+    this.#persist();
+    this.#emit('run.rerun', { step: from, steps: [...rerun], prompt: this.state.inputs.notes });
+
+    return { inputs: this.state.inputs, outputs, statuses, iteration: 1, reuse: keep, feedback, verdict: null };
+  }
+
+  /** Finalises the run: passed without `error`, cancelled for CancelledError, failed otherwise. */
+  end(error?: unknown): void {
+    if (error === undefined) return this.#finish('passed');
+    // Steps still running were stopped by the run ending; the step that failed it has already been marked failed.
+    const reason = error instanceof CancelledError ? errorMessage(error) : `stopped because the run failed: ${ errorMessage(error) }`;
+
+    for (const st of Object.values(this.state.steps)) {
+      if (st.status === 'running') Object.assign(st, { status: 'cancelled', error: reason, finishedAt: new Date().toISOString() });
+    }
+    this.#finish(error instanceof CancelledError ? 'cancelled' : 'failed', errorMessage(error));
+  }
+
+  buildPrompt(step: StepConfig, ctx: { iteration: number; context: UpstreamContext[]; feedback: Feedback | null; artifactPath: string; markdownPath: string }): string {
+    const a = this.#agents[step.id];
+    const parts = [
+      `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
+      'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
+      'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      `- Target repository: \`${ this.#config.target?.repo || '-' }\` checked out at \`${ this.#targetPath }\` (your working directory)`,
+      `- Run directory: \`${ this.#store.dir }\``, '',
+      '## Task inputs', Orchestrator.fence(this.state.inputs), ''
+    ];
+    const tools = Orchestrator.bundledTools(this.#config, a.tools);
+
+    if (tools.length) parts.push('## Bundled tools (run them with `node <path>`)', '', ...tools.map((t) => `- \`${ t.name }\`: \`${ t.path }\``), '');
+    const { notes } = this.state.inputs;
+
+    if (notes) parts.push('## Developer prompt – follow it; it takes precedence over older instructions in upstream artifacts', '', notes, '');
+    for (const d of this.#config.inputs || []) {
+      const value = this.state.inputs[d.key];
+
+      if (!value?.length) continue;
+      parts.push(`## Run input: ${ d.label } (\`${ d.key }\`)`, '', ...(Array.isArray(value) ? value.map((v) => `- ${ v }`) : [value]), '');
+    }
+
+    if (ctx.context.length) {
+      parts.push('## Upstream artifacts', '');
+      for (const c of ctx.context) parts.push(`### ${ c.title } (\`${ c.step }\`, ${ c.status })`, Orchestrator.fence(c.artifact), '');
+    }
+    if (ctx.feedback) {
+      parts.push(`## Feedback from \`${ ctx.feedback.fromStep }\` (iteration ${ ctx.feedback.iteration }) – fix these first`, Orchestrator.fence(ctx.feedback), '');
+    }
+
+    parts.push(
+      '## Skill', '', a.skill, '',
+      '## Output contract (mandatory)', '',
+      `1. Write valid JSON to \`${ ctx.artifactPath }\`. Required fields: ${ a.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
+      ...Object.entries(a.output.nonEmptyUnless || {}).map(([field, reason]) => `   \`${ field }\` must be a non-empty array, unless \`${ reason }\` explains why it is empty.`),
+      '   Use `"status": "skipped"` with a `"reason"` when this step does not apply.',
+      '   Use `"status": "blocked"` with a `"reason"` when it applies but you cannot do it (no access, missing credentials or tools,',
+      '   missing input) – never report `done` with partial or invented results. A blocked step stops the run for a human to fix.',
+      '   Only sources your own task needs count: links or resources your skill does not ask you to read are not yours',
+      '   to open, and not a reason to report `blocked` or a gap.',
+      '   What the upstream artifacts already contain is your source for it: do not fetch it again (e.g. the task inputs',
+      '   name the issue, but read the issue through the upstream artifacts, not by fetching it).',
+      `2. Write a short human-readable report to \`${ ctx.markdownPath }\`.`,
+      'The orchestrator only reads these files. Your chat output is logged, not parsed.'
+    );
+
+    return parts.join('\n');
+  }
+
+  // ── GraphHooks (called from LangGraph nodes) ──────────────────────────────
+
+  async executeStep(step: StepConfig, graphState: HarnessGraphState, signal: AbortSignal): Promise<Artifact> {
+    const agent = this.#agents[step.id];
+    const st = this.state.steps[step.id];
+    const { iteration } = graphState;
+    const pass = this.#passNo;
+    const base = Orchestrator.fileBase(step.id, pass, iteration);
+    const artifactPath = this.#store.path('artifacts', `${ base }.json`);
+    const markdownPath = this.#store.path('artifacts', `${ base }.md`);
+    const promptFile = this.#store.path('prompts', `${ base }.md`);
+    const feedback = this.#config.loop?.to === step.id ? graphState.feedback : null;
+    const context: UpstreamContext[] = (step.dependsOn || [])
+      .filter((d) => graphState.outputs[d])
+      .map((d) => ({ step: d, title: this.state.steps[d].title, status: graphState.statuses[d], artifact: graphState.outputs[d] }));
+    // LangGraph's retryPolicy re-enters this method; a running step in the same iteration is a retry.
+    const attempt = st.status === 'running' && st.iteration === iteration && (st.pass || 0) === pass ? st.attempts + 1 : 1;
+
+    if (attempt === 1) {
+      this.#setStep(step.id, { status: 'running', pass: pass || undefined, iteration, attempts: 1, startedAt: new Date().toISOString(), finishedAt: undefined, summary: undefined, error: undefined, warnings: undefined });
+      this.#emit('step.started', { step: step.id, agent: step.agent });
+    } else {
+      this.#setStep(step.id, { attempts: attempt });
+      this.#emit('step.retry', { step: step.id, attempt });
+    }
+
+    fs.rmSync(artifactPath, { force: true });
+    const prompt = this.buildPrompt(step, { iteration, context, feedback, artifactPath, markdownPath });
+
+    fs.writeFileSync(promptFile, prompt);
+
+    try {
+      await this.#runner.execute({
+        step, agent, prompt, promptFile, artifactPath, markdownPath, inputs: this.state.inputs, context, feedback,
+        iteration, attempt, cwd: this.#targetPath, runDir: this.#store.dir, toolsDir: Orchestrator.toolsDir(this.#config), signal,
+        log: (text) => {
+          this.#store.appendLog(`${ base }.log`, text.endsWith('\n') ? text : `${ text }\n`);
+          // Tagged with this attempt's pass/iteration: an interrupted agent may still print while the next attempt runs.
+          this.#emit('step.log', { step: step.id, pass: pass || undefined, iteration, text: text.slice(0, 4000) });
+        }
+      });
+      if (signal.aborted) throw signal.reason;
+
+      const artifact = Orchestrator.readArtifact(artifactPath);
+
+      if (artifact.status && Orchestrator.FAILURE_STATUSES.includes(artifact.status)) {
+        const why = [artifact.summary, artifact.reason].filter(Boolean).join(' – ');
+
+        throw new AgentFailure(artifact.status, `${ agent.title } reported "${ artifact.status }"${ why ? `: ${ why }` : '' }`);
+      }
+      if (artifact.status !== 'skipped') {
+        const missing = agent.output.required.filter((f) => !(f in artifact));
+
+        if (missing.length) throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
+        for (const [field, reason] of Object.entries(agent.output.nonEmptyUnless || {})) {
+          const value = artifact[field];
+          const justified = typeof artifact[reason] === 'string' && artifact[reason].trim() !== '';
+
+          if (!(Array.isArray(value) && value.length) && !justified) {
+            throw new StepError(`artifact field "${ field }" must be a non-empty array, or "${ reason }" must explain why it is empty`);
+          }
+        }
+      }
+
+      const warnings = artifact.status === 'skipped' ? [] : Orchestrator.accessWarnings(artifact, fs.existsSync(markdownPath) ? fs.readFileSync(markdownPath, 'utf8') : '');
+
+      this.#completeStep(step, iteration, artifact.status === 'skipped' ? 'skipped' : 'done', artifact, artifact.summary || artifact.reason, warnings);
+
+      return artifact;
+    } catch (err) {
+      const error = this.signal.aborted ? this.signal.reason : signal.aborted ? signal.reason : err;
+      const message = errorMessage(error);
+
+      // The rerun already reset this step and may have started its next attempt; this late exit must not touch its state.
+      if (error instanceof RerunInterrupt) {
+        this.#emit('step.interrupted', { step: step.id, pass: pass || undefined, iteration, reason: message });
+        throw error;
+      }
+
+      this.#emit('step.error', { step: step.id, attempt, error: message });
+      const final = attempt > this.limits.retries || error instanceof CancelledError || (error instanceof AgentFailure && !error.retryable);
+
+      if (final) {
+        const status = error instanceof CancelledError ? 'cancelled' : 'failed';
+
+        this.state.steps[step.id].history.push({ pass: pass || undefined, iteration, status, error: message, result: error instanceof AgentFailure ? error.status : undefined });
+        this.#setStep(step.id, { status, error: message, finishedAt: new Date().toISOString() });
+        if (status === 'failed' && (!step.optional || error instanceof AgentFailure)) this.#emit('step.failed', { step: step.id, error: message });
+      }
+      throw error;
+    }
+  }
+
+  skipStep(step: StepConfig, error: Error): Artifact {
+    const artifact: Artifact = { status: 'skipped', reason: `optional step failed: ${ error.message }` };
+    const iteration = this.state.steps[step.id].iteration || this.state.iteration;
+
+    this.#completeStep(step, iteration, 'skipped', artifact, `skipped (optional): ${ error.message }`);
+
+    return artifact;
+  }
+
+  startIteration(iteration: number, feedback: Feedback, resetSteps: string[]): void {
+    this.state.iteration = iteration;
+    for (const id of resetSteps) this.#setStep(id, { status: 'pending', error: undefined });
+    this.#emit('loop.iteration', { from: feedback.fromStep, to: this.#config.loop?.to, feedback });
+  }
+
+  // ── persistence ───────────────────────────────────────────────────────────
+
+  #persist(): void {
+    this.#store.writeState(this.state);
+  }
+
+  #emit(type: string, data: Record<string, unknown> = {}): void {
+    const event: RunEvent = { ts: new Date().toISOString(), type, ...(this.#passNo ? { pass: this.#passNo } : {}), iteration: this.state.iteration, ...data };
+
+    this.#store.appendEvent(event);
+    this.emit('event', event);
+  }
+
+  #setStep(id: string, patch: Partial<StepState>): void {
+    Object.assign(this.state.steps[id], patch);
+    this.#persist();
+  }
+
+  #finish(status: RunStatus, error?: string): void {
+    Object.assign(this.state, { status, error, finishedAt: new Date().toISOString() });
+    this.state.summary = this.#summary();
+    this.#persist();
+    fs.writeFileSync(this.#store.path('SUMMARY.md'), this.state.summary);
+    this.#emit('run.finished', { status, error });
+  }
+
+  #summary(): string {
+    const s = this.state;
+    const cell = (t = '') => t.replace(/\|/g, '\\|');
+    const lines = [
+      `# Rancher Harness run ${ s.id }`, '',
+      `- Status: **${ s.status }**${ s.error ? ` – ${ s.error }` : '' }`,
+      `- Iterations: ${ s.iteration } / ${ this.limits.maxIterations }${ s.reruns?.length ? ` (rerun ${ s.reruns.length }, from \`${ s.reruns.at(-1)!.from }\`)` : '' }`,
+      `- Runner: ${ s.runner }${ s.model ? ` (model ${ s.model })` : '' }`,
+      `- Inputs: ${ Object.entries(this.state.inputs).map(([k, v]) => `${ k }=${ v }`).join(', ') }`, '',
+      '| Step | Agent | Status | Iteration | Summary |', '|---|---|---|---|---|',
+      ...Object.values(s.steps).map((st) => `| ${ st.id } | ${ st.title } | ${ st.status } | ${ st.iteration } | ${ cell(st.summary || st.error) } |`)
+    ];
+
+    return `${ lines.join('\n') }\n`;
+  }
+
+  #completeStep(step: StepConfig, iteration: number, status: 'done' | 'skipped', artifact: Artifact, summary?: string, warnings: string[] = []): void {
+    const pass = this.#passNo;
+    const artifactRel = `artifacts/${ Orchestrator.fileBase(step.id, pass, iteration) }.json`;
+
+    if (!fs.existsSync(this.#store.path(artifactRel))) fs.writeFileSync(this.#store.path(artifactRel), JSON.stringify(artifact, null, 2));
+    const w = warnings.length ? warnings : undefined;
+
+    this.state.steps[step.id].history.push({ pass: pass || undefined, iteration, status, summary, artifact: artifactRel, result: artifact.status, warnings: w });
+    this.#setStep(step.id, { status, summary, error: undefined, artifact: artifactRel, warnings: w, finishedAt: new Date().toISOString() });
+    if (w) this.#emit('step.warning', { step: step.id, warnings: w });
+    this.#emit(status === 'done' ? 'step.completed' : 'step.skipped', { step: step.id, summary, result: artifact.status });
+  }
+
+  /**
+   * Lines of a `done` artifact (JSON and markdown report) that say a source could not be read, e.g. a link
+   * answering 403. The agent should have reported `blocked`; the dashboard shows these as a warning on the card.
+   */
+  static accessWarnings(artifact: Artifact, markdown = ''): string[] {
+    const texts: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === 'string') texts.push(...v.split(/\n+/));
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+    };
+
+    walk(artifact);
+    texts.push(...markdown.split(/\n+/));
+    const hits = texts.map((t) => t.replace(/^[\s#>*|-]+/, '').trim()).filter((t) => t && Orchestrator.ACCESS_FAILURE.test(t));
+
+    return [...new Set(hits.map((t) => (t.length > 200 ? `${ t.slice(0, 197) }…` : t)))].slice(0, 5);
+  }
+
+  /** The harness's bundled tools (`tools/`), shared by every configuration; a config may point `toolsDir` elsewhere. */
+  static toolsDir(config: HarnessConfig): string {
+    return config.toolsDir ? path.resolve(config.dir || process.cwd(), config.toolsDir) : path.join(HARNESS_HOME, 'tools');
+  }
+
+  /** The entries of agent.json `tools` that are files of the tools folder (others are CLIs on the PATH, e.g. `git`). */
+  static bundledTools(config: HarnessConfig, names: string[] = []): { name: string; path: string }[] {
+    const dir = Orchestrator.toolsDir(config);
+
+    return names.map((name) => ({ name, path: path.join(dir, name) })).filter((t) => fs.existsSync(t.path) && fs.statSync(t.path).isFile());
+  }
+
+  /** Current rerun number (0 = original run). */
+  get #passNo(): number {
+    return this.state.reruns?.length || 0;
+  }
+
+  /** `<step>-<iteration>` for the original run, `<step>-r<pass>-<iteration>` for reruns (prompts, logs, artifacts). */
+  static fileBase(step: string, pass: number | undefined, iteration: number): string {
+    return pass ? `${ step }-r${ pass }-${ iteration }` : `${ step }-${ iteration }`;
+  }
+
+  static readArtifact(file: string): Artifact {
+    if (!fs.existsSync(file)) throw new StepError(`agent did not write its artifact ${ file }`);
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) as Artifact;
+    } catch (e) {
+      throw new StepError(`artifact ${ file } is not valid JSON: ${ (e as Error).message }`);
+    }
+  }
+
+  static fence(obj: unknown): string {
+    return `\`\`\`json\n${ JSON.stringify(obj, null, 2) }\n\`\`\``;
+  }
+}

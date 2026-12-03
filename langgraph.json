@@ -1,0 +1,6 @@
+{
+  "node_version": "24",
+  "graphs": {
+    "rancher-harness": "./src/studio.ts:graph"
+  }
+}

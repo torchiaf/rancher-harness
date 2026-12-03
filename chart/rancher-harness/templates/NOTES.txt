@@ -1,0 +1,23 @@
+Rancher Harness is starting (one replica; the first start clones the config's target repository onto the data volume).
+{{- if .Values.ingress.enabled }}
+
+Dashboard: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+  (in Rancher: Service Discovery → Ingresses → {{ include "rancher-harness.fullname" . }}, click the host)
+{{- if .Values.ingress.basicAuth.enabled }}
+
+Basic auth user: {{ .Values.ingress.basicAuth.username }}
+Password: kubectl -n {{ .Release.Namespace }} get secret {{ include "rancher-harness.fullname" . }}-basic-auth -o jsonpath='{.data.password}' | base64 -d; echo
+{{- end }}
+{{- else }}
+
+Dashboard: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rancher-harness.fullname" . }} 4848:{{ .Values.service.port }}
+  then open http://localhost:4848
+{{- end }}
+
+Configuration:
+  - Config bundle:                   ConfigMap(s) {{ include "rancher-harness.configMaps" . | fromJsonArray | join ", " }}   (mounted; the harness restarts to apply edits)
+  - Settings (non-sensitive):        ConfigMap {{ include "rancher-harness.fullname" . }}-settings  (read and written live by the harness)
+  - Tokens, passwords, OAuth tokens: Secret {{ include "rancher-harness.secretName" . }}  (read and written live by the harness)
+Settings edited in the dashboard are saved there; edits made in Rancher (Storage → ConfigMaps / Secrets) reach new runs within 15 seconds.
+Edits to the config ConfigMaps reach the pod within about a minute; the harness then restarts once no run is
+executing, and the dashboard waits and reloads by itself.

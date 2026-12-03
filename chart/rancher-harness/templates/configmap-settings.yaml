@@ -1,0 +1,19 @@
+{{- /*
+Non-sensitive settings, read and written by the harness through the Kubernetes API: `settings.json` (runner defaults)
+and one key per non-sensitive agent variable. Values already in the cluster win over the chart's on upgrade, so what
+was saved from the dashboard or edited in Rancher is kept.
+*/ -}}
+{{- $name := printf "%s-settings" (include "rancher-harness.fullname" .) }}
+{{- $existing := (lookup "v1" "ConfigMap" .Release.Namespace $name).data | default dict }}
+{{- $data := dict "settings.json" (.Values.settings.initial | toPrettyJson) }}
+{{- range $key, $value := .Values.settings.env }}{{ $_ := set $data $key (toString $value) }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := merge $existing $data }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}

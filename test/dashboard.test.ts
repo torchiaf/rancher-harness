@@ -1,0 +1,165 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { startServer, tmpDir } from './helpers.ts';
+import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
+import type { Runner } from '../src/types.ts';
+
+const instant: Runner = {
+  async execute(ctx) {
+    const pass = { status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] };
+
+    fs.writeFileSync(ctx.artifactPath, JSON.stringify(pass));
+  }
+};
+
+test('dashboard API launches runs and guards host, content-type and file access', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const post = (body: unknown, type = 'application/json') => fetch(`${ base }/api/runs`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
+
+  assert.equal((await post({ issue: 'x' }, 'text/plain')).status, 415);
+  assert.equal((await post({})).status, 400);
+  assert.equal((await post({ issue: 'x', runner: 'nope' })).status, 400);
+  assert.equal((await post({ issue: 'x', inputs: { links: ['not a url'] } })).status, 400);
+  assert.equal((await post({ issue: 'x', inputs: { undeclared: 'v' } })).status, 400);
+
+  const created = await post({ issue: 'https://github.com/example/repo/issues/7', inputs: { links: 'https://example.com/a\nhttps://example.com/b' } });
+
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as { id: string };
+
+  const status = async() => ((await (await fetch(`${ base }/api/runs/${ id }`)).json()) as { status: string }).status;
+
+  for (let i = 0; i < 50 && await status() !== 'passed'; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await status(), 'passed');
+  assert.deepEqual(((await (await fetch(`${ base }/api/runs/${ id }`)).json()) as { inputs: { links: string[] } }).inputs.links, ['https://example.com/a', 'https://example.com/b']);
+
+  const rerun = (body: unknown, run = id) => fetch(`${ base }/api/runs/${ run }/rerun`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  assert.equal((await rerun({})).status, 400);
+  assert.equal((await rerun({ step: 'check' }, 'nope')).status, 404);
+  assert.equal((await rerun({ step: 'nope' })).status, 409);
+  assert.equal((await rerun({ step: 'check', prompt: 'check a11y' })).status, 202);
+  for (let i = 0; i < 50 && await status() !== 'passed'; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await status(), 'passed');
+  assert.equal((await fetch(`${ base }/api/runs/${ id }/files/SUMMARY.md`)).status, 200);
+  assert.equal((await fetch(`${ base }/api/runs/${ id }/files/..%2F..%2Fetc%2Fpasswd`)).status, 404);
+  assert.equal((await fetch(`${ base }/api/runs/..%2F/files/x`)).status, 400);
+  // fetch() cannot override Host, so simulate a DNS-rebinding request with node:http.
+  const rebinding = await new Promise<number>((resolve, reject) => {
+    http.get(`${ base }/api/config`, { headers: { host: 'evil.example.com' } }, (res) => resolve(res.statusCode || 0)).on('error', reject);
+  });
+
+  assert.equal(rebinding, 403);
+});
+
+test('settings API saves to the settings file and never returns secrets', async(t) => {
+  const { base, settingsFile } = await startServer(t);
+  const url = `${ base }/api/settings`;
+  const put = (body: unknown, type = 'application/json') => fetch(url, { method: 'PUT', headers: { 'content-type': type }, body: JSON.stringify(body) });
+
+  assert.equal((await put({ defaultRunner: 'cli-a' }, 'text/plain')).status, 415);
+  assert.equal((await put({ defaultRunner: 'nope' })).status, 400);
+
+  const saved = await put({ defaultRunner: 'cli-a', runners: { 'cli-a': { model: 'm1' } }, env: { A_API_KEY: 'sk-secret-9999' } });
+
+  assert.equal(saved.status, 200);
+  assert.ok(!(await saved.text()).includes('sk-secret-9999'));
+  assert.equal(fs.statSync(settingsFile).mode & 0o777, 0o600);
+
+  // Saving other fields without sending the secret keeps it.
+  await put({ maxIterations: 2 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), { defaultRunner: 'cli-a', maxIterations: 2, runners: { 'cli-a': { model: 'm1' } }, env: { A_API_KEY: 'sk-secret-9999' } });
+
+  const config = await (await fetch(url.replace('/settings', '/config'))).json() as { runner: string; limits: { maxIterations: number } };
+
+  assert.equal(config.runner, 'cli-a');
+  assert.equal(config.limits.maxIterations, 2);
+});
+
+test('DELETE /api/runs/:id removes finished runs, protects running ones unless forced', async(t) => {
+  const { base: origin, dir: runsDir } = await startServer(t);
+  const fakeRun = (id: string, status: string) => {
+    fs.mkdirSync(path.join(runsDir, id, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(runsDir, id, 'state.json'), JSON.stringify({ id, status, createdAt: new Date().toISOString() }));
+  };
+
+  fakeRun('done-run', 'passed');
+  fakeRun('stale-run', 'running');
+  const base = `${ origin }/api/runs`;
+  const del = (id: string) => fetch(`${ base }/${ id }`, { method: 'DELETE' });
+
+  assert.equal((await del('done-run')).status, 200);
+  assert.ok(!fs.existsSync(path.join(runsDir, 'done-run')));
+  assert.equal((await del('done-run')).status, 404);
+  assert.equal((await del('stale-run')).status, 409);
+  assert.ok(fs.existsSync(path.join(runsDir, 'stale-run')));
+  assert.equal((await del('stale-run?force=1')).status, 200);
+  assert.ok(!fs.existsSync(path.join(runsDir, 'stale-run')));
+  assert.equal((await del('..%2F..%2Ftmp')).status, 400);
+  assert.ok(fs.existsSync(runsDir), 'runs dir itself is never deleted');
+});
+
+test('a run does not start while an agent of the pipeline misses a required setting', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const post = (body: unknown) => fetch(`${ base }/api/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const refused = await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'cli-a' });
+
+  assert.equal(refused.status, 400);
+  assert.match(((await refused.json()) as { error: string }).error, /Required settings are not set: Reporter – REPORT_URL/);
+  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'simulate' })).status, 201, 'the simulate runner needs no settings');
+
+  await fetch(`${ base }/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ env: { REPORT_URL: 'https://r' } }) });
+  assert.equal((await post({ issue: 'https://github.com/example/repo/issues/8', runner: 'cli-a' })).status, 201);
+});
+
+test('/healthz answers Kubernetes probes, whatever their Host header', async(t) => {
+  const { base } = await startServer(t);
+  const status = await new Promise<number>((resolve, reject) => {
+    http.get(`${ base }/healthz`, { headers: { host: '10.42.0.7:4848' } }, (res) => resolve(res.statusCode || 0)).on('error', reject);
+  });
+
+  assert.equal(status, 200);
+});
+
+test('a config change detected in a ConfigMap-style volume restarts the process once no run is executing', async(t) => {
+  const vol = tmpDir('rh-cm-');
+  const swap = (rev: string, content: string) => {
+    fs.mkdirSync(path.join(vol, rev, 'make'), { recursive: true });
+    fs.writeFileSync(path.join(vol, rev, 'make', 'agent.json'), content);
+    fs.rmSync(path.join(vol, '..data.tmp'), { force: true });
+    fs.symlinkSync(rev, path.join(vol, '..data.tmp'));
+    fs.renameSync(path.join(vol, '..data.tmp'), path.join(vol, '..data'));
+    if (!fs.existsSync(path.join(vol, 'make'))) fs.symlinkSync('..data/make', path.join(vol, 'make'));
+  };
+
+  swap('..rev1', '{"title":"Make"}');
+  const watcher = new ConfigWatcher([vol]);
+
+  assert.equal(watcher.changed(), false);
+  swap('..rev2', '{"title":"Make v2"}');
+  assert.equal(watcher.changed(), true, 'kubelet swapped ..data to a new revision');
+
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((r) => (release = r));
+  const runner: Runner = { async execute(ctx) {
+    await blocked;
+    fs.writeFileSync(ctx.artifactPath, JSON.stringify({ status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
+  } };
+  const { base, server } = await startServer(t, { runner });
+  const exited: number[] = [];
+
+  await fetch(`${ base }/api/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/example/repo/issues/9' }) });
+  server.requestRestart('config changed', { exit: (c) => exited.push(c), pollMs: 20 });
+  const status = await (await fetch(`${ base }/api/status`)).json() as { bootId: string; restart: { reason: string; waitingForRuns: number } };
+
+  assert.equal(status.restart.reason, 'config changed');
+  assert.equal(status.restart.waitingForRuns, 1);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(exited, [], 'never while a run is executing');
+  release();
+  for (let i = 0; i < 100 && !exited.length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(exited, [0]);
+});

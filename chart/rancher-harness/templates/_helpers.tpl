@@ -1,0 +1,115 @@
+{{/*
+Expand the name of the chart.
+*/}}
+{{- define "rancher-harness.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Create a default fully qualified app name.
+We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
+If release name contains chart name it will be used as a full name.
+*/}}
+{{- define "rancher-harness.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "rancher-harness.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Common labels
+*/}}
+{{- define "rancher-harness.labels" -}}
+helm.sh/chart: {{ include "rancher-harness.chart" . }}
+{{ include "rancher-harness.selectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/*
+Selector labels
+*/}}
+{{- define "rancher-harness.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "rancher-harness.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/*
+Create the name of the service account to use
+*/}}
+{{- define "rancher-harness.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "rancher-harness.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/* The target checkout on the data volume (the repository comes from the config `target.repo`). */}}
+{{- define "rancher-harness.targetDir" -}}
+/data/workspace/target
+{{- end }}
+
+{{/* ConfigMaps whose keys form the config bundle (see `rancher-harness bundle`); at least one is required. */}}
+{{- define "rancher-harness.configMaps" -}}
+{{- $names := list }}
+{{- if .Values.config.files }}{{ $names = append $names (printf "%s-config" (include "rancher-harness.fullname" .)) }}{{ end }}
+{{- $names = concat $names .Values.config.existingConfigMaps }}
+{{- if not $names }}
+{{- fail "no configuration: set config.existingConfigMaps or config.files (generate them with `node src/cli.ts bundle <config folder>`)" }}
+{{- end }}
+{{- $names | toJson }}
+{{- end }}
+
+{{/* Environment shared by the harness container and the prepare init container. */}}
+{{- define "rancher-harness.env" -}}
+- name: RANCHER_HARNESS_CONFIG_BUNDLE
+  value: /config-bundle
+- name: RANCHER_HARNESS_SETTINGS_BACKEND
+  value: kubernetes
+- name: RANCHER_HARNESS_SETTINGS_CONFIGMAP
+  value: {{ include "rancher-harness.fullname" . }}-settings
+- name: RANCHER_HARNESS_SETTINGS_SECRET
+  value: {{ include "rancher-harness.secretName" . }}
+- name: RANCHER_HARNESS_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
+- name: NODE_EXTRA_CA_CERTS
+  value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+- name: RANCHER_HARNESS_TARGET
+  value: {{ include "rancher-harness.targetDir" . | quote }}
+- name: HOME
+  value: /data/home
+{{- with .Values.extraEnv }}
+{{ toYaml . }}
+{{- end }}
+{{- end }}
+
+{{/* Name of the Secret with the sensitive environment variables. */}}
+{{- define "rancher-harness.secretName" -}}
+{{- default (printf "%s-secrets" (include "rancher-harness.fullname" .)) .Values.secrets.existingSecret }}
+{{- end }}
+
+{{/* Host headers the dashboard accepts besides localhost: the Ingress host and its TLS hosts. */}}
+{{- define "rancher-harness.allowedHosts" -}}
+{{- $hosts := list .Values.ingress.host }}
+{{- range .Values.ingress.tls }}{{ $hosts = concat $hosts .hosts }}{{ end }}
+{{- $hosts | compact | uniq | join "," }}
+{{- end }}

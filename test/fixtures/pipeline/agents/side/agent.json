@@ -1,0 +1,1 @@
+{ "title": "Side", "icon": "2", "description": "Optional step, parallel to prep.", "settings": [], "mcp": [], "tools": [], "output": { "required": ["status", "summary"] } }

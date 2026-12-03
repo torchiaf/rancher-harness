@@ -1,0 +1,1 @@
+{"title": "Reporter", "icon": "6", "description": "After the loop, parallel to ship.", "settings": [{"key": "REPORT_URL", "label": "Report URL", "required": true}], "mcp": [], "tools": [], "output": {"required": ["status", "summary"]}}

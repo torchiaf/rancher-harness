@@ -1,0 +1,1 @@
+{ "title": "Checker", "icon": "5", "description": "Loop source.", "settings": [], "mcp": [], "tools": [], "output": { "required": ["status", "summary", "failures"] } }

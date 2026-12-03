@@ -1,0 +1,1 @@
+{ "title": "Prep", "icon": "3", "description": "Parallel to side.", "settings": [], "mcp": [], "tools": [], "output": { "required": ["status", "summary", "items"] } }

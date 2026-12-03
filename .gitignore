@@ -1,0 +1,14 @@
+.runs/
+node_modules/
+dashboard/dist/
+
+# LangGraph API
+.langgraph_api
+
+# Local LLM settings (tokens) – never commit
+harness.settings.json
+harness.oauth.json
+.env
+
+# Local development files
+dev/

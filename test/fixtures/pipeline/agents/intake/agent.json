@@ -1,0 +1,1 @@
+{"title": "Intake", "icon": "1", "description": "First step.", "settings": [], "mcp": ["remote"], "tools": ["sample.ts", "git"], "output": {"required": ["status", "summary"]}}

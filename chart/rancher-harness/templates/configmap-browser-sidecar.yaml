@@ -1,0 +1,11 @@
+{{- if .Values.browserSidecar.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rancher-harness.fullname" . }}-browser-sidecar
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+data:
+  browser-sidecar.mjs: |-
+{{ .Files.Get "sidecar/browser-sidecar.mjs" | indent 4 }}
+{{- end }}

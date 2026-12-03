@@ -1,0 +1,11 @@
+{{- /* The config bundle given as values (`node src/cli.ts bundle <config folder> > config.json`, then `-f config.json`). */ -}}
+{{- if .Values.config.files }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rancher-harness.fullname" . }}-config
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+data:
+  {{- toYaml .Values.config.files | nindent 2 }}
+{{- end }}

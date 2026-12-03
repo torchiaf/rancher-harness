@@ -1,0 +1,1 @@
+{"title": "Shipper", "icon": "6", "description": "After the loop, parallel to report.", "settings": [], "mcp": [], "tools": [], "output": {"required": ["status", "summary"]}}

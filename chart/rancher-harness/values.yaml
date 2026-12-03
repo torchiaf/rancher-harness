@@ -1,0 +1,136 @@
+# Rancher Harness – one replica: runs are executed inside the pod and stored on its data volume.
+
+image:
+  repository: ghcr.io/torchiaf/rancher-harness
+  pullPolicy: IfNotPresent
+  # Defaults to the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # The pod always mounts its token: it reads and writes the settings ConfigMap and Secret (templates/role.yaml).
+  automount: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The dashboard. Rancher shows the Ingress host as a link in Service Discovery → Ingresses.
+ingress:
+  enabled: true
+  # Empty = the cluster's default IngressClass (nginx on RKE2, traefik on k3s).
+  className: ""
+  # Use a name that resolves to the cluster's ingress, e.g. rancher-harness.<node-ip>.sslip.io.
+  host: rancher-harness.local
+  annotations: {}
+  tls: []
+  #  - secretName: rancher-harness-tls
+  #    hosts: [rancher-harness.local]
+  # The dashboard has no login of its own and can start agents with your tokens: keep it behind HTTP basic auth.
+  # Works with ingress-nginx annotations; with another controller, protect the Ingress another way.
+  basicAuth:
+    enabled: true
+    username: admin
+    # Empty = generated once and kept in the <release>-basic-auth Secret (`kubectl get secret … -o jsonpath='{.data.password}' | base64 -d`).
+    password: ""
+
+# Sensitive settings: the <release>-secrets Secret, which the harness reads and writes (dashboard Settings, Agents page).
+# Each agent only receives the variables it declares. Install values seed it; later saves in the cluster are kept on upgrade.
+secrets:
+  # Use an existing Secret instead (the harness reads and writes it). When set, `env` below is ignored.
+  existingSecret: ""
+  # Optional seed values (KEY: value). The variables are declared by the runners, agents and MCP servers in the config;
+  # set them in the dashboard or in this Secret after install.
+  env: {}
+
+# Non-sensitive settings: the <release>-settings ConfigMap, which the harness reads and writes. Install values seed it;
+# later saves in the cluster are kept on upgrade.
+settings:
+  # Optional seed values (KEY: value), declared in the config like the secrets above.
+  env: {}
+  # Runner defaults (the `settings.json` key): defaultRunner, maxIterations, runners.<name>.model.
+  initial: {}
+
+# Commit identity used by the agents in the target checkout.
+git:
+  userName: Rancher Harness
+  userEmail: rancher-harness@users.noreply.github.com
+
+# The configuration (pipeline config, MCP servers, agents, tools) is not part of the chart: it comes from ConfigMaps whose
+# keys are the config folder's paths with "/" written as "__" (agents__<name>__SKILL.md). Generate them from a config folder:
+#   node src/cli.ts bundle <folder> --configmap <name> | kubectl apply -n <ns> -f -     → config.existingConfigMaps
+#   node src/cli.ts bundle <folder> > config.json; helm install … -f config.json         → config.files
+# Edits to these ConfigMaps (e.g. in Rancher) restart the harness once no run is executing.
+config:
+  existingConfigMaps: []
+  files: {}
+
+# Extra environment for the harness and its agents (e.g. variables the configuration expects in a deployment).
+extraEnv: []
+
+# Browsers in a sidecar container of the same pod (shared network and data volume): a command runner on
+# $BROWSER_SIDECAR_URL and Chrome's DevTools endpoint on $BROWSER_CDP_URL, for the configuration to use.
+browserSidecar:
+  enabled: true
+  # An image with Node and browsers. Google Chrome in cypress/browsers is only built for linux/amd64.
+  image:
+    repository: cypress/browsers
+    tag: latest
+    pullPolicy: IfNotPresent
+  shmSize: 1Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 4Gi
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 20Gi
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 8Gi
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 20
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

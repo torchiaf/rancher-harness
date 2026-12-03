@@ -1,0 +1,449 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import AppHeader from './components/AppHeader.vue';
+import RunList from './components/RunList.vue';
+import RunHeader from './components/RunHeader.vue';
+import PipelineGraph from './components/PipelineGraph.vue';
+import StepDetail from './components/StepDetail.vue';
+import NewRunModal from './components/NewRunModal.vue';
+import AgentsView from './components/AgentsView.vue';
+import PipelineView from './components/PipelineView.vue';
+import SettingsView from './components/SettingsView.vue';
+import ConfirmDialog from './components/ConfirmDialog.vue';
+import { agentOf, api, rerunBlocker, rerunSteps, type DashboardConfig, type RunState } from './api.ts';
+import { useRoute } from './composables/useRoute.ts';
+import { useRunStream } from './composables/useRunStream.ts';
+import { useServerStatus } from './composables/useServerStatus.ts';
+
+const { restart: pendingRestart, down } = useServerStatus();
+const { view, runId, openRun, openRuns, openPipeline, openAgents, openSettings } = useRoute();
+const { run, events, logs } = useRunStream(runId);
+
+const config = ref<DashboardConfig | null>(null);
+const runs = ref<RunState[]>([]);
+const loadError = ref('');
+const showNewRun = ref(false);
+const selectedStep = ref<string | null>(null);
+// Runs awaiting delete confirmation; `stale` = still marked running/pending, deleted with force.
+const toDelete = ref<RunState[] | null>(null);
+const deleting = ref(false);
+const deleteError = ref('');
+// Step the user wants to restart the run from, and the prompt being edited for it.
+const rerunFrom = ref<string | null>(null);
+const rerunPrompt = ref('');
+const rerunning = ref(false);
+const rerunError = ref('');
+const rerunList = computed(() => (run.value && config.value && rerunFrom.value ? rerunSteps(run.value, config.value.steps, rerunFrom.value) : []));
+// Run awaiting cancel confirmation.
+const toCancel = ref<RunState | null>(null);
+const cancelling = ref(false);
+const cancelError = ref('');
+const isLive = (r: RunState) => r.status === 'running' || r.status === 'pending';
+const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
+
+const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher UI & Extensions'));
+// The open run's issue, otherwise the target repository on GitHub.
+const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.target?.repo ? `https://github.com/${ config.value.target.repo }` : ''));
+// Follow the running step unless the user picked one.
+const activeStep = computed(() => {
+  const r = run.value;
+
+  if (!r) return '';
+  if (selectedStep.value && r.steps[selectedStep.value]) return selectedStep.value;
+
+  return Object.values(r.steps).find((s) => s.status === 'running')?.id || r.loop?.from || Object.keys(r.steps)[0];
+});
+const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
+
+// Settings change the defaults shown in the New-run form (runner, target, max iterations).
+async function reloadConfig(): Promise<void> {
+  config.value = await api.config();
+}
+
+async function refreshRuns(): Promise<void> {
+  try {
+    runs.value = await api.runs();
+  } catch (e) {
+    loadError.value = (e as Error).message;
+  }
+}
+
+watch(runId, () => (selectedStep.value = null));
+// The Runs view always shows a run: a bare `#/runs` opens the most recent one (runs are sorted newest first).
+// `replace` keeps the bare URL out of the history, so Back does not bounce here again.
+watch([view, runId, () => runs.value[0]?.id], ([v, id, newest]) => {
+  if (v === 'runs' && !id && newest) openRun(newest, { replace: true });
+});
+// Keep the sidebar entry of the open run in sync with the live stream.
+// Nothing left to cancel once the run ends (or another run is opened) while the dialog is open.
+watch(run, (r) => {
+  if (toCancel.value && !cancelling.value && (r?.id !== toCancel.value.id || !isLive(r))) toCancel.value = null;
+});
+watch(run, (r) => {
+  const i = r ? runs.value.findIndex((x) => x.id === r.id) : -1;
+
+  if (r && i >= 0) runs.value[i] = r;
+});
+
+let poll: ReturnType<typeof setInterval> | undefined;
+
+onMounted(async() => {
+  try {
+    config.value = await api.config();
+  } catch (e) {
+    loadError.value = `Cannot reach the harness API: ${ (e as Error).message }`;
+  }
+  await refreshRuns();
+  poll = setInterval(refreshRuns, 3000);
+});
+onBeforeUnmount(() => clearInterval(poll));
+
+function askDelete(list: RunState[]): void {
+  if (!list.length) return;
+  deleteError.value = '';
+  toDelete.value = list;
+}
+
+async function confirmDelete(): Promise<void> {
+  const list = toDelete.value || [];
+
+  deleting.value = true;
+  deleteError.value = '';
+  try {
+    for (const r of list) await api.deleteRun(r.id, isLive(r));
+  } catch (e) {
+    deleteError.value = (e as Error).message;
+  } finally {
+    deleting.value = false;
+  }
+  const removed = new Set(list.map((r) => r.id));
+  const currentRemoved = runId.value && removed.has(runId.value);
+
+  await refreshRuns();
+  if (currentRemoved && !runs.value.some((r) => r.id === runId.value)) {
+    if (runs.value[0]) openRun(runs.value[0].id);
+    else openRuns();
+  }
+  if (!deleteError.value) toDelete.value = null;
+}
+
+function askRerun(stepId: string): void {
+  rerunError.value = '';
+  rerunPrompt.value = run.value?.inputs.notes || '';
+  rerunFrom.value = stepId;
+}
+
+async function confirmRerun(): Promise<void> {
+  const r = run.value;
+
+  if (!r || !rerunFrom.value) return;
+  const blocker = rerunBlocker(r, rerunFrom.value);
+
+  if (blocker) {
+    rerunError.value = blocker;
+
+    return;
+  }
+  rerunning.value = true;
+  rerunError.value = '';
+  try {
+    await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value);
+    selectedStep.value = null;
+    rerunFrom.value = null;
+  } catch (e) {
+    rerunError.value = (e as Error).message;
+  } finally {
+    rerunning.value = false;
+  }
+}
+
+function askCancel(r: RunState): void {
+  cancelError.value = '';
+  toCancel.value = r;
+}
+
+async function confirmCancel(): Promise<void> {
+  if (!toCancel.value) return;
+  cancelling.value = true;
+  cancelError.value = '';
+  try {
+    await api.cancelRun(toCancel.value.id);
+    toCancel.value = null;
+  } catch (e) {
+    cancelError.value = (e as Error).message;
+  } finally {
+    cancelling.value = false;
+  }
+}
+
+async function onCreated(id: string): Promise<void> {
+  showNewRun.value = false;
+  await refreshRuns();
+  openRun(id);
+}
+</script>
+
+<template>
+  <div
+    v-if="pendingRestart"
+    class="restart-banner banner"
+    data-testid="restart-pending"
+  >
+    <i class="icon-refresh" /> {{ pendingRestart.reason }}: the harness restarts to apply it
+    <template v-if="pendingRestart.waitingForRuns">
+      as soon as {{ pendingRestart.waitingForRuns }} running run{{ pendingRestart.waitingForRuns > 1 ? 's finish' : ' finishes' }}.
+    </template>
+    <template v-else>
+      now.
+    </template>
+  </div>
+  <div
+    v-if="down"
+    class="restart-overlay"
+    :data-testid="down"
+  >
+    <div class="box restart-box">
+      <i class="icon-spinner" />
+      <template v-if="down === 'restarting'">
+        <h2>Restarting Rancher Harness…</h2>
+        <p class="text-muted">
+          Applying the new configuration. This page reloads when it is back.
+        </p>
+      </template>
+      <template v-else>
+        <h2>Rancher Harness is not running</h2>
+        <p class="text-muted">
+          The dashboard lost its connection to the harness. This page reloads when it is back.
+        </p>
+      </template>
+    </div>
+  </div>
+  <AppHeader
+    :view="view"
+    :subtitle="subtitle"
+    :subtitle-url="subtitleUrl"
+    @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'settings' ? openSettings() : openRuns(runId))"
+    @new-run="showNewRun = true"
+  />
+
+  <div class="layout">
+    <RunList
+      :runs="runs"
+      :active-id="runId"
+      @select="openRun"
+      @delete="(r) => askDelete([r])"
+      @clear-finished="askDelete(runs.filter((r) => !isLive(r)))"
+    />
+
+    <main class="main">
+      <div
+        v-if="loadError"
+        class="banner error"
+      >
+        <i class="icon-error" /> {{ loadError }}
+      </div>
+
+      <PipelineView
+        v-if="view === 'pipeline' && config"
+        :config="config"
+      />
+
+      <AgentsView
+        v-else-if="view === 'agents' && config"
+        :config="config"
+      />
+
+      <SettingsView
+        v-else-if="view === 'settings'"
+        @saved="reloadConfig"
+      />
+
+      <template v-else-if="view === 'runs'">
+        <template v-if="run && config">
+          <RunHeader
+            :run="run"
+            :inputs="config.inputs"
+          />
+          <PipelineGraph
+            :run="run"
+            :config="config"
+            :selected="activeStep"
+            @select="(id) => (selectedStep = id)"
+            @rerun="askRerun"
+          >
+            <template
+              v-if="run.status === 'running'"
+              #actions
+            >
+              <button
+                class="btn btn-sm role-danger"
+                data-testid="cancel-run"
+                aria-label="Cancel run"
+                title="Cancel run"
+                @click="askCancel(run)"
+              >
+                <i class="icon-stop" /><span class="label">Cancel run</span>
+              </button>
+            </template>
+          </PipelineGraph>
+          <StepDetail
+            :run="run"
+            :step-id="activeStep"
+            :logs="logs"
+            :events="events"
+            :icon="icons[agentOf(run.steps[activeStep])]"
+          />
+        </template>
+
+        <div
+          v-else-if="!runId"
+          class="empty"
+        >
+          <img
+            src="/assets/rancher-cow-light.svg"
+            alt=""
+            class="empty-logo logo-light"
+          >
+          <img
+            src="/assets/rancher-cow-dark.svg"
+            alt=""
+            class="empty-logo logo-dark"
+          >
+          <h1>No run selected</h1>
+          <p class="text-muted">
+            Start a run from a GitHub issue. The orchestrator spawns the agents, loops implement ⇄ test,
+            and streams everything here.
+          </p>
+          <button
+            class="btn role-primary"
+            @click="showNewRun = true"
+          >
+            <i class="icon-plus" /> New run
+          </button>
+        </div>
+
+        <p
+          v-else
+          class="text-muted"
+        >
+          <i class="icon-spinner" /> Loading run…
+        </p>
+      </template>
+    </main>
+  </div>
+
+  <ConfirmDialog
+    :open="!!toDelete"
+    :title="toDelete && toDelete.length > 1 ? `Delete ${ toDelete.length } runs?` : 'Delete run?'"
+    :confirm-label="deleteStale.length ? 'Delete anyway' : 'Delete'"
+    :busy="deleting"
+    :error="deleteError"
+    @cancel="toDelete = null"
+    @confirm="confirmDelete"
+  >
+    <p v-if="toDelete && toDelete.length === 1">
+      <b>{{ toDelete[0].inputs.issue.replace(/^https:\/\/github.com\//, '') }}</b> · <code>{{ toDelete[0].id }}</code>
+    </p>
+    <p>
+      This permanently removes the run folder: prompts, agent logs, artifacts and summary.
+      Code the agents changed in the target repo is not touched.
+    </p>
+    <p
+      v-if="deleteStale.length"
+      class="text-muted"
+    >
+      <i class="icon-warning" />
+      {{ deleteStale.length === 1 ? 'This run is' : `${ deleteStale.length } runs are` }} still marked <b>running</b>.
+      If it is executing in another process (CLI, LangGraph Studio), cancel it first. A run left over by a crashed process can be deleted safely.
+    </p>
+  </ConfirmDialog>
+
+  <ConfirmDialog
+    :open="!!rerunFrom && !!run"
+    :title="`Rerun from ${ run && rerunFrom ? run.steps[rerunFrom]?.title : '' }?`"
+    confirm-label="Rerun"
+    confirm-icon="icon-refresh"
+    tone="primary"
+    testid="confirm-rerun"
+    :busy="rerunning"
+    :error="rerunError"
+    @cancel="rerunFrom = null"
+    @confirm="confirmRerun"
+  >
+    <template v-if="run && rerunFrom">
+      <p>
+        These cards run again, in this run:
+        <template
+          v-for="(id, i) in rerunList"
+          :key="id"
+        >
+          <b>{{ run.steps[id].title }}</b>{{ i < rerunList.length - 1 ? ', ' : '.' }}
+        </template>
+        The other cards keep their current result. The implement ⇄ test loop gets a fresh budget of {{ run.limits.maxIterations }} iteration(s).
+      </p>
+      <p
+        v-if="run.status === 'running'"
+        class="text-muted"
+      >
+        <i class="icon-warning" /> The run is in progress: cards that are running now are stopped and started again.
+      </p>
+      <div class="labeled-input">
+        <label for="rerun-prompt">Prompt – replaces the run prompt and is sent to every card that reruns</label>
+        <textarea
+          id="rerun-prompt"
+          v-model="rerunPrompt"
+          rows="4"
+          data-testid="rerun-prompt"
+          placeholder="e.g. reuse the existing Confirmation component and keep the copy short"
+        />
+      </div>
+    </template>
+  </ConfirmDialog>
+
+  <ConfirmDialog
+    :open="!!toCancel"
+    title="Cancel run?"
+    confirm-label="Cancel run"
+    dismiss-label="Keep running"
+    confirm-icon="icon-stop"
+    testid="confirm-cancel"
+    :busy="cancelling"
+    :error="cancelError"
+    @cancel="toCancel = null"
+    @confirm="confirmCancel"
+  >
+    <p v-if="toCancel">
+      <b>{{ toCancel.inputs.issue.replace(/^https:\/\/github.com\//, '') }}</b> · <code>{{ toCancel.id }}</code>
+    </p>
+    <p>
+      This stops the running agent and ends the run as <b>cancelled</b>. It cannot be resumed: start a new run to try again.
+      Logs, artifacts and any code the agents already changed in the target repo are kept.
+    </p>
+  </ConfirmDialog>
+
+  <NewRunModal
+    v-if="config"
+    :open="showNewRun"
+    :config="config"
+    @close="showNewRun = false"
+    @created="onCreated"
+  />
+</template>
+
+<style scoped>
+.restart-banner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; border-radius: 0; }
+.restart-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--overlay-bg); }
+.restart-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 36px; text-align: center; }
+.restart-box > i { font-size: 32px; color: var(--primary); }
+.restart-box h2 { margin: 0; }
+.restart-box p { margin: 0; }
+.layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: calc(100vh - 56px); }
+@media (max-width: 900px) { .layout { grid-template-columns: 200px minmax(0, 1fr); } .main { padding: 16px; } }
+.main { padding: 20px 24px 40px; }
+.main > .banner { margin-bottom: 16px; }
+.empty { max-width: 520px; margin: 12vh auto; text-align: center; }
+.empty-logo { height: 72px; margin: 0 auto 16px; }
+.empty p { margin: 12px 0 20px; }
+.btn.btn-sm.role-danger { margin-right: 8px; }
+.icon-error { margin-right: 4px; }
+</style>

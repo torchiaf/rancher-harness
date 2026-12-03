@@ -1,0 +1,372 @@
+/** `cancelled`: stopped before finishing, by a user cancel or because another step failed the run. */
+export type StepStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed' | 'cancelled';
+export type RunStatus = 'pending' | 'running' | 'passed' | 'failed' | 'cancelled';
+
+export interface StepConfig {
+  id: string;
+  /** Agent that runs this step (folder name under agents/). */
+  agent: string;
+  dependsOn?: string[];
+  optional?: boolean;
+}
+
+export interface LoopConfig {
+  /** Step whose artifact decides whether to loop. */
+  from: string;
+  /** Step to restart, together with everything downstream of it. */
+  to: string;
+  until: { field: string; equals: unknown };
+  /** Artifact field of `from` fed back to `to` on the next iteration. */
+  feedbackField: string;
+}
+
+export interface Limits {
+  maxIterations: number;
+  stepTimeoutSec: number;
+  runTimeoutSec: number;
+  retries: number;
+}
+
+export interface RunnerConfig {
+  command?: string[];
+  /** How the CLI takes a model; `{model}` is replaced by the model from settings. Default `--model {model}`. */
+  modelArgs?: string[];
+  env?: Record<string, string>;
+  /** Settings card of the runner: title, @rancher/icons glyph (e.g. `icon-github`) and how to log in. */
+  title?: string;
+  icon?: string;
+  login?: string;
+  /** Settings (environment variables) of the runner, e.g. its login token: shown on its card, passed to every agent. */
+  settings?: SettingDecl[];
+  /** Simulate only: delay multiplier (0 = instant). */
+  speed?: number;
+  /** Simulate only: how many iterations the loop source fails before it passes. */
+  failFirst?: number;
+}
+
+/** An extra run input declared in harness.config.json `inputs` (New-run form, `--input key=value`, API `inputs`). */
+export interface RunInputDecl {
+  key: string;
+  label: string;
+  /** `urls`: list of http(s) URLs (one per line); `list`: list of strings; `text`: one string. */
+  type: 'urls' | 'list' | 'text';
+  help?: string;
+  placeholder?: string;
+}
+
+/** Where `install` copies the agents' skill folders, the orchestrator agent and the MCP config in a repo. */
+export interface InstallConfig {
+  /** Folders (relative to the repo) that receive one sub-folder per agent skill. */
+  skills?: string[];
+  /** The orchestrator agent file (relative to the harness folder) and its destinations in the repo. */
+  orchestrator?: { source: string; targets: string[] };
+  /** Destination of mcp.json in the repo. */
+  mcp?: string;
+  /** Printed when the install is done. */
+  hint?: string;
+}
+
+export interface HarnessConfig {
+  name: string;
+  target?: { repo?: string; path?: string };
+  runner: string;
+  runners: Record<string, RunnerConfig>;
+  mcpConfig?: string;
+  limits?: Partial<Limits>;
+  steps: StepConfig[];
+  loop?: LoopConfig;
+  /** Folder of the bundled tools agents may list in agent.json `tools` (relative to the config; default: the harness's `tools/`). */
+  toolsDir?: string;
+  /** Extra run inputs besides the issue URL, the prompt (`notes`) and the title. */
+  inputs?: RunInputDecl[];
+  install?: InstallConfig;
+  /** `run --demo`: the issue and inputs of the offline demo run. */
+  demo?: { issue: string; title?: string; inputs?: Record<string, string | string[]> };
+  /** Absolute directory of the config file (set by loadConfig). */
+  dir?: string;
+}
+
+/** agents/<name>/agent.json */
+export interface AgentManifest {
+  name: string;
+  title: string;
+  icon: string;
+  /** @rancher/icons glyph name used by the dashboard (e.g. "github" → class icon-github). */
+  rancherIcon?: string;
+  description: string;
+  mcp: string[];
+  tools: string[];
+  /** Behaviour flags of the agent. */
+  args?: AgentArgs;
+  /**
+   * Credentials and parameters the agent needs (environment variables). They are set per agent in Settings and
+   * passed only to this agent's process. Two agents declaring the same key share the value.
+   */
+  settings?: SettingDecl[];
+  output: {
+    required: string[];
+    /** Array field → justification field: the array must be non-empty unless the justification is a non-empty string. */
+    nonEmptyUnless?: Record<string, string>;
+  };
+}
+
+/** `args` of agents/<name>/agent.json. */
+export interface AgentArgs {
+  /**
+   * Whether the run may restart from this agent's step, and whether a rerun may interrupt it while it runs.
+   * Set false for non-idempotent work (e.g. pushing commits) that must finish before anything restarts. Default true.
+   */
+  rerunEnabled?: boolean;
+}
+
+/** A specialised agent: its manifest, folder (bundled tools) and SKILL.md instructions. */
+export interface Agent extends AgentManifest {
+  dir: string;
+  skill: string;
+  skillMeta: Record<string, string>;
+}
+
+export type Artifact = Record<string, unknown> & { status?: string; summary?: string; reason?: string };
+
+export interface Feedback {
+  fromStep: string;
+  iteration: number;
+  summary?: string;
+  items: unknown[];
+}
+
+export interface UpstreamContext {
+  step: string;
+  title: string;
+  status: StepStatus;
+  artifact: Artifact;
+}
+
+export interface StepHistoryEntry {
+  /** Rerun number; absent/0 for the original run. */
+  pass?: number;
+  iteration: number;
+  status: StepStatus;
+  summary?: string;
+  error?: string;
+  artifact?: string;
+  result?: string;
+  warnings?: string[];
+}
+
+export interface StepState {
+  id: string;
+  agent: string;
+  /** @deprecated runs created before the harness → agent rename stored the agent here. */
+  harness?: string;
+  title: string;
+  icon: string;
+  description: string;
+  dependsOn: string[];
+  optional: boolean;
+  status: StepStatus;
+  attempts: number;
+  /** Rerun number of the current/last iteration of this step; absent/0 for the original run. */
+  pass?: number;
+  iteration: number;
+  history: StepHistoryEntry[];
+  /** From `args.rerunEnabled` in agent.json; undefined (runs created before the flag existed) means true. */
+  rerunEnabled?: boolean;
+  startedAt?: string;
+  finishedAt?: string;
+  summary?: string;
+  error?: string;
+  artifact?: string;
+  /** Signs that a `done` agent could not read something it needed (e.g. "403", "couldn't access"). See Orchestrator.accessWarnings. */
+  warnings?: string[];
+}
+
+/** `notes` is the run prompt: sent to every step; a rerun may replace it. */
+export type RunInputs = { issue: string; notes?: string; title?: string; [declared: string]: string | string[] | undefined };
+
+export interface RunState {
+  id: string;
+  pipeline: string;
+  status: RunStatus;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  inputs: RunInputs;
+  runner: string;
+  /** Model configured for the runner in harness.settings.json, if any. */
+  model?: string;
+  target: { repo?: string; path: string };
+  limits: Limits;
+  iteration: number;
+  /** Reruns so far; the current pass is `reruns.length` (0 = the original run). Iterations restart at 1 on each rerun. */
+  reruns?: RerunRecord[];
+  loop: LoopConfig | null;
+  steps: Record<string, StepState>;
+  error?: string;
+  summary?: string;
+}
+
+/** One "rerun from this card" request. */
+export interface RerunRecord {
+  at: string;
+  from: string;
+  /** Rerun number (1-based): files of this pass are named `<step>-r<pass>-<iteration>`. */
+  pass: number;
+  /** Steps executed again; the others kept their previous result. */
+  steps: string[];
+  /** Run prompt (`inputs.notes`) in effect from this rerun on. */
+  prompt?: string;
+  /** Run prompt it replaced. */
+  previousPrompt?: string;
+}
+
+export interface RunEvent {
+  ts: string;
+  type: string;
+  /** Rerun number; absent for the original run. */
+  pass?: number;
+  iteration: number;
+  step?: string;
+  [key: string]: unknown;
+}
+
+export interface RunnerContext {
+  step: StepConfig;
+  agent: Agent;
+  prompt: string;
+  promptFile: string;
+  artifactPath: string;
+  markdownPath: string;
+  inputs: RunInputs;
+  context: UpstreamContext[];
+  feedback: Feedback | null;
+  iteration: number;
+  attempt: number;
+  cwd: string;
+  runDir: string;
+  /** Folder of the bundled tools (`{toolsDir}` in runner commands). */
+  toolsDir: string;
+  signal: AbortSignal;
+  log: (text: string) => void;
+}
+
+/** A runner executes one agent step; it must write `artifactPath` (JSON) before resolving. */
+export interface Runner {
+  execute(ctx: RunnerContext): Promise<void>;
+}
+
+// ── LLM settings (harness.settings.json) ─────────────────────────────────────
+
+export interface RunnerSettings {
+  /** Model name passed to the agent CLI through the runner's `modelArgs` (e.g. `--model <model>`). */
+  model?: string;
+  /** Extra CLI arguments appended to the runner command. */
+  extraArgs?: string[];
+}
+
+export interface Settings {
+  defaultRunner?: string;
+  target?: string;
+  maxIterations?: number;
+  runners?: Record<string, RunnerSettings>;
+  /** Environment for the agent process: credentials, endpoints, e2e settings. */
+  env?: Record<string, string>;
+}
+
+/** A setting (environment variable) declared by an agent in agent.json or by an MCP server in mcp.json. */
+export interface SettingDecl {
+  key: string;
+  label: string;
+  help?: string;
+  secret?: boolean;
+  /** The agent cannot work without it: the step fails as `blocked` before the agent starts when it is not set. */
+  required?: boolean;
+}
+
+/** An MCP server entry of mcp.json. `oauth` and `settings` are harness-only and removed before agents see it. */
+export interface McpServerEntry {
+  type?: string;
+  url?: string;
+  command?: string;
+  args?: string[];
+  headers?: Record<string, string>;
+  /** Pre-registered OAuth client, for servers without dynamic registration. Values may use `${ENV}`. */
+  oauth?: { clientId?: string; clientSecret?: string; scope?: string };
+  /** Labels/help for the `${VARS}` the entry references. */
+  settings?: SettingDecl[];
+  [key: string]: unknown;
+}
+
+export interface EnvField {
+  key: string;
+  label: string;
+  help: string;
+  secret: boolean;
+  /** Runner the variable belongs to (login of the agent CLI). */
+  runner?: string;
+  /** An agent declares it as required: its steps are blocked while it is not set. */
+  required?: boolean;
+  /** Agents that declare the variable in their agent.json: only they receive it. */
+  agents?: string[];
+  /** MCP servers whose mcp.json entry references it: agents using those servers receive it. */
+  mcpServers?: string[];
+}
+
+export interface SettingsUpdate {
+  defaultRunner?: string | null;
+  target?: string | null;
+  maxIterations?: number | null;
+  runners?: Record<string, RunnerSettings>;
+  /** string = set, null = remove, absent = keep (so secrets never need to round-trip). */
+  env?: Record<string, string | null>;
+}
+
+export interface EnvView extends EnvField {
+  /** Non-secret value (secrets are never returned). */
+  value?: string;
+  set: boolean;
+  hint?: string;
+  /** Exported in the shell that started the harness – it overrides the file. */
+  fromEnvironment: boolean;
+  custom: boolean;
+}
+
+export interface SettingsView {
+  file: string;
+  exists: boolean;
+  defaults: { runner: string; target: string; maxIterations: number };
+  /** Runner committed in harness.config.json, used when no defaultRunner is set. */
+  pipelineRunner: string;
+  settings: { defaultRunner?: string; target?: string; maxIterations?: number; runners: Record<string, RunnerSettings> };
+  env: EnvView[];
+  /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
+  runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];
+}
+
+export interface ConnectionCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ConnectionResult {
+  runner: string;
+  ok: boolean;
+  checks: ConnectionCheck[];
+  output?: string;
+}
+
+export type McpAuthStatus = 'connected' | 'expired' | 'disconnected' | 'not-applicable';
+
+/** An MCP server of mcp.json and its OAuth sign-in state (see McpOAuth). */
+export interface McpServerView {
+  name: string;
+  type: string;
+  url?: string;
+  /** `not-applicable` for local (stdio) servers, which need no sign-in. */
+  auth: McpAuthStatus;
+  /** Settings variables its mcp.json entry references (e.g. `${MY_TOKEN}` in a header). */
+  env: string[];
+  expiresAt?: string;
+  connectedAt?: string;
+}

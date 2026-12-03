@@ -230,10 +230,12 @@ test('API v1 wait: a finished step is reported once, the next call waits for wha
   t.after(() => release());
   const { id } = await (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/example/repo/issues/9' }) })).json() as { id: string };
   type Progress = { cursor: string; changes: { step: string }[] };
-  const wait = async(since: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait?seconds=2&since=${ since }`)).json() as Promise<Progress>;
-  const first = await wait(new Date(0).toISOString());
+  const wait = async(since?: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait?seconds=2${ since ? `&since=${ since }` : '' }`)).json() as Promise<Progress>;
 
-  assert.equal(first.changes.length, 1, 'the first step finished');
+  for (let i = 0; i < 50 && calls < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  const first = await wait();
+
+  assert.equal(first.changes.length, 1, 'the first call, without a cursor, reports the step that finished before it');
   const startedAt = Date.now();
 
   assert.deepEqual((await wait(first.cursor)).changes, [], 'not reported again');

@@ -64,12 +64,13 @@ export class RunsController {
     // stays under the 5-minute read timeout of MCP clients.
     router.get('/:id/wait', async(req, res) => {
       const seconds = Math.max(1, Math.min(240, Number(req.query.seconds) || 240));
-      const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : new Date().toISOString();
       const deadline = Date.now() + seconds * 1000;
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
       let state = this.#repository.get(req.params.id);
 
       if (!state) throw HttpError.notFound('run not found');
+      // Without a cursor (the first call), from the start of the run: steps that finished before the call are reported.
+      const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : state.createdAt;
       let progress = RunResult.progress(state, since);
 
       while (!progress.changes.length && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {

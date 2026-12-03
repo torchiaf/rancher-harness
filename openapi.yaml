@@ -136,7 +136,7 @@ paths:
         use getRunResult for the outputs.
       x-mcp-tool: true
       parameters:
-        - { name: since, in: query, description: 'The cursor of the previous call (default: now)', schema: { type: string, format: date-time } }
+        - { name: since, in: query, description: 'The cursor of the previous call (default: the start of the run – the first call reports every step that already finished)', schema: { type: string, format: date-time } }
         - { name: seconds, in: query, description: 'Longest wait (1–240, default 240)', schema: { type: integer, minimum: 1, maximum: 240 } }
       responses:
         '200':

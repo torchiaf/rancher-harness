@@ -3,8 +3,7 @@
 image:
   repository: ghcr.io/torchiaf/rancher-harness
   pullPolicy: IfNotPresent
-  # Defaults to the chart appVersion.
-  tag: ""
+  tag: "v1.0.1"
 
 imagePullSecrets: []
 nameOverride: ""

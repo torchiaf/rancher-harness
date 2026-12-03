@@ -44,14 +44,14 @@ const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
 const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher UI & Extensions'));
 // The open run's issue, otherwise the target repository on GitHub.
 const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.target?.repo ? `https://github.com/${ config.value.target.repo }` : ''));
-// Follow the running step unless the user picked one.
+// The step the user picked; otherwise the running step, else the first one.
 const activeStep = computed(() => {
   const r = run.value;
 
   if (!r) return '';
   if (selectedStep.value && r.steps[selectedStep.value]) return selectedStep.value;
 
-  return Object.values(r.steps).find((s) => s.status === 'running')?.id || r.loop?.from || Object.keys(r.steps)[0];
+  return Object.values(r.steps).find((s) => s.status === 'running')?.id || Object.keys(r.steps)[0];
 });
 const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
 

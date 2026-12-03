@@ -104,6 +104,31 @@ test('DELETE /api/runs/:id removes finished runs, protects running ones unless f
   assert.ok(fs.existsSync(runsDir), 'runs dir itself is never deleted');
 });
 
+test('GET /api/v1/runs: summaries by default, filtered by status and limited; view=full for whole states', async(t) => {
+  const { base, dir: runsDir } = await startServer(t);
+  const fakeRun = (id: string, status: string, createdAt: string) => {
+    fs.mkdirSync(path.join(runsDir, id, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(runsDir, id, 'state.json'), JSON.stringify({
+      id, status, createdAt, runner: 'cli-a', iteration: 1, inputs: { issue: `https://github.com/example/repo/issues/${ id }` },
+      steps: { make: { id: 'make', title: 'Maker', status: status === 'running' ? 'running' : 'done', history: [] } }
+    }));
+  };
+
+  fakeRun('20200101-000001-aaaa', 'passed', '2020-01-01T00:00:01Z');
+  fakeRun('20200101-000002-bbbb', 'running', '2020-01-01T00:00:02Z');
+  fakeRun('20200101-000003-cccc', 'failed', '2020-01-01T00:00:03Z');
+  const list = async(query = '') => (await fetch(`${ base }/api/v1/runs${ query }`)).json() as Promise<Record<string, unknown>[]>;
+  const running = await list('?status=running');
+
+  assert.deepEqual(running, [{
+    id: '20200101-000002-bbbb', status: 'running', issue: 'https://github.com/example/repo/issues/20200101-000002-bbbb',
+    runner: 'cli-a', iteration: 1, createdAt: '2020-01-01T00:00:02Z', running: ['Maker']
+  }]);
+  assert.deepEqual((await list('?status=passed,failed')).map((r) => r.status), ['failed', 'passed'], 'newest first');
+  assert.equal((await list('?limit=1')).length, 1);
+  assert.ok((await list('?view=full')).every((r) => 'steps' in r), 'view=full returns whole states');
+});
+
 test('a run does not start while an agent of the pipeline misses a required setting', async(t) => {
   const { base } = await startServer(t, { runner: instant });
   const post = (body: unknown) => fetch(`${ base }/api/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

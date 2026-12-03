@@ -33,14 +33,23 @@ paths:
   /runs:
     get:
       operationId: listRuns
-      summary: List runs, newest first
+      summary: List runs, newest first – e.g. the running ones (status=running)
+      description: >-
+        Returns a short summary of each run: its issue, status, runner, iteration, the steps running now and its
+        summary or error. Use getRunResult for the details of one run.
       x-mcp-tool: true
+      parameters:
+        - { name: status, in: query, description: 'Only runs with these statuses, comma-separated (e.g. running, or failed,cancelled)', schema: { type: string } }
+        - { name: limit, in: query, description: 'At most this many runs (default 20)', schema: { type: integer, minimum: 1 } }
+        - { name: view, in: query, description: 'full: the whole state of each run instead of a summary (no default limit)', schema: { type: string, enum: [full] } }
       responses:
         '200':
-          description: OK
+          description: OK – summaries, or the whole states with view=full
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/RunState' } }
+              schema:
+                type: array
+                items: { oneOf: [{ $ref: '#/components/schemas/RunSummary' }, { $ref: '#/components/schemas/RunState' }] }
     post:
       operationId: startRun
       summary: Start a run on a GitHub issue
@@ -298,6 +307,21 @@ components:
               summary: { type: string }
               error: { type: string }
               at: { type: string, format: date-time }
+
+    RunSummary:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, running, passed, failed, cancelled] }
+        issue: { type: string }
+        title: { type: string }
+        runner: { type: string }
+        iteration: { type: integer }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        running: { type: array, items: { type: string }, description: Titles of the steps running now }
+        summary: { type: string }
+        error: { type: string }
 
     RunState:
       type: object

@@ -38,7 +38,7 @@ const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
 
 export const api = {
   config:    () => request<DashboardConfig>('api/config'),
-  runs:      () => request<RunState[]>('api/runs'),
+  runs:      () => request<RunState[]>('api/runs?view=full'),
   startRun:  (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
   cancelRun: (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
   rerunRun:  (id: string, step: string, prompt: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt }),

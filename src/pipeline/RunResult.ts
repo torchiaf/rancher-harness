@@ -28,6 +28,22 @@ export interface RunProgressView {
   changes: { step: string; title: string; status: string; iteration: number; summary?: string; error?: string; at: string }[];
 }
 
+/** A run in a list, for a caller (an agent) that only needs to know what it is and where it is. */
+export interface RunSummaryView {
+  id: string;
+  status: RunState['status'];
+  issue: string;
+  title?: string;
+  runner: string;
+  iteration: number;
+  createdAt: string;
+  finishedAt?: string;
+  /** Titles of the steps running now. */
+  running: string[];
+  summary?: string;
+  error?: string;
+}
+
 const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
 
 export class RunResult {
@@ -51,6 +67,22 @@ export class RunResult {
       ...(state.error ? { error: state.error } : {}),
       cursor:  Object.values(state.steps).reduce((t, s) => (s.finishedAt && s.finishedAt > t ? s.finishedAt : t), since),
       changes
+    };
+  }
+
+  static summary(state: RunState): RunSummaryView {
+    return {
+      id:         state.id,
+      status:     state.status,
+      issue:      state.inputs?.issue,
+      ...(state.inputs?.title ? { title: state.inputs.title } : {}),
+      runner:     state.runner,
+      iteration:  state.iteration,
+      createdAt:  state.createdAt,
+      ...(state.finishedAt ? { finishedAt: state.finishedAt } : {}),
+      running:    Object.values(state.steps || {}).filter((s) => s.status === 'running').map((s) => s.title),
+      ...(state.summary ? { summary: state.summary } : {}),
+      ...(state.error ? { error: state.error } : {})
     };
   }
 

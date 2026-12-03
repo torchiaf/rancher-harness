@@ -10,7 +10,7 @@ import type { RunInputs, RunState } from '../../types.ts';
 
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
- * GET    /api/runs                    list runs (newest first)
+ * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
  * POST   /api/runs                    start a run { issue, notes?, title?, runner?, maxIterations?, target?, inputs?, callbackUrl? }
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
@@ -33,8 +33,15 @@ export class RunsController {
 
     router.param('id', (_req, _res, next, id: string) => next(RunRepository.isValidId(id) ? undefined : HttpError.badRequest('bad run id')));
 
-    router.get('/', (_req, res) => {
-      res.json(this.#repository.list());
+    // Summaries by default (an agent asking "what is running?" needs a few lines per run); `view=full` returns the
+    // whole state of every run, for the dashboard.
+    router.get('/', (req, res) => {
+      const full = req.query.view === 'full';
+      const statuses = typeof req.query.status === 'string' ? req.query.status.split(',').filter(Boolean) : [];
+      const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : full ? Infinity : 20;
+      const runs = this.#repository.list().filter((r) => !statuses.length || statuses.includes(r.status)).slice(0, limit);
+
+      res.json(full ? runs : runs.map((r) => RunResult.summary(r)));
     });
     router.post('/', (req, res) => {
       const key = req.get('idempotency-key')?.trim();

@@ -217,6 +217,29 @@ test('API v1: OpenAPI spec, 202 + Location, Idempotency-Key, result, wait and th
   assert.equal((callbacks[0] as { status: string }).status, 'passed');
 });
 
+test('API v1 wait: a finished step is reported once, the next call waits for what comes next', async(t) => {
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((r) => (release = r));
+  let calls = 0;
+  const runner: Runner = { async execute(ctx) {
+    if (calls++) await blocked;
+    fs.writeFileSync(ctx.artifactPath, JSON.stringify({ status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
+  } };
+  const { base } = await startServer(t, { runner });
+
+  t.after(() => release());
+  const { id } = await (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/example/repo/issues/9' }) })).json() as { id: string };
+  type Progress = { cursor: string; changes: { step: string }[] };
+  const wait = async(since: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait?seconds=2&since=${ since }`)).json() as Promise<Progress>;
+  const first = await wait(new Date(0).toISOString());
+
+  assert.equal(first.changes.length, 1, 'the first step finished');
+  const startedAt = Date.now();
+
+  assert.deepEqual((await wait(first.cursor)).changes, [], 'not reported again');
+  assert.ok(Date.now() - startedAt >= 1500, 'the call waited instead of returning at once');
+});
+
 test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and calls the REST API', async(t) => {
   const { base } = await startServer(t, { runner: instant });
   const client = new Client({ name: 'test-agent', version: '1' });

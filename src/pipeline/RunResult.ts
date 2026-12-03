@@ -32,8 +32,12 @@ export interface RunProgressView {
 const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
 
 export class RunResult {
-  /** The steps that finished after `since` (oldest first), and the steps running now. */
-  static progress(state: RunState, since: string, cursor: string): RunProgressView {
+  /**
+   * The steps that finished after `since` (oldest first), and the steps running now. The returned cursor is the latest
+   * finish time in `state`: the state is saved as soon as a step finishes, so a step finishing later always gets a later
+   * time – nothing is lost or repeated.
+   */
+  static progress(state: RunState, since: string): RunProgressView {
     const changes = Object.values(state.steps)
       .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since)
       .sort((a, b) => a.finishedAt!.localeCompare(b.finishedAt!))
@@ -46,7 +50,7 @@ export class RunResult {
       id:      state.id,
       status:  state.status,
       ...(state.error ? { error: state.error } : {}),
-      cursor,
+      cursor:  Object.values(state.steps).reduce((t, s) => (s.finishedAt && s.finishedAt > t ? s.finishedAt : t), since),
       changes,
       running: Object.values(state.steps).filter((s) => s.status === 'running').map((s) => s.id)
     };

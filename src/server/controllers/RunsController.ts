@@ -67,21 +67,15 @@ export class RunsController {
       const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : new Date().toISOString();
       const deadline = Date.now() + seconds * 1000;
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
-      // The cursor is taken before reading the state (minus a second for a write in progress): a step that finishes
-      // after the read is reported by the next call, never lost.
-      const read = () => ({ cursor: new Date(Date.now() - 1000).toISOString(), state: this.#repository.get(req.params.id) });
-      let { cursor, state } = read();
+      let state = this.#repository.get(req.params.id);
 
       if (!state) throw HttpError.notFound('run not found');
-      let progress = RunResult.progress(state, since, cursor);
+      let progress = RunResult.progress(state, since);
 
       while (!progress.changes.length && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {
         await new Promise((r) => setTimeout(r, 1000));
-        const next = read();
-
-        cursor = next.cursor;
-        state = next.state || state;
-        progress = RunResult.progress(state, since, cursor);
+        state = this.#repository.get(req.params.id) || state;
+        progress = RunResult.progress(state, since);
       }
       res.json(progress);
     });

@@ -82,6 +82,12 @@ settings:
   # Runner defaults (the `settings.json` key): defaultRunner, maxIterations, runners.<name>.model.
   initial: {}
 
+# Each run works in its own git worktree of the target checkout (/data/workspace/runs/<run id>), started from the latest
+# default branch, where the config's `target.setup` (e.g. yarn install) runs first. It is removed once the run passed
+# (its branch was pushed); failed runs keep it for reruns. Off: every run shares the checkout.
+workspaces:
+  perRun: true
+
 # Commit identity used by the agents in the target checkout.
 git:
   userName: Rancher Harness

@@ -146,6 +146,13 @@ With `RANCHER_HARNESS_SETTINGS_BACKEND=kubernetes` (set by the chart), settings 
 declares `secret` (or whose name looks like a token or password) goes to the Secret. Edits made in Rancher reach new runs
 within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects.
 
+**One checkout per run.** In the cluster (`workspaces.perRun`, on by default) each run works in its own `git worktree`
+of the target checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
+checkout, so runs never step on each other and the dashboard's New-run form has no target path. The config's
+`target.setup` (e.g. `yarn install`) runs in it when it is created. A run's worktree is removed once the run passed
+(publish the branch from the pipeline, e.g. with an agent that pushes it); a failed or cancelled run keeps it, so it can
+be rerun from a card. Locally, runs keep using the target path (settings, `--target` or the New-run form).
+
 `browserSidecar.enabled` adds a container with browsers to the pod (same network and data volume): a command runner on
 `$BROWSER_SIDECAR_URL` (`http://127.0.0.1:7900`) and Chrome's DevTools endpoint on `$BROWSER_CDP_URL`
 (`http://127.0.0.1:9222`), for the configuration to use (e.g. with `${BROWSER_CDP_URL:-}` in `mcp.json`). `extraEnv` adds environment variables for
@@ -154,7 +161,8 @@ the harness and its agents.
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
 `RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
-`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`. `GET /healthz` answers probes.
+`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
+(the folder of the per-run worktrees). `GET /healthz` answers probes.
 
 ## Connecting to an LLM
 
@@ -273,6 +281,7 @@ src/
     HarnessGraphBuilder.ts       LangGraph StateGraph (nodes, joins, loop gate, retry/timeout policies)
     Orchestrator.ts              graph hooks: prompts, runner calls, artifact validation, state + events
     RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them
+    Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), created and removed with the run
     dag.ts                       downstream() / directDependencies() helpers
   runners/
     CommandRunner.ts             any agent CLI (copilot, claude, …) spawned without a shell
@@ -316,7 +325,7 @@ chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMap
 | `inputs` | Extra run inputs: `[{ key, label, type: "urls" \| "list" \| "text", placeholder?, help? }]`. Shown in the New-run form, set with `--input key=value` or `inputs` in `POST /api/runs`, listed in every prompt. |
 | `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
 | `demo` | `{ issue, title?, inputs? }` used by `run --demo` / `npm run demo`. |
-| `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. |
+| `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. `setup` also runs in each run's own workspace (see *One checkout per run*). |
 
 The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
 

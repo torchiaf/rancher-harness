@@ -70,7 +70,8 @@ export interface HarnessConfig {
   name: string;
   /**
    * The target repository: `repo` (a GitHub `owner/name`, or any git URL), its checkout `path` (relative to the config),
-   * and `setup`, a command run in a fresh checkout to install its dependencies (`prepare`).
+   * and `setup`, a command run in a fresh checkout to install its dependencies (`prepare`, and every run's own workspace
+   * when the harness gives each run one: RANCHER_HARNESS_WORKSPACES).
    */
   target?: { repo?: string; path?: string; setup?: string[] };
   runner: string;

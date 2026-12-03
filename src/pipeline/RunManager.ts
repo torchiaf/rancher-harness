@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { Orchestrator } from './Orchestrator.ts';
+import { Workspaces } from './Workspaces.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { RunnerFactory } from '../runners/RunnerFactory.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
@@ -46,6 +47,8 @@ export class RunManager {
   readonly #runners: RunnerFactory;
   readonly #runnerFor?: (name: string, settings: Settings) => Runner;
   readonly #active = new Map<string, StartedRun>();
+  /** One checkout per run (RANCHER_HARNESS_WORKSPACES), else every run works in the target checkout. */
+  readonly workspaces: Workspaces | null;
 
   constructor({ config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth }: RunManagerOptions) {
     this.config = config;
@@ -60,6 +63,7 @@ export class RunManager {
       { file: path.join(path.dirname(settings.file), 'harness.oauth.json'), mcpConfigFile });
     this.#runners = new RunnerFactory(config, this.oauth, catalog);
     this.#runnerFor = runnerFor;
+    this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
   start({ inputs, runnerName, targetPath, limits = {} }: StartOptions): StartedRun {
@@ -70,6 +74,9 @@ export class RunManager {
     if (!this.#runners.has(name)) throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
     this.#checkRequired(name, settings);
     const store = this.repository.create();
+    const base = path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target);
+    // An explicit target path (CLI --target) is used as is; otherwise each run may get its own workspace.
+    const target = this.workspaces && !targetPath ? this.workspaces.dirFor(store.runId) : base;
     const orchestrator = new Orchestrator({
       config:     this.config,
       store,
@@ -79,7 +86,8 @@ export class RunManager {
       inputs,
       catalog:    this.catalog,
       limits:     { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
-      targetPath: path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target)
+      targetPath: target,
+      lifecycle:  this.#workspaceLifecycle(base, target)
     });
 
     return this.#launch(orchestrator, store);
@@ -120,7 +128,8 @@ export class RunManager {
       inputs:     state.inputs,
       catalog:    this.catalog,
       targetPath: state.target.path,
-      resume:     state
+      resume:     state,
+      lifecycle:  this.#workspaceLifecycle(path.resolve(this.config.dir || process.cwd(), SettingsService.effectiveDefaults(this.config, settings).target), state.target.path)
     });
 
     orchestrator.rerunFrom(step, prompt);
@@ -150,6 +159,20 @@ export class RunManager {
     if (missing.length) {
       throw new SettingsError(`Required settings are not set: ${ missing.map((m) => `${ m.title } – ${ m.keys.join(', ') }`).join('; ') }. Set them on the Agents page (or \`npm run settings -- set env.<KEY> <value>\`).`);
     }
+  }
+
+  /** For a run in its own workspace: create it when the run starts (again for a rerun), remove it once the run passed. */
+  #workspaceLifecycle(base: string, target: string) {
+    const ws = this.workspaces;
+
+    if (!ws || path.dirname(target) !== ws.root) return {};
+
+    return {
+      beforeRun: () => ws.ensure(base, target),
+      afterRun:  async(state: RunState) => {
+        if (state.status === 'passed') await ws.remove(base, target);
+      }
+    };
   }
 
   #launch(orchestrator: Orchestrator, store: RunStore): StartedRun {

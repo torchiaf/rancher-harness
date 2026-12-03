@@ -130,7 +130,10 @@ async function submit(): Promise<void> {
           >
         </div>
       </div>
-      <div class="labeled-input">
+      <div
+        v-if="!config.workspaces"
+        class="labeled-input"
+      >
         <label for="nr-target">Target repo path (defaults to config)</label>
         <input
           id="nr-target"

@@ -171,7 +171,7 @@ export class HarnessCli {
 
     program
       .command('prepare')
-      .description('clone the target repository (config `target.repo`) when its checkout is missing, then run `target.setup` in it')
+      .description('clone the target repository (config `target.repo`) when its checkout is missing, then run `target.setup` in it (in each run\'s workspace instead with RANCHER_HARNESS_WORKSPACES)')
       .action(() => this.prepare());
 
     program
@@ -348,7 +348,8 @@ export class HarnessCli {
     if (spawnSync('git', ['clone', url, target], { stdio: 'inherit' }).status !== 0) throw new Error(`git clone of ${ repo } failed`);
     const setup = this.config.target?.setup;
 
-    if (setup) {
+    // With one workspace per run, each run's workspace is set up instead (see Workspaces).
+    if (setup && !process.env.RANCHER_HARNESS_WORKSPACES) {
       console.log(`setting up the checkout: ${ setup.join(' ') }`);
       if (spawnSync(setup[0], setup.slice(1), { cwd: target, stdio: 'inherit' }).status !== 0) {
         fs.rmSync(target, { recursive: true, force: true });

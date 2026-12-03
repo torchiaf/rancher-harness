@@ -26,6 +26,8 @@ export interface OrchestratorOptions {
   checkpointer?: BaseCheckpointSaver;
   /** Continue a stored run (used to rerun a finished run from one of its steps). */
   resume?: RunState;
+  /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished. */
+  lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
 }
 
 interface PendingRerun { step: string; prompt?: string }
@@ -65,8 +67,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume }: OrchestratorOptions) {
+  readonly #lifecycle: NonNullable<OrchestratorOptions['lifecycle']>;
+
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, lifecycle = {} }: OrchestratorOptions) {
     super();
+    this.#lifecycle = lifecycle;
     this.#config = config;
     this.#store = store;
     this.#runner = runner;
@@ -152,6 +157,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.begin();
 
     try {
+      await this.#lifecycle.beforeRun?.();
       let input: Partial<HarnessGraphState> = { inputs: this.state.inputs };
       let final: HarnessGraphState;
 
@@ -190,6 +196,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       clearTimeout(runTimer);
       clearInterval(cancelPoll);
     }
+    await this.#lifecycle.afterRun?.(this.state).catch(() => {});
 
     return this.state;
   }

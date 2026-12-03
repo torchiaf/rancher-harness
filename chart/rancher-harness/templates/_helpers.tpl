@@ -98,6 +98,11 @@ Create the name of the service account to use
   value: {{ include "rancher-harness.targetDir" . | quote }}
 - name: HOME
   value: /data/home
+{{- if .Values.workspaces.perRun }}
+# Each run works in its own git worktree of the target checkout (see values.yaml `workspaces`).
+- name: RANCHER_HARNESS_WORKSPACES
+  value: /data/workspace/runs
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}

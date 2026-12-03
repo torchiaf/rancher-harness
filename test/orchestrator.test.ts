@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
-import { config, fixtureAgents, runManager } from './helpers.ts';
+import { config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
 import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
 
 /** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. */
@@ -370,4 +372,44 @@ test('steps after the loop do not run when the loop is exhausted', async() => {
   assert.equal(state.status, 'failed');
   assert.ok(!calls.some((c) => /^(ship|report)#/.test(c)));
   assert.equal(state.steps.report.status, 'pending');
+});
+
+test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up with target.setup, removed once it passed', async(t) => {
+  const dir = tmpDir();
+  const base = path.join(dir, 'checkout');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: base, stdio: 'pipe' }).toString().trim();
+
+  fs.mkdirSync(base);
+  fs.writeFileSync(path.join(base, 'package.json'), '{}');
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  process.env.RANCHER_HARNESS_WORKSPACES = path.join(dir, 'workspaces');
+  t.after(() => delete process.env.RANCHER_HARNESS_WORKSPACES);
+  const cfg = (setup: string[]) => ({ ...config, target: { ...config.target, path: base, setup } });
+  const seen: { cwd: string; head: string; setUp: boolean }[] = [];
+  const runner = (fail: boolean): Runner => ({ async execute(ctx: RunnerContext) {
+    seen.push({ cwd: ctx.cwd, head: execFileSync('git', ['-C', ctx.cwd, 'rev-parse', 'HEAD']).toString().trim(), setUp: fs.existsSync(path.join(ctx.cwd, 'installed')) });
+    fs.writeFileSync(ctx.artifactPath, JSON.stringify(fail ? { summary: 'no status' } : { status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
+  } });
+  const install = ['sh', '-c', 'touch installed'];
+
+  const passed = await runManager({ runner: runner(false), cfg: cfg(install) }).start({ inputs, limits: { retries: 0 } }).done;
+  const workspace = path.join(dir, 'workspaces', passed.id);
+
+  assert.equal(passed.status, 'passed');
+  assert.ok(seen.length && seen.every((s) => s.cwd === workspace && s.head === git('rev-parse', 'HEAD') && s.setUp), 'every step ran in the run\'s worktree, after target.setup');
+  assert.ok(!fs.existsSync(workspace), 'a passed run\'s workspace is removed');
+  assert.ok(!git('worktree', 'list').includes(passed.id));
+
+  const failed = await runManager({ runner: runner(true), cfg: cfg(install) }).start({ inputs, limits: { retries: 0 } }).done;
+
+  assert.equal(failed.status, 'failed');
+  assert.ok(fs.existsSync(path.join(dir, 'workspaces', failed.id, '.git')), 'a failed run keeps its workspace, for a rerun');
+
+  const broken = await runManager({ runner: runner(false), cfg: cfg(['sh', '-c', 'echo no registry >&2; exit 1']) }).start({ inputs }).done;
+
+  assert.equal(broken.status, 'failed');
+  assert.match(broken.error || '', /failed in the run's workspace: no registry/);
+  assert.ok(!fs.existsSync(path.join(dir, 'workspaces', broken.id)), 'a workspace whose setup failed is removed');
 });

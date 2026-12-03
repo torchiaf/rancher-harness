@@ -8,6 +8,8 @@ export type { McpServerView } from '../../src/types.ts';
 export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
   runners: string[];
   agents: Omit<Agent, 'dir' | 'skillMeta'>[];
+  /** Each run gets its own checkout (a cluster deployment): the target path is not chosen per run. */
+  workspaces?: boolean;
 };
 
 export interface NewRunRequest {

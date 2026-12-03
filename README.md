@@ -9,6 +9,8 @@ The harness is only the engine: the pipeline, the agents and the MCP servers for
 own repository, one per Rancher UI project or extension – for example
 [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config) for the Rancher AI UI extension. The harness loads `--config <file>`, else `$RANCHER_HARNESS_CONFIG`, else `harness.config.json` in the current directory; the agents and `mcp/` are found next to that file. The bundled tools in [`tools/`](./tools) are part of the harness, so every configuration can use them.
 
+![The Rancher Harness dashboard during a run: the pipeline graph with each agent's card, and the selected step's logs, artifact, prompt and summary](./image.png)
+
 ## Getting started
 
 - Node.js ≥ 22.18. Node runs the TypeScript sources directly, so there is no build step for the backend.

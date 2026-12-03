@@ -39,7 +39,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
             :key="s.id"
           >
             <td><code>{{ s.id }}</code></td>
-            <td><a href="#/agents">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
+            <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
             <td>{{ (s.dependsOn || []).join(', ') || '–' }}</td>
             <td>
               <i

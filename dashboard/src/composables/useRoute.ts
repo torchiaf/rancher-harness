@@ -8,7 +8,7 @@ window.addEventListener('hashchange', () => {
   hash.value = location.hash;
 });
 
-/** Minimal hash router: `#/runs/<id>`, `#/pipeline`, `#/agents` and `#/settings` (`#/harnesses` still opens agents). */
+/** Minimal hash router: `#/runs/<id>`, `#/pipeline`, `#/agents[/<name>]` and `#/settings` (`#/harnesses` still opens agents). */
 export function useRoute() {
   const view = computed<View>(() => {
     if (hash.value.startsWith('#/agents') || hash.value.startsWith('#/harnesses')) return 'agents';
@@ -18,10 +18,12 @@ export function useRoute() {
     return 'runs';
   });
   const runId = computed(() => hash.value.match(/^#\/runs\/([\w-]+)/)?.[1] ?? null);
+  const agentName = computed(() => hash.value.match(/^#\/agents\/([\w-]+)/)?.[1] ?? null);
 
   return {
     view,
     runId,
+    agentName,
     openRun:       (id: string, { replace = false } = {}) => {
       if (replace) location.replace(`#/runs/${ id }`);
       else location.hash = `#/runs/${ id }`;

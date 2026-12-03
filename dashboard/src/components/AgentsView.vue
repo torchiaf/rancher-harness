@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import EnvInput from './EnvInput.vue';
 import { api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
+import { useRoute } from '../composables/useRoute.ts';
 
 type AgentInfo = DashboardConfig['agents'][number];
 
@@ -38,6 +39,14 @@ const realign = () => void nextTick(alignRows);
 let observer: ResizeObserver | undefined;
 
 watch(() => props.config.agents, realign);
+
+// `#/agents/<name>` (e.g. from the Pipeline page) highlights that agent's card and scrolls to it.
+const { agentName } = useRoute();
+
+function reveal(): void {
+  if (agentName.value) grid.value?.querySelector(`[data-agent="${ agentName.value }"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+watch([agentName, () => props.config.agents], () => void nextTick(reveal));
 
 // Agent settings: the variables declared in agent.json `settings`, saved under `env` in harness.settings.json.
 const view = ref<SettingsView | null>(null);
@@ -90,7 +99,7 @@ onMounted(() => {
   window.addEventListener('focus', onFocus);
   observer = new ResizeObserver(realign);
   if (grid.value) observer.observe(grid.value);
-  void load().then(realign);
+  void load().then(realign).then(reveal);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('focus', onFocus);
@@ -123,6 +132,8 @@ onBeforeUnmount(() => {
         v-for="h in config.agents"
         :key="h.name"
         class="box card"
+        :class="{ selected: h.name === agentName }"
+        :data-agent="h.name"
       >
         <div class="card-body">
           <header class="card-head">
@@ -297,6 +308,7 @@ h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); align-items: start; gap: 16px; }
 .card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; }
+.card.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .card-body { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
 .card-head { display: flex; align-items: center; gap: 8px; }
 .card-head h3 { margin: 0; }

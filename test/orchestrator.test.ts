@@ -173,6 +173,14 @@ test('a cancelled run can be rerun: the cancellation request does not stop the r
   assert.equal((await again.done).status, 'passed');
 });
 
+test('a run exceeding runTimeoutSec is stopped and fails', async() => {
+  const state = await run(fakeRunner({ start: (ctx) => blockUntilAborted(ctx) }), { runTimeoutSec: 0.1 }).done;
+
+  assert.equal(state.status, 'failed');
+  assert.match(state.error || '', /run timeout after 0.1s/);
+  assert.notEqual(state.steps.start.status, 'running', 'the running agent was stopped');
+});
+
 test('a step exceeding stepTimeoutSec is aborted', async() => {
   const state = await run(fakeRunner({
     start: (ctx) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(new Error('killed'))))

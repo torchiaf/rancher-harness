@@ -130,6 +130,8 @@ export class RunManager {
     const settings = this.settings.load();
 
     this.#checkRequired(state.runner, settings);
+    // The cancellation of the previous pass would otherwise stop the resumed run at once.
+    store.clearCancel();
     const orchestrator = new Orchestrator({
       config:     this.config,
       store,

@@ -62,4 +62,9 @@ export class RunStore {
   cancelRequested(): boolean {
     return fs.existsSync(this.path('CANCEL'));
   }
+
+  /** Forgets a cancellation request, so a cancelled run can be resumed. */
+  clearCancel(): void {
+    fs.rmSync(this.path('CANCEL'), { force: true });
+  }
 }

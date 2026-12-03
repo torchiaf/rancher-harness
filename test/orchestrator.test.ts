@@ -152,6 +152,27 @@ test('cancel() aborts the running agent and marks the run cancelled', async() =>
   assert.equal(state.steps.start.status, 'cancelled');
 });
 
+test('a cancelled run can be rerun: the cancellation request does not stop the resumed run', async() => {
+  let blocked = true;
+  // The rerun's step outlasts one CANCEL-file poll (500ms), so a stale request would stop it.
+  const slow = (ctx: RunnerContext) => new Promise<Artifact>((resolve, reject) => {
+    setTimeout(() => resolve(made), 700);
+    ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason));
+  });
+  const manager = runManager({ runner: fakeRunner({ check: checker(1), make: (ctx) => (blocked ? blockUntilAborted(ctx) : slow(ctx)) }) });
+  const { orchestrator, done } = manager.start({ inputs, limits: { retries: 0 } });
+
+  await waitFor(() => orchestrator.state.steps.make.status === 'running');
+  manager.cancel(orchestrator.state.id);
+  assert.equal((await done).status, 'cancelled');
+
+  blocked = false;
+  const again = await manager.rerun(orchestrator.state.id, 'make');
+
+  assert.ok(again && again !== 'restarted');
+  assert.equal((await again.done).status, 'passed');
+});
+
 test('a step exceeding stepTimeoutSec is aborted', async() => {
   const state = await run(fakeRunner({
     start: (ctx) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(new Error('killed'))))

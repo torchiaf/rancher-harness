@@ -60,6 +60,8 @@ orchestrator, opened through Rancher. Running it locally (above) does not change
 - **Image**: [`Dockerfile`](./Dockerfile) – Node 24, the engine and dashboard, `git`, `gh` and the agent CLIs (build arg
   `AGENT_CLIS`). It contains no configuration. A tag `v1.2.3` publishes `ghcr.io/<owner>/rancher-harness:1.2.3` and the
   chart `oci://ghcr.io/<owner>/charts/rancher-harness` ([`release.yml`](./.github/workflows/release.yml)); [`ci.yml`](./.github/workflows/ci.yml) checks every push.
+  `npm run bump` (patch; or `npm run bump -- minor|major|1.2.3`) sets the version in `package.json` and the chart, and
+  prints the commands to commit, tag and push the release.
 - **Chart**: [`chart/rancher-harness`](./chart/rancher-harness), created with `helm create`. It contains no configuration
   either: you give it yours as ConfigMaps.
 

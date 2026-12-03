@@ -1,6 +1,6 @@
 {
   "name": "rancher-harness",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Rancher Harness: an AI harness (LangGraph orchestrator, specialised agents, skills, dashboard) for implementing Rancher UI and Rancher Extensions",
   "type": "module",
   "license": "Apache-2.0",
@@ -31,6 +31,7 @@
     "typecheck": "tsc --noEmit && vue-tsc -p dashboard/tsconfig.json",
     "sync-theme": "node scripts/sync-rancher-theme.ts",
     "chart:values": "node src/cli.ts bundle --settings harness.settings.json --out chart.values.json",
+    "bump": "scripts/bump.sh",
     "chart:lint": "helm lint chart/rancher-harness --set config.existingConfigMaps={example}",
     "test": "node --test 'test/**/*.test.ts' 'tools/**/*.test.ts'"
   },

@@ -456,7 +456,7 @@ is the harness's built-in offline runner. The runners of [rancher-ai-ui-harness-
 
 | Runner | Command (+ `--model <model>` and `extraArgs` from settings) |
 |---|---|
-| `copilot` | `copilot -p <prompt> --allow-all-tools --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts, so `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Credentials and MCP servers](#credentials-and-mcp-servers)). |
+| `copilot` | `copilot -p <prompt> --allow-all-tools --allow-all-paths --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts: `--allow-all-paths` lets commands use any path (newer CLIs otherwise refuse e.g. `2>/dev/null`), and `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Credentials and MCP servers](#credentials-and-mcp-servers)). |
 | `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
 | `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
 

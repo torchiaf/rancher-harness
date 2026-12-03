@@ -4,7 +4,7 @@ image:
   repository: ghcr.io/torchiaf/rancher-harness
   pullPolicy: IfNotPresent
   # A published version, without the "v" of the git tag (v1.0.1 → 1.0.1). Releases write their own version here.
-  tag: "1.0.1"
+  tag: "1.0.2"
 
 imagePullSecrets: []
 nameOverride: ""

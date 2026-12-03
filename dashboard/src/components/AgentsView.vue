@@ -319,7 +319,7 @@ h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .skill-dialog h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; }
 .skill-dialog pre { flex: 1; min-height: 0; max-height: none; margin: 0; border-radius: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-settings[open] { display: flex; flex-direction: column; gap: 18px; padding-bottom: 6px; }
-.agent-settings :deep(.help) { margin-top: 6px; line-height: 1.45; }
+.agent-settings :deep(.help) { margin-top: 6px; margin-bottom: 6px; line-height: 1.45; }
 .text-warning { color: var(--warning); }
 .agent-settings .shared-note { margin: 4px 0 0; font-size: 12px; }
 .save-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }

@@ -203,7 +203,7 @@ test('API v1: OpenAPI spec, 202 + Location, Idempotency-Key, result, wait and th
   let progress = { status: 'running', cursor: new Date(0).toISOString(), changes: [] as { step: string; iteration: number }[] };
 
   for (let i = 0; i < 30 && !['passed', 'failed'].includes(progress.status); i++) {
-    progress = await (await fetch(`${ base }/api/v1/runs/${ created.id }/wait?seconds=5&since=${ progress.cursor }`)).json() as typeof progress;
+    progress = await (await fetch(`${ base }/api/v1/runs/${ created.id }/wait?since=${ progress.cursor }`)).json() as typeof progress;
     reported.push(...progress.changes.map((c) => `${ c.step }#${ c.iteration }`));
   }
   assert.equal(progress.status, 'passed');
@@ -230,7 +230,7 @@ test('API v1 wait: a finished step is reported once, the next call waits for wha
   t.after(() => release());
   const { id } = await (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/example/repo/issues/9' }) })).json() as { id: string };
   type Progress = { cursor: string; changes: { step: string }[] };
-  const wait = async(since?: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait?seconds=2${ since ? `&since=${ since }` : '' }`)).json() as Promise<Progress>;
+  const wait = async(since?: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait${ since ? `?since=${ since }` : '' }`)).json() as Promise<Progress>;
 
   for (let i = 0; i < 50 && calls < 2; i++) await new Promise((r) => setTimeout(r, 20));
   const first = await wait();
@@ -238,8 +238,11 @@ test('API v1 wait: a finished step is reported once, the next call waits for wha
   assert.equal(first.changes.length, 1, 'the first call, without a cursor, reports the step that finished before it');
   const startedAt = Date.now();
 
-  assert.deepEqual((await wait(first.cursor)).changes, [], 'not reported again');
-  assert.ok(Date.now() - startedAt >= 1500, 'the call waited instead of returning at once');
+  setTimeout(release, 300);
+  const next = await wait(first.cursor);
+
+  assert.ok(Date.now() - startedAt >= 250, 'the call waited for the next step instead of returning at once');
+  assert.ok(next.changes.length && !next.changes.some((c) => c.step === first.changes[0].step), 'only the new steps, not the first one again');
 });
 
 test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and calls the REST API', async(t) => {
@@ -259,7 +262,7 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   let progress = { status: 'running', cursor: new Date(0).toISOString() };
 
   for (let i = 0; i < 30 && progress.status === 'running'; i++) {
-    progress = JSON.parse(text(await client.callTool({ name: 'waitForRun', arguments: { id: started.id, since: progress.cursor, seconds: 5 } })));
+    progress = JSON.parse(text(await client.callTool({ name: 'waitForRun', arguments: { id: started.id, since: progress.cursor } })));
   }
   assert.equal(progress.status, 'passed');
   const missing = await client.callTool({ name: 'getRunResult', arguments: { id: '20200101-000000-dead' } });

@@ -26,14 +26,13 @@ export interface RunProgressView {
   /** Pass it back as `since` to get only what happens next. */
   cursor: string;
   changes: { step: string; title: string; status: string; iteration: number; summary?: string; error?: string; at: string }[];
-  running: string[];
 }
 
 const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
 
 export class RunResult {
   /**
-   * The steps that finished after `since` (oldest first), and the steps running now. The returned cursor is the latest
+   * The steps that finished after `since` (oldest first). The returned cursor is the latest
    * finish time in `state`: the state is saved as soon as a step finishes, so a step finishing later always gets a later
    * time – nothing is lost or repeated.
    */
@@ -51,8 +50,7 @@ export class RunResult {
       status:  state.status,
       ...(state.error ? { error: state.error } : {}),
       cursor:  Object.values(state.steps).reduce((t, s) => (s.finishedAt && s.finishedAt > t ? s.finishedAt : t), since),
-      changes,
-      running: Object.values(state.steps).filter((s) => s.status === 'running').map((s) => s.id)
+      changes
     };
   }
 

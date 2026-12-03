@@ -15,8 +15,8 @@ import type { RunInputs, RunState } from '../../types.ts';
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
- * GET    /api/runs/:id/wait[?since&seconds] the steps that finished since `since`, once one did or the run ended
- *                                     (or after `seconds`, at most 240)
+ * GET    /api/runs/:id/wait[?since]   the steps that finished since `since`, once one did or the run ended
+ *                                     (at most after 4 minutes)
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
@@ -59,12 +59,11 @@ export class RunsController {
       if (!state) throw HttpError.notFound('run not found');
       res.json(RunResult.build(state, this.#repository));
     });
-    // Long-poll for a caller following a run (e.g. an agent through MCP): it returns only what is new since `since`
-    // (the previous call's cursor), as soon as a step finished or the run ended – at most `seconds` later, which
-    // stays under the 5-minute read timeout of MCP clients.
+    // Long-poll for a caller following a run (e.g. an agent through MCP): it returns the steps that finished since
+    // `since` (the previous call's cursor), as soon as one finished or the run ended – at most 4 minutes later, under
+    // the 5-minute read timeout of MCP clients.
     router.get('/:id/wait', async(req, res) => {
-      const seconds = Math.max(1, Math.min(240, Number(req.query.seconds) || 240));
-      const deadline = Date.now() + seconds * 1000;
+      const deadline = Date.now() + 240_000;
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
       let state = this.#repository.get(req.params.id);
 

@@ -78,7 +78,7 @@ Create the name of the service account to use
 {{- $names | toJson }}
 {{- end }}
 
-{{/* Environment shared by the harness container and the prepare init container. */}}
+{{/* Environment shared by the harness container and the setup init container. */}}
 {{- define "rancher-harness.env" -}}
 - name: RANCHER_HARNESS_CONFIG_BUNDLE
   value: /config-bundle

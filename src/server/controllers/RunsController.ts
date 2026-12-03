@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Router, type Request } from 'express';
 import { HttpError } from '../HttpError.ts';
 import { RunInputParser } from '../../pipeline/RunInputParser.ts';
@@ -24,6 +25,10 @@ import type { RunInputs, RunState } from '../../types.ts';
  * GET    /api/runs/:id/files/*path    a file from the run folder (prompts, artifacts, logs, SUMMARY.md)
  */
 export class RunsController {
+  /** waitForRun returns the running steps' new log lines at most this often (it returns at once for a finished step). */
+  static readonly LOG_EVERY_SEC = 30;
+  /** Most bytes of a log read per call: a caller far behind gets the latest activity, not all of it. */
+  static readonly LOG_MAX_BYTES = 64 * 1024;
   readonly router = Router();
   readonly #runs: RunManager;
 
@@ -60,28 +65,32 @@ export class RunsController {
       res.json(RunResult.build(state, this.#repository));
     });
     // Long-poll for a caller following a run (e.g. an agent through MCP): it returns only what is new since `since`
-    // (the previous call's cursor), as soon as a step finished or the run ended – at most `seconds` later, which
-    // stays under the 5-minute read timeout of MCP clients.
+    // (the previous call's cursor) – as soon as a step finished or the run ended, or with the running steps' new log
+    // lines every LOG_EVERY_SEC – at most `seconds` later, which stays under the 5-minute read timeout of MCP clients.
     router.get('/:id/wait', async(req, res) => {
       const seconds = Math.max(1, Math.min(240, Number(req.query.seconds) || 240));
-      const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : new Date().toISOString();
-      const deadline = Date.now() + seconds * 1000;
+      const since = RunResult.parseCursor(req.query.since);
+      const started = Date.now();
+      const deadline = started + seconds * 1000;
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
-      // The cursor is taken before reading the state (minus a second for a write in progress): a step that finishes
-      // after the read is reported by the next call, never lost.
-      const read = () => ({ cursor: new Date(Date.now() - 1000).toISOString(), state: this.#repository.get(req.params.id) });
-      let { cursor, state } = read();
+      const readFrom = (rel: string, offset: number) => this.#readFrom(req.params.id, rel, offset);
+      // The cursor time is taken before reading the state (minus a second for a write in progress): a step that
+      // finishes after the read is reported by the next call, never lost.
+      const read = () => ({ at: new Date(Date.now() - 1000).toISOString(), state: this.#repository.get(req.params.id) });
+      let { at, state } = read();
 
       if (!state) throw HttpError.notFound('run not found');
-      let progress = RunResult.progress(state, since, cursor);
+      let progress = RunResult.progress(state, since, at, readFrom);
+      const done = () => progress.changes.length || ended(state!) || Date.now() >= deadline || req.socket.destroyed ||
+        (Date.now() - started >= RunsController.LOG_EVERY_SEC * 1000 && progress.running.some((r) => r.log.length));
 
-      while (!progress.changes.length && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {
+      while (!done()) {
         await new Promise((r) => setTimeout(r, 1000));
         const next = read();
 
-        cursor = next.cursor;
+        at = next.at;
         state = next.state || state;
-        progress = RunResult.progress(state, since, cursor);
+        progress = RunResult.progress(state, since, at, readFrom);
       }
       res.json(progress);
     });
@@ -140,6 +149,31 @@ export class RunsController {
     const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey });
 
     return { id: run.store.runId };
+  }
+
+  /** A run file from `offset` on (only its last LOG_MAX_BYTES, from a line start); null when it does not exist. */
+  #readFrom(id: string, rel: string, offset: number): { from: number; data: Buffer } | null {
+    const file = this.#repository.file(id, rel);
+
+    if (!file) return null;
+    const size = fs.statSync(file).size;
+    const start = Math.max(offset, size - RunsController.LOG_MAX_BYTES);
+
+    if (start >= size) return { from: offset, data: Buffer.alloc(0) };
+    const fd = fs.openSync(file, 'r');
+
+    try {
+      const buf = Buffer.alloc(size - start);
+
+      fs.readSync(fd, buf, 0, buf.length, start);
+
+      if (start === offset) return { from: start, data: buf };
+      const lineStart = buf.indexOf(10) + 1;
+
+      return { from: start + lineStart, data: buf.subarray(lineStart) };
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 
   /** Core inputs (issue, notes, title) plus the inputs declared in the config, sent as `inputs: { key: value }`. */

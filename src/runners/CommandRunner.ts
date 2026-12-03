@@ -136,7 +136,7 @@ export class CommandRunner implements Runner {
 
   /** Spawns the agent without a shell (argv array), so prompt content cannot inject commands. */
   static spawn(bin: string, args: string[], { cwd, env = {}, dropEnv = [], signal, log }: SpawnOptions): Promise<void> {
-    log(`$ ${ bin } ${ args.map((a) => (a.length > 80 ? `${ a.slice(0, 77) }...` : a)).join(' ') }`);
+    log(`$ ${ bin } ${ args.map((a) => a.replace(/\s+/g, ' ')).map((a) => (a.length > 80 ? `${ a.slice(0, 77) }...` : a)).join(' ') }`);
 
     return new Promise<void>((resolve, reject) => {
       const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !dropEnv.includes(k)));

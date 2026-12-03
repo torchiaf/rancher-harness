@@ -217,6 +217,35 @@ test('API v1: OpenAPI spec, 202 + Location, Idempotency-Key, result, wait and th
   assert.equal((callbacks[0] as { status: string }).status, 'passed');
 });
 
+test('API v1 wait: the running steps\' latest activity, each log line reported once', async(t) => {
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((r) => (release = r));
+  let logged = (_text: string) => {};
+  let calls = 0;
+  const runner: Runner = { async execute(ctx) {
+    if (!calls++) {
+      logged = ctx.log;
+      ctx.log('$ agent -p prompt\nReading the issue.\n   cd repo && git status\n $ Shell Inspect branch  3 lines…   2s');
+      await blocked;
+    }
+    fs.writeFileSync(ctx.artifactPath, JSON.stringify({ status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
+  } };
+  const { base } = await startServer(t, { runner });
+
+  t.after(() => release());
+  const { id } = await (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/example/repo/issues/9' }) })).json() as { id: string };
+  type Progress = { cursor: string; running: { step: string; log: string[] }[] };
+  const wait = async(since: string) => (await fetch(`${ base }/api/v1/runs/${ id }/wait?seconds=1&since=${ encodeURIComponent(since) }`)).json() as Promise<Progress>;
+
+  for (let i = 0; i < 50 && !calls; i++) await new Promise((r) => setTimeout(r, 20));
+  const first = await wait(new Date(0).toISOString());
+
+  assert.deepEqual(first.running[0].log, ['Reading the issue.', '$ Shell Inspect branch 3 lines… 2s'], 'only what the agent says and runs');
+  assert.deepEqual((await wait(first.cursor)).running[0].log, [], 'nothing is repeated');
+  logged('Writing the fix.');
+  assert.deepEqual((await wait(first.cursor)).running[0].log, ['Writing the fix.'], 'only the new lines');
+});
+
 test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and calls the REST API', async(t) => {
   const { base } = await startServer(t, { runner: instant });
   const client = new Client({ name: 'test-agent', version: '1' });

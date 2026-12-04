@@ -181,6 +181,11 @@ async function onCreated(id: string): Promise<void> {
   await refreshRuns();
   openRun(id);
 }
+
+// The graph and the step details each scroll inside the page: clicking one brings it to the middle of the window.
+function centerPanel(e: MouseEvent): void {
+  (e.currentTarget as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
 </script>
 
 <template>
@@ -270,6 +275,7 @@ async function onCreated(id: string): Promise<void> {
             :selected="activeStep"
             @select="(id) => (selectedStep = id)"
             @rerun="askRerun"
+            @click="centerPanel"
           >
             <template
               v-if="run.status === 'running'"
@@ -292,6 +298,7 @@ async function onCreated(id: string): Promise<void> {
             :logs="logs"
             :events="events"
             :icon="icons[agentOf(run.steps[activeStep])]"
+            @click="centerPanel"
           />
         </template>
 

@@ -61,6 +61,7 @@ onBeforeUnmount(() => observer?.disconnect());
         class="tag outline"
       >optional</span>
       <button
+        v-if="!step.disabled"
         type="button"
         class="rerun"
         :disabled="!!rerunBlocker"

@@ -2,8 +2,8 @@ apiVersion: v2
 name: rancher-harness
 description: Rancher Harness – AI agents that implement Rancher UI issues (LangGraph orchestrator + dashboard)
 type: application
-version: 1.0.18
-appVersion: "1.0.18"
+version: 1.0.19
+appVersion: "1.0.19"
 home: https://github.com/torchiaf/rancher-harness
 sources:
   - https://github.com/torchiaf/rancher-harness

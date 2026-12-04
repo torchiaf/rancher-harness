@@ -18,7 +18,7 @@ ARG AGENT_CLIS="@github/copilot@latest @anthropic-ai/claude-code@latest"
 
 # git + gh for the agents, the GitHub CLI from its official apt repository.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git gnupg openssh-client jq ripgrep \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gnupg openssh-client jq ripgrep procps iproute2 \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update && apt-get install -y --no-install-recommends gh \

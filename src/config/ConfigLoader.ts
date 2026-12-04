@@ -46,6 +46,9 @@ export class ConfigLoader {
       for (const d of s.dependsOn || []) {
         if (!ids.has(d)) errors.push(`step "${ s.id }" depends on unknown step "${ d }"`);
       }
+      for (const r of s.requires || []) {
+        if (!ids.has(r) || r === s.id) errors.push(`step "${ s.id }" requires unknown step "${ r }"`);
+      }
     }
     // An agent is only its agent.json and SKILL.md: tools live in the tools folder, nothing else belongs to an agent.
     for (const agent of new Set(steps.map((s) => s.agent).filter((a) => a && this.catalog.has(a)))) {

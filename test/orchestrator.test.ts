@@ -483,3 +483,10 @@ test('a step runs by default unless its agent\'s <AGENT>_ENABLED setting (or age
   assert.equal(manager.enabledSteps().side, false);
   assert.equal(StepSwitches.defaults(config, { has: () => true, get: () => ({ args: { enabled: false } }) } as never, {}).side, false, 'args.enabled is the default');
 });
+
+test('turning a step off also turns off the steps that require it (step `requires`, transitively)', () => {
+  const steps = [{ id: 'a' }, { id: 'b', requires: ['a'] }, { id: 'c', requires: ['b'] }, { id: 'd' }];
+
+  assert.deepEqual(StepSwitches.withRequirements(steps, ['a']), ['a', 'b', 'c']);
+  assert.deepEqual(StepSwitches.withRequirements(steps, ['c']), ['c'], 'required steps stay on');
+});

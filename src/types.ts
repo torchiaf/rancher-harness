@@ -8,6 +8,11 @@ export interface StepConfig {
   agent: string;
   dependsOn?: string[];
   optional?: boolean;
+  /**
+   * Steps this step is only useful with: when one of them is turned off for a run, this step is turned off too
+   * (transitively). Independent of `dependsOn`, which is about inputs and order.
+   */
+  requires?: string[];
 }
 
 export interface LoopConfig {

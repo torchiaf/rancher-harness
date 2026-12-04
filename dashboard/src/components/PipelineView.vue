@@ -31,7 +31,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
       </div>
       <table class="sortable-table">
         <thead>
-          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Optional</th><th>Enabled</th></tr>
+          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Requires</th><th>Optional</th><th>Enabled</th></tr>
         </thead>
         <tbody>
           <tr
@@ -41,6 +41,9 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
             <td><code>{{ s.id }}</code></td>
             <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
             <td>{{ (s.dependsOn || []).join(', ') || '–' }}</td>
+            <td title="Turned off when one of these is turned off">
+              {{ (s.requires || []).join(', ') || '–' }}
+            </td>
             <td>
               <i
                 v-if="s.optional"

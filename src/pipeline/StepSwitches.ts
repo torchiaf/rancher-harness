@@ -56,10 +56,28 @@ export class StepSwitches {
     return overrides as Record<string, boolean>;
   }
 
-  /** The steps disabled in a run: the defaults with the run's overrides. */
+  /** The steps disabled in a run: the defaults with the run's overrides, plus the steps that require a disabled one. */
   static disabled(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>, overrides: Record<string, boolean> = {}): string[] {
     const enabled = { ...StepSwitches.defaults(config, catalog, env), ...StepSwitches.check(config, overrides) };
 
-    return config.steps.map((s) => s.id).filter((id) => !enabled[id]);
+    return StepSwitches.withRequirements(config.steps, config.steps.map((s) => s.id).filter((id) => !enabled[id]));
+  }
+
+  /** `off` plus every step that requires (step `requires`, transitively) a step that is off. */
+  static withRequirements(steps: { id: string; requires?: string[] }[], off: string[]): string[] {
+    const result = new Set(off);
+    let grew = true;
+
+    while (grew) {
+      grew = false;
+      for (const s of steps) {
+        if (!result.has(s.id) && (s.requires || []).some((r) => result.has(r))) {
+          result.add(s.id);
+          grew = true;
+        }
+      }
+    }
+
+    return steps.map((s) => s.id).filter((id) => result.has(id));
   }
 }

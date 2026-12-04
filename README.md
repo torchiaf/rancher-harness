@@ -158,6 +158,24 @@ be rerun from a card. Locally, runs keep using the target path (settings, `--tar
 (`http://127.0.0.1:9222`), for the configuration to use (e.g. with `${BROWSER_CDP_URL:-}` in `mcp.json`). `extraEnv` adds environment variables for
 the harness and its agents.
 
+`rbac.clusterRules` adds cluster-wide permissions to the harness's ServiceAccount (ClusterRole rules), for what the
+agents of a configuration do in the cluster. For example, the bundled `deploy-rancher.sh` creates its test Rancher in the
+cluster when the harness runs there, and needs:
+
+```yaml
+rbac:
+  clusterRules:
+    - apiGroups: [""]
+      resources: [namespaces]
+      verbs: [get, create, delete]
+    - apiGroups: [""]
+      resources: [secrets, configmaps, services]
+      verbs: [get, create, patch]
+    - apiGroups: [apps]
+      resources: [deployments]
+      verbs: [get, create, patch]
+```
+
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
 `RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
@@ -288,6 +306,7 @@ tools/                   bundled tools any configuration's agents can list in ag
   figma.ts               Figma REST API: node tree, styles, text, PNG/SVG exports (FIGMA_TOKEN)
   storybook.ts           the published Rancher Storybook: search components, stories, args, import paths
   browser-sidecar.ts     runs a command in the chart's browser sidecar ($BROWSER_SIDECAR_URL)
+  deploy-rancher.sh      a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally)
 src/
   cli.ts                         entry point → cli/HarnessCli
   studio.ts                      LangGraph Studio entry (langgraph.json) – StudioSessions
@@ -344,7 +363,7 @@ chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMap
 | `loop` | `{ from, to, until: { field, equals }, feedbackField }`. After `from` runs, the loop gate re-runs `to` and everything downstream of it, passing along `from.artifact[feedbackField]`. Steps that depend on `from` run **once, after the loop passed** (all of them in parallel); `from` must be their only direct dependency. They don't run when the loop is exhausted. |
 | `limits` | `maxIterations`, `retries` (extra attempts per step), `stepTimeoutSec`, `runTimeoutSec` |
 | `runner` / `runners` | Default runner and command templates. Placeholders: `{prompt}` `{promptFile}` `{artifact}` `{markdown}` `{cwd}` `{runDir}` `{agentDir}` `{toolsDir}` `{mcpConfig}`. `title`, `icon`, `login` and `settings` (its credentials, `{ key, label, help?, secret? }`) make up its Settings card; `simulate` takes `speed` and `failFirst`. |
-| `toolsDir` | Folder of the bundled tools, relative to the config (default: the harness's [`tools/`](./tools); the test fixture uses its own). An agent's `tools` entries that are files there are listed with their path in its prompt and copied next to its skill by `install`; other entries (`git`, `gh`…) are CLIs. |
+| `toolsDir` | The config's own tools, relative to the config; they add to the harness's [`tools/`](./tools) (a tool is looked up in `toolsDir` first). An agent's `tools` entries that are files there are listed with their path in its prompt and copied next to its skill by `install`; other entries (`git`, `gh`…) are CLIs. |
 | `inputs` | Extra run inputs: `[{ key, label, type: "urls" \| "list" \| "text", placeholder?, help? }]`. Shown in the New-run form, set with `--input key=value` or `inputs` in `POST /api/runs`, listed in every prompt. |
 | `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
 | `demo` | `{ issue, title?, inputs? }` used by `run --demo` / `npm run demo`. |

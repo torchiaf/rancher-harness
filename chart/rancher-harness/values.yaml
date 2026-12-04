@@ -17,6 +17,11 @@ serviceAccount:
   annotations: {}
   name: ""
 
+rbac:
+  # Extra cluster-wide permissions of the harness's ServiceAccount (ClusterRole rules), for what the agents of a
+  # configuration do in the cluster – see the configuration's documentation. None by default.
+  clusterRules: []
+
 podAnnotations: {}
 podLabels: {}
 

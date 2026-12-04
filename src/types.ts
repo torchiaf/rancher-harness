@@ -80,7 +80,7 @@ export interface HarnessConfig {
   limits?: Partial<Limits>;
   steps: StepConfig[];
   loop?: LoopConfig;
-  /** Folder of the bundled tools agents may list in agent.json `tools` (relative to the config; default: the harness's `tools/`). */
+  /** The config's own tools agents may list in agent.json `tools` (relative to the config), added to the harness's `tools/`. */
   toolsDir?: string;
   /** Extra run inputs besides the issue URL, the prompt (`notes`) and the title. */
   inputs?: RunInputDecl[];

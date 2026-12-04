@@ -63,10 +63,28 @@ export class HarnessGraphBuilder {
     return loop ? steps.filter((s) => directDependencies(steps, s).includes(loop.from)).map((s) => s.id) : [];
   }
 
+  /**
+   * Steps outside the loop that steps inside it wait for, besides the loop target (e.g. a test environment prepared in
+   * parallel with it). A join fires only when all its sources fired again, so on a retry the loop gate fires these
+   * too – reusing their result, without running their agent again.
+   */
+  static loopInputs(config: HarnessConfig): string[] {
+    const { steps, loop } = config;
+
+    if (!loop) return [];
+    const inLoop = downstream(steps, loop.to);
+    const afterLoop = HarnessGraphBuilder.afterLoop(config);
+    const inputs = steps
+      .filter((s) => inLoop.has(s.id) && s.id !== loop.to && !afterLoop.includes(s.id))
+      .flatMap((s) => directDependencies(steps, s).filter((d) => !inLoop.has(d)));
+
+    return [...new Set(inputs)];
+  }
+
   /** Upper bound of node executions, used as LangGraph's recursionLimit safety net. */
   get recursionLimit(): number {
     const { config, limits } = this;
-    const loopSize = config.loop ? downstream(config.steps, config.loop.to).size + 1 : 0;
+    const loopSize = config.loop ? downstream(config.steps, config.loop.to).size + 1 + HarnessGraphBuilder.loopInputs(config).length : 0;
 
     return config.steps.length + 1 + loopSize * limits.maxIterations + 5;
   }
@@ -117,6 +135,7 @@ export class HarnessGraphBuilder {
   #addEdges(graph: HarnessStateGraph, resolve: (cfg: LangGraphRunnableConfig) => GraphHooks): void {
     const { steps, loop } = this.config;
     const afterLoop = HarnessGraphBuilder.afterLoop(this.config);
+    const loopInputs = HarnessGraphBuilder.loopInputs(this.config);
 
     for (const step of steps) {
       const deps = directDependencies(steps, step);
@@ -154,14 +173,14 @@ export class HarnessGraphBuilder {
       hooks.startIteration(iteration, feedback, [...loopSteps]);
 
       // A rerun that started after loop.to (e.g. from loop.from) kept its result; the next iteration must run it again.
-      return { verdict: 'retry' as const, iteration, feedback, reuse: state.reuse.filter((id) => !loopSteps.has(id)) };
+      return { verdict: 'retry' as const, iteration, feedback, reuse: [...state.reuse.filter((id) => !loopSteps.has(id)), ...loopInputs] };
     });
     graph.addEdge(loop.from, LOOP_GATE);
     graph.addConditionalEdges(LOOP_GATE, (state: HarnessGraphState) => {
-      if (state.verdict === 'retry') return loop.to;
+      if (state.verdict === 'retry') return loopInputs.length ? [loop.to, ...loopInputs] : loop.to;
 
       return state.verdict === 'pass' && afterLoop.length ? afterLoop : END;
-    }, [loop.to, ...afterLoop, END]);
+    }, [loop.to, ...loopInputs, ...afterLoop, END]);
     for (const leaf of leaves) if (leaf.id !== loop.from) graph.addEdge(leaf.id, END);
   }
 }

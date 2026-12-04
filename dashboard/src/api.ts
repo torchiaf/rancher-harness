@@ -131,6 +131,10 @@ export function directDeps(steps: StepConfig[], step: StepConfig): string[] {
 }
 
 /** Groups steps into columns by dependency depth. */
+/**
+ * Graph columns: each step goes right after its last dependency; a step that waits for nothing upstream but is needed
+ * only further on (e.g. one running in parallel with the others) moves right, next to the step that needs it.
+ */
 export function levels(steps: StepConfig[]): StepConfig[][] {
   const level = new Map<string, number>();
   const byId = new Map(steps.map((s) => [s.id, s]));
@@ -139,11 +143,19 @@ export function levels(steps: StepConfig[]): StepConfig[][] {
 
     return level.get(id) as number;
   };
+
+  steps.forEach((s) => of(s.id));
+  // Latest column first, so a step's dependents are already placed when it moves.
+  for (const s of [...steps].sort((a, b) => of(b.id) - of(a.id))) {
+    const next = steps.filter((d) => d.dependsOn?.includes(s.id)).map((d) => level.get(d.id) as number);
+
+    if (next.length) level.set(s.id, Math.max(level.get(s.id) as number, Math.min(...next) - 1));
+  }
   const cols: StepConfig[][] = [];
 
-  for (const s of steps) (cols[of(s.id)] ||= []).push(s);
+  for (const s of steps) (cols[level.get(s.id) as number] ||= []).push(s);
 
-  return cols;
+  return cols.filter(Boolean);
 }
 
 export function escapeHtml(value: unknown): string {

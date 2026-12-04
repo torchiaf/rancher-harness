@@ -58,6 +58,19 @@ test('loops back to the loop target with the loop source feedback until it passe
   assert.equal(state.steps.start.history.length, 1, 'steps before the loop target are not re-run by the loop');
 });
 
+test('a step that runs in parallel with the loop target and feeds the loop source does not block a loop retry', async() => {
+  const calls: string[] = [];
+  // `env` (e.g. a test environment) starts with the loop target and is needed by the loop source, but is not in the loop.
+  const steps = config.steps.map((s) => (s.id === 'check' ? { ...s, dependsOn: [...(s.dependsOn || []), 'env'] } : s));
+  const cfg = { ...config, steps: [...steps, { id: 'env', agent: 'prep', dependsOn: ['start'] }] };
+  const state = await run(fakeRunner({ check: checker(2) }, calls), {}, cfg).done;
+
+  assert.equal(state.status, 'passed', state.error);
+  assert.equal(state.iteration, 2);
+  assert.deepEqual(calls.filter((c) => /^env#/.test(c)), ['env#1.1'], 'it ran once: the retry reuses its result');
+  assert.deepEqual(calls.filter((c) => /^check#/.test(c)), ['check#1.1', 'check#2.1']);
+});
+
 test('fails the run when the loop source is still failing after maxIterations', async() => {
   const calls: string[] = [];
   const state = await run(fakeRunner({ check: checker(99) }, calls), { maxIterations: 2 }).done;
@@ -357,7 +370,7 @@ test('the simulate runner plays an agent\'s simulate.ts, or a generic result tha
   assert.equal(state.steps.make.status, 'done', 'the generic result satisfies output.nonEmptyUnless');
 });
 
-test('the prompt lists the bundled tools of the agent (files of the tools folder), not CLI tools', async() => {
+test('the prompt lists the bundled tools of the agent (the config\'s, then the harness\'s), not CLI tools', async() => {
   const prompts: string[] = [];
   const state = await run(fakeRunner({
     check: checker(1),
@@ -370,6 +383,8 @@ test('the prompt lists the bundled tools of the agent (files of the tools folder
 
   assert.equal(state.status, 'passed');
   assert.match(prompts[0], /## Bundled tools[^\n]*\n\n- `sample\.ts`: `[^`]*fixtures\/pipeline\/tools\/sample\.ts`/);
+  assert.match(prompts[0], /- `storybook\.ts`: `[^`]*\/tools\/storybook\.ts`/, 'a harness tool the config does not have');
+  assert.doesNotMatch(prompts[0], /fixtures\/pipeline\/tools\/storybook\.ts/);
   assert.doesNotMatch(prompts[0], /- `git`:/);
 });
 

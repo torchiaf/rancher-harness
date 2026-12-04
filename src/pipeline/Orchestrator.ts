@@ -278,7 +278,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     ];
     const tools = Orchestrator.bundledTools(this.#config, a.tools);
 
-    if (tools.length) parts.push('## Bundled tools (run them with `node <path>`)', '', ...tools.map((t) => `- \`${ t.name }\`: \`${ t.path }\``), '');
+    if (tools.length) parts.push('## Bundled tools (run `.ts` and `.mjs` ones with `node <path>`, `.sh` ones with `bash <path>`)', '', ...tools.map((t) => `- \`${ t.name }\`: \`${ t.path }\``), '');
     const { notes } = this.state.inputs;
 
     if (notes) parts.push('## Developer prompt – follow it; it takes precedence over older instructions in upstream artifacts', '', notes, '');
@@ -503,11 +503,19 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return config.toolsDir ? path.resolve(config.dir || process.cwd(), config.toolsDir) : path.join(HARNESS_HOME, 'tools');
   }
 
-  /** The entries of agent.json `tools` that are files of the tools folder (others are CLIs on the PATH, e.g. `git`). */
+  /**
+   * The entries of agent.json `tools` that are files of the config's tools folder or, failing that, of the harness's
+   * `tools/` – a config adds its own tools to the harness's. Other entries are CLIs on the PATH (e.g. `git`).
+   */
   static bundledTools(config: HarnessConfig, names: string[] = []): { name: string; path: string }[] {
-    const dir = Orchestrator.toolsDir(config);
+    const dirs = [...new Set([Orchestrator.toolsDir(config), path.join(HARNESS_HOME, 'tools')])];
+    const isFile = (p: string) => fs.existsSync(p) && fs.statSync(p).isFile();
 
-    return names.map((name) => ({ name, path: path.join(dir, name) })).filter((t) => fs.existsSync(t.path) && fs.statSync(t.path).isFile());
+    return names.flatMap((name) => {
+      const found = dirs.map((dir) => path.join(dir, name)).find(isFile);
+
+      return found ? [{ name, path: found }] : [];
+    });
   }
 
   /** Current rerun number (0 = original run). */

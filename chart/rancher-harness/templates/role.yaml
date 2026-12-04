@@ -29,3 +29,30 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "rancher-harness.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- with .Values.rbac.clusterRules }}
+---
+# Extra permissions of the harness's ServiceAccount, for what a configuration's agents do (values: rbac.clusterRules).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "rancher-harness.fullname" $ }}-{{ $.Release.Namespace }}
+  labels:
+    {{- include "rancher-harness.labels" $ | nindent 4 }}
+rules:
+  {{- toYaml . | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "rancher-harness.fullname" $ }}-{{ $.Release.Namespace }}
+  labels:
+    {{- include "rancher-harness.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "rancher-harness.fullname" $ }}-{{ $.Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "rancher-harness.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}

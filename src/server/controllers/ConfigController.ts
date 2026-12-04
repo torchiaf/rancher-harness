@@ -16,9 +16,17 @@ export class ConfigController {
     this.#config = config;
     this.#settings = settings;
     this.#catalog = catalog;
-    this.router.get('/', (_req, res) => {
-      res.json(this.describe());
+    // A caller (e.g. an agent through MCP) gets a summary; the dashboard asks for view=full (skills, settings, tools…).
+    this.router.get('/', (req, res) => {
+      res.json(req.query.view === 'full' ? this.describe() : this.summary());
     });
+  }
+
+  /** What a caller needs to start a run: the steps, what each agent does, the run inputs and the defaults. */
+  summary() {
+    const { agents, workspaces: _w, ...rest } = this.describe();
+
+    return { ...rest, agents: agents.map(({ name, title, description }) => ({ name, title, description })) };
   }
 
   describe() {

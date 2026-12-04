@@ -315,3 +315,13 @@ test('the API refuses to rerun a run from a step that is disabled for it', async
   assert.equal(res.status, 409);
   assert.match(await res.text(), /disabled for this run/);
 });
+
+test('getPipeline returns a summary of the agents unless view=full', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const slim = await (await fetch(`${ base }/api/v1/config`)).json() as { agents: Record<string, unknown>[]; steps: unknown[]; enabled: Record<string, boolean> };
+  const full = await (await fetch(`${ base }/api/v1/config?view=full`)).json() as { agents: Record<string, unknown>[] };
+
+  assert.deepEqual(Object.keys(slim.agents[0]).sort(), ['description', 'name', 'title']);
+  assert.ok(slim.steps.length && slim.enabled, 'steps and defaults stay');
+  assert.ok('skill' in full.agents[0] && 'settings' in full.agents[0]);
+});

@@ -40,7 +40,7 @@ const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<
 const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
 
 export const api = {
-  config:    () => request<DashboardConfig>('api/config'),
+  config:    () => request<DashboardConfig>('api/config?view=full'),
   runs:      () => request<RunState[]>('api/runs?view=full'),
   startRun:  (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
   cancelRun: (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),

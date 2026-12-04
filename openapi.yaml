@@ -22,7 +22,10 @@ paths:
     get:
       operationId: getPipeline
       summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), which steps run by default (`enabled`, by step id) and defaults
+      description: Each agent is summarized (name, title, description); view=full adds its skill, settings, tools and output contract.
       x-mcp-tool: true
+      parameters:
+        - { name: view, in: query, description: 'full: every detail of the agents (their SKILL.md, settings, tools…)', schema: { type: string, enum: [full] } }
       responses:
         '200':
           description: OK

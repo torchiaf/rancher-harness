@@ -187,6 +187,8 @@ Other agents and services drive the harness through its API – the same one the
 Any MCP client – a coding agent, or an AI assistant that takes its tools from MCP servers – can use the harness this way:
 its MCP URL is `<harness>/mcp`.
 
+![Rancher's AI assistant (Liz) using the harness through MCP: it asks to confirm startRun, posts the run link, then reports each step as it finishes](./image-2.png)
+
 Without authentication of its own, the API is reached locally on localhost only, and in a cluster through Rancher's
 service proxy (Rancher login or `Authorization: Bearer <Rancher API token>`) or, for clients in the cluster, through its Service.
 

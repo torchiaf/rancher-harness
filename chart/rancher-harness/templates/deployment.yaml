@@ -71,6 +71,10 @@ spec:
             # Edits to the config ConfigMaps restart the harness (once no run is executing) to apply them.
             - name: RANCHER_HARNESS_RESTART_ON_CHANGE
               value: "true"
+            {{- if .Values.deployRancher.enabled }}
+            - name: TEST_RANCHER_NAMESPACE
+              value: {{ .Values.deployRancher.namespace | quote }}
+            {{- end }}
             {{- if .Values.browserSidecar.enabled }}
             # The browser sidecar: a command runner and Chrome's DevTools endpoint, for the configuration to use.
             - name: BROWSER_SIDECAR_URL

@@ -158,23 +158,11 @@ be rerun from a card. Locally, runs keep using the target path (settings, `--tar
 (`http://127.0.0.1:9222`), for the configuration to use (e.g. with `${BROWSER_CDP_URL:-}` in `mcp.json`). `extraEnv` adds environment variables for
 the harness and its agents.
 
-`rbac.clusterRules` adds cluster-wide permissions to the harness's ServiceAccount (ClusterRole rules), for what the
-agents of a configuration do in the cluster. For example, the bundled `deploy-rancher.sh` creates its test Rancher in the
-cluster when the harness runs there, and needs:
-
-```yaml
-rbac:
-  clusterRules:
-    - apiGroups: [""]
-      resources: [namespaces]
-      verbs: [get, create, delete]
-    - apiGroups: [""]
-      resources: [secrets, configmaps, services]
-      verbs: [get, create, patch]
-    - apiGroups: [apps]
-      resources: [deployments]
-      verbs: [get, create, patch]
-```
+`deployRancher` (enabled by default) creates the namespace `rancher-harness-test` (`deployRancher.namespace`) and
+gives the harness the rights to run a test Rancher there – and only there – for the bundled `deploy-rancher.sh` (a
+privileged pod running `rancher/rancher` with its own k3s: the namespace must allow privileged pods). `rbac.clusterRules`
+adds cluster-wide permissions to the harness's ServiceAccount (ClusterRole rules), for what the agents of a configuration
+do elsewhere in the cluster; none by default.
 
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),

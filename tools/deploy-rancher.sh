@@ -8,8 +8,8 @@
 #
 # Where it runs:
 #   - in Kubernetes (KUBERNETES_SERVICE_HOST is set, e.g. in the harness pod): a privileged pod running rancher/rancher
-#     with its own k3s, in namespace $TEST_RANCHER_NAMESPACE, reached through its Service. The harness's ServiceAccount
-#     needs the permissions in the chart value `rbac.clusterRules` (see the README).
+#     with its own k3s, in namespace $TEST_RANCHER_NAMESPACE, reached through its Service. The Helm chart creates that
+#     namespace and gives the harness the rights it needs there (values `deployRancher`).
 #   - elsewhere: a Docker container, on https://127.0.0.1:$TEST_RANCHER_PORT.
 # It is reused across runs; data is not persisted (a new pod or container starts empty).
 #
@@ -51,11 +51,8 @@ pong() { [ "$(curl -sk -m 5 "$URL/ping" 2>/dev/null)" = "pong" ]; }
 # The Rancher itself. Nested k3s needs: its own cluster/service CIDRs, a kubelet that does not manage cgroups, the
 # native snapshotter (overlay on overlay fails) and no host ServiceAccount token (Rancher would try to manage the host).
 start_kube() {
+  # The namespace is the Helm chart's (deployRancher.namespace), with the rights to manage what follows in it.
   kubectl apply -f - >/dev/null <<EOF
-apiVersion: v1
-kind: Namespace
-metadata: { name: $NS }
----
 apiVersion: v1
 kind: Secret
 metadata: { name: rancher-test-admin, namespace: $NS }
@@ -212,7 +209,12 @@ case "${1:-up}" in
     pong && echo "API=$URL"
     ;;
   down)
-    if [ "$MODE" = kube ]; then ensure_cli; kubectl delete namespace "$NS" --ignore-not-found; else docker rm -f rancher-test; fi
+    if [ "$MODE" = kube ]; then
+      ensure_cli
+      kubectl -n "$NS" delete deployment/rancher-test service/rancher-test secret/rancher-test-admin configmap/rancher-test-k3s --ignore-not-found
+    else
+      docker rm -f rancher-test
+    fi
     ;;
   *) echo "usage: $0 up|status|down" >&2; exit 2 ;;
 esac

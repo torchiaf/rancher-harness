@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTextHighlight } from '../composables/useTextHighlight.ts';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import EnvInput from './EnvInput.vue';
 import { api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView } from '../api.ts';
@@ -44,10 +45,16 @@ const realign = () => void nextTick(alignRows);
 let observer: ResizeObserver | undefined;
 
 const filter = ref('');
+const page = ref<HTMLElement | null>(null);
+
+useTextHighlight(page, filter);
 const agents = computed(() => {
   const q = filter.value.trim().toLowerCase();
 
-  return q ? props.config.agents.filter((a) => `${ a.title } ${ a.name }`.toLowerCase().includes(q)) : props.config.agents;
+  // Matches the name and the card's tags: MCP servers, tools and output fields.
+  const text = (a: AgentInfo) => [a.title, a.name, ...a.mcp || [], ...a.tools || [], ...a.output.required, ...Object.entries(a.output.nonEmptyUnless || {}).flat()].join(' ').toLowerCase();
+
+  return q ? props.config.agents.filter((a) => text(a).includes(q)) : props.config.agents;
 });
 
 watch(agents, realign);
@@ -121,7 +128,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="agents">
+  <div
+    ref="page"
+    class="agents"
+  >
     <div class="masthead">
       <div>
         <h1><i class="icon-extension" /> Agents</h1>
@@ -134,8 +144,8 @@ onBeforeUnmount(() => {
         v-model="filter"
         type="search"
         class="filter"
-        placeholder="Filter by name"
-        aria-label="Filter by name"
+        placeholder="Filter"
+        aria-label="Filter"
         data-testid="agents-filter"
       >
     </div>
@@ -164,8 +174,11 @@ onBeforeUnmount(() => {
               class="card-icon"
               :class="`icon-${ h.rancherIcon || 'gear' }`"
             />
-            <h3>{{ h.title }}</h3>
-            <code class="text-muted">{{ h.name }}</code>
+            <h3 data-match>{{ h.title }}</h3>
+            <code
+              class="text-muted"
+              data-match
+            >{{ h.name }}</code>
             <span class="spacer" />
             <span
               class="tag outline"
@@ -185,7 +198,7 @@ onBeforeUnmount(() => {
                 :class="status(m).cls"
                 :title="`MCP server ${ m }: ${ status(m).text }${ status(m).cls === 'off' ? ' – connect it in Settings → MCP servers' : '' }`"
                 :data-testid="`agent-mcp-${ h.name }-${ m }`"
-              ><i class="icon-network" />&nbsp;{{ m }} · {{ status(m).text }}</span>
+              ><i class="icon-network" />&nbsp;<span data-match>{{ m }}</span> · {{ status(m).text }}</span>
               <span
                 v-if="!h.mcp?.length"
                 class="text-muted"
@@ -197,7 +210,7 @@ onBeforeUnmount(() => {
                 v-for="t in h.tools"
                 :key="t"
                 class="tag outline"
-              ><i class="icon-terminal" />&nbsp;{{ t }}</span>
+              ><i class="icon-terminal" />&nbsp;<span data-match>{{ t }}</span></span>
               <span
                 v-if="!h.tools?.length"
                 class="text-muted"
@@ -209,12 +222,13 @@ onBeforeUnmount(() => {
                 v-for="f in h.output.required"
                 :key="f"
                 class="field"
+                data-match
               >{{ f }}</code>
               <span
                 v-for="(reason, f) in h.output.nonEmptyUnless"
                 :key="`ne-${ f }`"
                 class="text-muted rule"
-              ><code>{{ f }}</code> non-empty unless <code>{{ reason }}</code></span>
+              ><code data-match>{{ f }}</code> non-empty unless <code data-match>{{ reason }}</code></span>
             </dd>
           </dl>
         </div>

@@ -112,6 +112,7 @@ code, pre, .mono { font-family: 'Roboto Mono', ui-monospace, Menlo, Consolas, mo
   flex-shrink: 0; width: 240px; padding: 8px 10px; border: 1px solid var(--input-border); border-radius: var(--border-radius);
   outline: 0; background: var(--input-bg); color: var(--input-text); font: inherit;
 }
+::highlight(filter-match) { background-color: var(--warning-banner-bg); text-decoration: underline; text-decoration-color: var(--warning); }
 .filter:focus { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 
 /* Tabs – components/Tabbed */

@@ -40,7 +40,7 @@ function onInput(e: Event): void {
       :class="{ removed }"
     >
       <label :for="`env-${ field.key }`">
-        {{ field.label }} <code>{{ field.key }}</code>
+        <span data-match>{{ field.label }}</span> <code data-match>{{ field.key }}</code>
         <span
           v-if="field.required && !field.set && !modelValue"
           class="tag outline required"

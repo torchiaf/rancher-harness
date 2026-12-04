@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTextHighlight } from '../composables/useTextHighlight.ts';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
@@ -160,12 +161,18 @@ async function test(runner: string, live: boolean): Promise<void> {
 const isResult = (r: ConnectionResult | { error: string }): r is ConnectionResult => 'checks' in r;
 const keyOf = (f: EnvView) => f.key;
 const filter = ref('');
+const page = ref<HTMLElement | null>(null);
+
+useTextHighlight(page, filter);
+// A section shows when its title or one of its settings (label or variable name) matches.
 const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(filter.value.trim().toLowerCase());
+const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]);
 </script>
 
 <template>
   <div
     v-if="view"
+    ref="page"
     class="settings"
   >
     <div class="masthead">
@@ -180,8 +187,8 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
         v-model="filter"
         type="search"
         class="filter"
-        placeholder="Filter by name"
-        aria-label="Filter by name"
+        placeholder="Filter"
+        aria-label="Filter"
         data-testid="settings-filter"
       >
     </div>
@@ -194,13 +201,16 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
     </div>
 
     <section
-      v-show="shows('Run defaults')"
+      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations')"
       class="box section"
     >
-      <h2><i class="icon-pipeline" /> Run defaults</h2>
+      <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
       <div class="grid-3">
         <div class="labeled-input">
-          <label for="s-runner">Default runner</label>
+          <label
+            for="s-runner"
+            data-match
+          >Default runner</label>
           <select
             id="s-runner"
             v-model="form.defaultRunner"
@@ -219,7 +229,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
           </select>
         </div>
         <div class="labeled-input">
-          <label for="s-target">Target repo ({{ pipeline?.target?.repo || 'target' }} checkout)</label>
+          <label
+            for="s-target"
+            data-match
+          >Target repo ({{ pipeline?.target?.repo || 'target' }} checkout)</label>
           <input
             id="s-target"
             v-model="form.target"
@@ -227,7 +240,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
           >
         </div>
         <div class="labeled-input">
-          <label for="s-max">Max implement ⇄ test iterations</label>
+          <label
+            for="s-max"
+            data-match
+          >Max implement ⇄ test iterations</label>
           <input
             id="s-max"
             v-model.number="form.maxIterations"
@@ -241,14 +257,17 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
 
     <section
       v-for="r in agentRunners"
-      v-show="shows(r.title, r.name)"
+      v-show="shows(r.title, r.name, 'Model', 'Extra CLI arguments', 'Command', ...fieldNames(fieldsFor(r.name)))"
       :key="r.name"
       class="box section"
       :data-testid="`runner-${ r.name }`"
     >
       <h2>
-        <i :class="r.icon" /> {{ r.title }}
-        <code class="text-muted">{{ r.name }}</code>
+        <i :class="r.icon" /> <span data-match>{{ r.title }}</span>
+        <code
+          class="text-muted"
+          data-match
+        >{{ r.name }}</code>
         <span
           v-if="(form.defaultRunner || view.defaults.runner) === r.name"
           class="tag"
@@ -263,7 +282,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
 
       <div class="grid-2">
         <div class="labeled-input">
-          <label :for="`m-${ r.name }`">Model</label>
+          <label
+            :for="`m-${ r.name }`"
+            data-match
+          >Model</label>
           <input
             :id="`m-${ r.name }`"
             v-model="form.runners[r.name].model"
@@ -273,7 +295,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
           >
         </div>
         <div class="labeled-input">
-          <label :for="`a-${ r.name }`">Extra CLI arguments</label>
+          <label
+            :for="`a-${ r.name }`"
+            data-match
+          >Extra CLI arguments</label>
           <input
             :id="`a-${ r.name }`"
             v-model="form.runners[r.name].extraArgs"
@@ -293,7 +318,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
       </div>
 
       <div class="command">
-        <span class="text-muted">Command</span>
+        <span
+          class="text-muted"
+          data-match
+        >Command</span>
         <code>$ {{ r.command }}</code>
       </div>
 
@@ -346,10 +374,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
     </section>
 
     <section
-      v-show="shows('MCP servers')"
+      v-show="shows('MCP servers', ...mcp.flatMap((s) => [s.name, ...s.env || []]))"
       class="box section"
     >
-      <h2><i class="icon-extension" /> MCP servers</h2>
+      <h2><i class="icon-extension" /> <span data-match>MCP servers</span></h2>
       <p class="text-muted">
         From <code>mcp/mcp.json</code>. Remote servers that use OAuth are connected once here; the harness keeps and refreshes the tokens
         and passes them to every run. Local servers need no sign-in.
@@ -362,7 +390,7 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
           :key="s.name"
           :data-testid="`mcp-${ s.name }`"
         >
-          <span class="mcp-name"><b>{{ s.name }}</b> <code class="text-muted">{{ s.url || s.type }}</code></span>
+          <span class="mcp-name"><b data-match>{{ s.name }}</b> <code class="text-muted">{{ s.url || s.type }}</code></span>
           <span
             class="tag"
             :class="serverStatus(s).cls || 'outline'"
@@ -408,10 +436,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
 
     <section
       v-if="shared.length"
-      v-show="shows('Other credentials')"
+      v-show="shows('Other credentials', ...fieldNames(shared))"
       class="box section"
     >
-      <h2><i class="icon-lock" /> Other credentials</h2>
+      <h2><i class="icon-lock" /> <span data-match>Other credentials</span></h2>
       <div class="env-list">
         <EnvInput
           v-for="f in shared"
@@ -423,10 +451,10 @@ const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(fil
     </section>
 
     <section
-      v-show="shows('Other environment variables')"
+      v-show="shows('Other environment variables', ...fieldNames(customSaved), ...custom.map((c) => c.key))"
       class="box section"
     >
-      <h2><i class="icon-list-flat" /> Other environment variables</h2>
+      <h2><i class="icon-list-flat" /> <span data-match>Other environment variables</span></h2>
       <p class="text-muted">
         Passed to every agent process, e.g. proxy settings or provider-specific variables.
       </p>

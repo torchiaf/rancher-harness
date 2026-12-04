@@ -48,8 +48,6 @@ ensure_cli() {
 
 pong() { [ "$(curl -sk -m 5 "$URL/ping" 2>/dev/null)" = "pong" ]; }
 
-# The Rancher itself. Nested k3s needs: its own cluster/service CIDRs, a kubelet that does not manage cgroups, the
-# native snapshotter (overlay on overlay fails) and no host ServiceAccount token (Rancher would try to manage the host).
 start_kube() {
   # The namespace is the Helm chart's (deployRancher.namespace), with the rights to manage what follows in it.
   kubectl apply -f - >/dev/null <<EOF
@@ -63,7 +61,6 @@ kind: ConfigMap
 metadata: { name: rancher-test-k3s, namespace: $NS }
 data:
   config.yaml: |
-    snapshotter: native
     cluster-cidr: 10.52.0.0/16
     service-cidr: 10.53.0.0/16
     kubelet-arg:

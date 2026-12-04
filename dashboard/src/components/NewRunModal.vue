@@ -151,7 +151,7 @@ async function submit(): Promise<void> {
       <MultiSelect
         id="new-run-steps"
         v-model="selectedSteps"
-        label="Steps – a step turned off is skipped"
+        label="Agents"
         :options="config.steps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }` }))"
       />
 

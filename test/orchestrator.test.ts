@@ -5,7 +5,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
-import { config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
+import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
+import { catalog, config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
 import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
 
 /** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. */
@@ -456,4 +457,29 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
   assert.equal(broken.status, 'failed');
   assert.match(broken.error || '', /failed in the run's workspace: no registry/);
   assert.ok(!fs.existsSync(path.join(dir, 'workspaces', broken.id)), 'a workspace whose setup failed is removed');
+});
+
+test('a step turned off is skipped without running its agent; a disabled loop source ends the loop as passed', async() => {
+  const calls: string[] = [];
+  const manager = runManager({ runner: fakeRunner({ check: checker(9) }, calls) });
+  const state = await manager.start({ inputs, limits: { retries: 0 }, enabled: { side: false, check: false } }).done;
+
+  assert.equal(state.status, 'passed', 'the loop does not retry a disabled checker');
+  assert.ok(!calls.some((c) => /^(side|check)#/.test(c)), 'their agents never ran');
+  assert.equal(state.steps.side.status, 'skipped');
+  assert.equal(state.steps.check.summary, `${ state.steps.check.title } is disabled for this run`);
+  assert.ok(calls.some((c) => c.startsWith('make#1')), 'steps after a disabled one still run');
+  assert.throws(() => manager.start({ inputs, enabled: { nope: false } }), /unknown step "nope"/);
+});
+
+test('a step runs by default unless its agent\'s <AGENT>_ENABLED setting (or agent.json args.enabled) turns it off', async() => {
+  const dir = tmpDir();
+  const manager = runManager({ dir });
+  const side = catalog.get('side');
+
+  assert.equal(side.settings?.[0].key, 'SIDE_ENABLED', 'the harness adds the switch to every agent');
+  assert.equal(manager.enabledSteps().side, true);
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { SIDE_ENABLED: 'false' } }));
+  assert.equal(manager.enabledSteps().side, false);
+  assert.equal(StepSwitches.defaults(config, { has: () => true, get: () => ({ args: { enabled: false } }) } as never, {}).side, false, 'args.enabled is the default');
 });

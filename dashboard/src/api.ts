@@ -10,12 +10,16 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   agents: Omit<Agent, 'dir' | 'skillMeta'>[];
   /** Each run gets its own checkout (a cluster deployment): the target path is not chosen per run. */
   workspaces?: boolean;
+  /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
+  enabled?: Record<string, boolean>;
 };
 
 export interface NewRunRequest {
   notes?: string;
   /** Values of the run inputs declared in the config (`inputs`), by key. */
   inputs?: Record<string, string>;
+  /** Steps turned on or off for this run, by step id. */
+  enabled?: Record<string, boolean>;
   runner?: string;
   maxIterations?: number;
   target?: string;

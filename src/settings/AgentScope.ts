@@ -62,6 +62,8 @@ export class AgentScope {
       const f = byKey.get(decl.key) || { key: decl.key, label: decl.label || decl.key, help: decl.help || '', secret: decl.secret ?? AgentScope.looksSecret(decl.key) };
 
       if (decl.required) f.required = true;
+      if (decl.type) f.type = decl.type;
+      if (decl.default !== undefined) f.default = decl.default;
       if (owner.agent) f.agents = [...new Set([...f.agents || [], owner.agent])];
       if (owner.server) f.mcpServers = [...new Set([...f.mcpServers || [], owner.server])];
       byKey.set(decl.key, f);

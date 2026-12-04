@@ -21,7 +21,7 @@ paths:
   /config:
     get:
       operationId: getPipeline
-      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required) and defaults
+      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), which steps run by default (`enabled`, by step id) and defaults
       x-mcp-tool: true
       responses:
         '200':
@@ -244,6 +244,10 @@ components:
       properties:
         notes: { type: string, description: Extra instructions for every agent (the run prompt) }
         title: { type: string, description: Run title }
+        enabled:
+          type: object
+          description: 'Steps to turn on or off for this run, by step id (see getPipeline `steps` and `enabled`), e.g. { "test": false }. A step turned off is reported skipped and its agent does not run; the others keep their default.'
+          additionalProperties: { type: boolean }
         runner: { type: string, description: Agent runner (default – the configured one; see getPipeline) }
         maxIterations: { type: integer, minimum: 1, maximum: 10, description: Cap of the implement ⇄ test loop }
         inputs:

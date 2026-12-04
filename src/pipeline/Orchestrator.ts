@@ -26,6 +26,8 @@ export interface OrchestratorOptions {
   checkpointer?: BaseCheckpointSaver;
   /** Continue a stored run (used to rerun a finished run from one of its steps). */
   resume?: RunState;
+  /** Steps turned off for this run: reported skipped without running their agent. */
+  disabled?: string[];
   /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished. */
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
 }
@@ -69,7 +71,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   readonly #lifecycle: NonNullable<OrchestratorOptions['lifecycle']>;
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, lifecycle = {} }: OrchestratorOptions) {
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {} }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
     this.#config = config;
@@ -90,7 +92,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       steps[s.id] = {
         ...resume?.steps[s.id] || { status: 'pending', attempts: 0, iteration: 0, history: [] },
         id: s.id, agent: s.agent, title: a.title || s.agent, icon: a.icon || '•', description: a.description,
-        dependsOn: s.dependsOn || [], optional: !!s.optional, rerunEnabled: a.args?.rerunEnabled !== false
+        dependsOn: s.dependsOn || [], optional: !!s.optional, rerunEnabled: a.args?.rerunEnabled !== false,
+        ...(resume ? {} : { disabled: disabled.includes(s.id) || undefined })
       };
     }
 
@@ -331,6 +334,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const context: UpstreamContext[] = (step.dependsOn || [])
       .filter((d) => graphState.outputs[d])
       .map((d) => ({ step: d, title: this.state.steps[d].title, status: graphState.statuses[d], artifact: graphState.outputs[d] }));
+    if (st.disabled) {
+      const artifact: Artifact = { status: 'skipped', disabled: true, summary: `${ st.title } is disabled for this run`, reason: 'disabled for this run' };
+
+      this.#completeStep(step, iteration, 'skipped', artifact, artifact.summary);
+
+      return artifact;
+    }
     // LangGraph's retryPolicy re-enters this method; a running step in the same iteration is a retry.
     const attempt = st.status === 'running' && st.iteration === iteration && (st.pass || 0) === pass ? st.attempts + 1 : 1;
 

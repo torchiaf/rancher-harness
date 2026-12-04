@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import MultiSelect from './MultiSelect.vue';
 import { api, type DashboardConfig } from '../api.ts';
 
 const props = defineProps<{ open: boolean; config: DashboardConfig }>();
@@ -11,10 +12,20 @@ const busy = ref(false);
 const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
 // Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
+// Steps to run, by step id: their default (Agents page) until changed here.
+const enabled = reactive<Record<string, boolean>>({});
+const titleOf = (agent: string) => props.config.agents.find((a) => a.name === agent)?.title || agent;
+const selectedSteps = computed({
+  get: () => props.config.steps.filter((s) => enabled[s.id]).map((s) => s.id),
+  set: (ids: string[]) => {
+    for (const s of props.config.steps) enabled[s.id] = ids.includes(s.id);
+  }
+});
 
 watch(() => props.open, (open) => {
   if (open) {
     Object.assign(form, { runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    for (const s of props.config.steps) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
     error.value = '';
     dialog.value?.showModal();
   } else {
@@ -29,6 +40,7 @@ async function submit(): Promise<void> {
     const { id } = await api.startRun({
       notes:         form.notes.trim() || undefined,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
+      enabled:       { ...enabled },
       runner:        form.runner,
       maxIterations: Number(form.maxIterations),
       target:        form.target.trim() || undefined
@@ -135,6 +147,13 @@ async function submit(): Promise<void> {
           :placeholder="config.target?.path"
         >
       </div>
+
+      <MultiSelect
+        id="new-run-steps"
+        v-model="selectedSteps"
+        label="Steps – a step turned off is skipped"
+        :options="config.steps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }` }))"
+      />
 
       <div
         v-if="error"

@@ -127,6 +127,11 @@ export interface AgentArgs {
    * Set false for non-idempotent work (e.g. pushing commits) that must finish before anything restarts. Default true.
    */
   rerunEnabled?: boolean;
+  /**
+   * Whether the agent's step runs by default (default true). The harness gives every agent an `<AGENT>_ENABLED`
+   * setting with this default; a run can override it per step.
+   */
+  enabled?: boolean;
 }
 
 /** A specialised agent: its manifest, folder (bundled tools) and SKILL.md instructions. */
@@ -182,6 +187,8 @@ export interface StepState {
   history: StepHistoryEntry[];
   /** From `args.rerunEnabled` in agent.json; undefined (runs created before the flag existed) means true. */
   rerunEnabled?: boolean;
+  /** Turned off for this run (`<AGENT>_ENABLED`, or the run's `enabled`): reported skipped, its agent does not start. */
+  disabled?: boolean;
   startedAt?: string;
   finishedAt?: string;
   summary?: string;
@@ -292,6 +299,10 @@ export interface SettingDecl {
   secret?: boolean;
   /** The agent cannot work without it: the step fails as `blocked` before the agent starts when it is not set. */
   required?: boolean;
+  /** `boolean`: a checkbox, saved as "true"/"false". */
+  type?: 'boolean';
+  /** Value used while it is not set. */
+  default?: string;
 }
 
 /** An MCP server entry of mcp.json. `oauth` and `settings` are harness-only and removed before agents see it. */
@@ -321,6 +332,8 @@ export interface EnvField {
   agents?: string[];
   /** MCP servers whose mcp.json entry references it: agents using those servers receive it. */
   mcpServers?: string[];
+  type?: 'boolean';
+  default?: string;
 }
 
 export interface SettingsUpdate {

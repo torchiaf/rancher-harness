@@ -42,7 +42,7 @@ onBeforeUnmount(() => observer?.disconnect());
     role="button"
     tabindex="0"
     class="node"
-    :class="[step.status, { selected }]"
+    :class="[step.disabled ? 'skipped disabled' : step.status, { selected }]"
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
@@ -92,9 +92,18 @@ onBeforeUnmount(() => observer?.disconnect());
     </button>
     <span class="foot">
       <span class="badges">
-        <BadgeState :state="step.status" />
         <BadgeState
-          v-if="result"
+          v-if="step.disabled"
+          state="disabled"
+          label="Disabled"
+          title="Turned off for this run: its agent does not run"
+        />
+        <BadgeState
+          v-else
+          :state="step.status"
+        />
+        <BadgeState
+          v-if="result && !step.disabled"
           :state="result"
         />
         <BadgeState

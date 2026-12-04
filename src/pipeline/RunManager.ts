@@ -11,6 +11,7 @@ import { RerunRejected, SettingsError } from '../errors.ts';
 import { McpOAuth } from '../oauth/McpOAuth.ts';
 import type { AgentScope } from '../settings/AgentScope.ts';
 import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
+import { StepSwitches } from './StepSwitches.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type { HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
 
@@ -24,6 +25,8 @@ export interface StartOptions {
   callbackUrl?: string;
   /** A caller's key for this request: starting again with the same key returns the same run. */
   idempotencyKey?: string;
+  /** Steps turned on or off for this run (`{ <step id>: boolean }`), over their `<AGENT>_ENABLED` setting. */
+  enabled?: Record<string, boolean>;
 }
 
 /** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
@@ -75,13 +78,15 @@ export class RunManager {
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
-  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey }: StartOptions): StartedRun {
+  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
     const name = runnerName || defaults.runner;
 
     if (!this.#runners.has(name)) throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
-    this.#checkRequired(name, settings);
+    const disabled = StepSwitches.disabled(this.config, this.catalog, SettingsService.agentEnv(settings), enabled);
+
+    this.#checkRequired(name, settings, disabled);
     const store = this.repository.create();
 
     if (callbackUrl || idempotencyKey) store.writeFile(RunManager.REQUEST_FILE, JSON.stringify({ callbackUrl, idempotencyKey } satisfies RunRequest));
@@ -98,10 +103,16 @@ export class RunManager {
       catalog:    this.catalog,
       limits:     { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
       targetPath: target,
+      disabled,
       lifecycle:  this.#workspaceLifecycle(base, target)
     });
 
     return this.#launch(orchestrator, store);
+  }
+
+  /** Whether each step runs by default (its agent's `<AGENT>_ENABLED` setting, else agent.json `args.enabled`). */
+  enabledSteps(settings: Settings = this.settings.load()): Record<string, boolean> {
+    return StepSwitches.defaults(this.config, this.catalog, SettingsService.agentEnv(settings));
   }
 
   /**
@@ -129,7 +140,8 @@ export class RunManager {
     if (!this.#runners.has(state.runner)) throw new RerunRejected(`runner "${ state.runner }" is no longer configured`);
     const settings = this.settings.load();
 
-    this.#checkRequired(state.runner, settings);
+    // A rerun keeps the steps the run turned off.
+    this.#checkRequired(state.runner, settings, Object.values(state.steps).filter((st) => st.disabled).map((st) => st.id));
     // The cancellation of the previous pass would otherwise stop the resumed run at once.
     store.clearCancel();
     const orchestrator = new Orchestrator({
@@ -151,10 +163,10 @@ export class RunManager {
   }
 
   /** Required settings (agent.json `required`) that the pipeline's agents would not receive. */
-  missingSettings(settings: Settings = this.settings.load()): { agent: string; title: string; keys: string[] }[] {
+  missingSettings(settings: Settings = this.settings.load(), disabled: string[] = []): { agent: string; title: string; keys: string[] }[] {
     const scope = this.scope();
     const env = SettingsService.agentEnv(settings);
-    const agents = [...new Set(this.config.steps.map((s) => s.agent))].filter((a) => this.catalog.has(a)).map((a) => this.catalog.get(a));
+    const agents = [...new Set(this.config.steps.filter((s) => !disabled.includes(s.id)).map((s) => s.agent))].filter((a) => this.catalog.has(a)).map((a) => this.catalog.get(a));
 
     return agents.map((agent) => {
       const { env: scoped, drop } = scope.envFor(agent, env);
@@ -165,9 +177,9 @@ export class RunManager {
   }
 
   /** A run must not start while an agent misses a required setting (the built-in simulate runner needs none). */
-  #checkRequired(runner: string, settings: Settings): void {
+  #checkRequired(runner: string, settings: Settings, disabled: string[]): void {
     if (!this.config.runners[runner]?.command) return;
-    const missing = this.missingSettings(settings);
+    const missing = this.missingSettings(settings, disabled);
 
     if (missing.length) {
       throw new SettingsError(`Required settings are not set: ${ missing.map((m) => `${ m.title } – ${ m.keys.join(', ') }`).join('; ') }. Set them on the Agents page (or \`npm run settings -- set env.<KEY> <value>\`).`);

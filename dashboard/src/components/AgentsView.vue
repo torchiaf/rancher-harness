@@ -72,7 +72,8 @@ const fieldsOf = (a: AgentInfo) => (view.value?.env || []).filter((f) => f.agent
 const sharedWith = (f: EnvView, a: AgentInfo) => (f.agents || []).filter((n) => n !== a.name);
 const isSet = (key: string) => (view.value?.env || []).some((f) => f.key === key && f.set);
 const status = (server: string) => mcpStatus(mcp.value.find((s) => s.name === server), isSet);
-const setCount = (a: AgentInfo) => fieldsOf(a).filter((f) => f.set).length;
+// A setting with a default (e.g. the Enabled switch) counts as set.
+const setCount = (a: AgentInfo) => fieldsOf(a).filter((f) => f.set || f.default !== undefined).length;
 const dirty = (a: AgentInfo) => fieldsOf(a).some((f) => env[f.key] !== undefined);
 
 function discard(a: AgentInfo): void {

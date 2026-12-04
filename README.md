@@ -253,6 +253,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 
 ```bash
 node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
+                    [--disable <step…>] [--enable <step…>]
                     [--runner <runner>] [--target <repo-path>]
                     [--max-iterations 3] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
@@ -385,7 +386,7 @@ After retries run out, an optional step is marked skipped and a required step fa
 
 ## Adding an agent
 
-1. Create `agents/<name>/SKILL.md` (frontmatter `name` and `description`) and `agent.json` (`title`, `icon`, `description`, `args` (`{ "rerunEnabled": true }`), `settings` (the variables it needs, see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)), `mcp` (server names from `mcp/mcp.json`), `tools` (CLIs, or bundled tools of the harness's `tools/`), `output.required`, optional `output.nonEmptyUnless`: `{ "<array field>": "<reason field>" }` rejects an empty array unless the reason is given, e.g. `{ "checksAdded": "skipReason" }`).
+1. Create `agents/<name>/SKILL.md` (frontmatter `name` and `description`) and `agent.json` (`title`, `icon`, `description`, `args` (`{ "rerunEnabled": true, "enabled": true }`), `settings` (the variables it needs, see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)), `mcp` (server names from `mcp/mcp.json`), `tools` (CLIs, or bundled tools of the harness's `tools/`), `output.required`, optional `output.nonEmptyUnless`: `{ "<array field>": "<reason field>" }` rejects an empty array unless the reason is given, e.g. `{ "checksAdded": "skipReason" }`).
 2. Add a step to `harness.config.json`.
 3. Put any new bundled tool in the harness's `tools/` (never in the agent folder), keep it free of configuration-specific values (take them as arguments or environment variables), and list it in `tools`.
 
@@ -399,6 +400,7 @@ In the dashboard, hover a card and click its edit icon (or use `rerun --from <st
 - Iterations restart at 1, so the implement ⇄ test loop gets a fresh budget of `maxIterations`. Each rerun is numbered, and its prompts, logs and artifacts are named `<step>-r<rerun>-<iteration>`, so nothing from earlier attempts is overwritten.
 - Restarting the loop target keeps the loop source's last failures as feedback.
 - **While the run is executing**, the current work stops and the run restarts from the card. Interrupted cards are not counted as failures.
+- **Turning steps off**: the harness gives every agent an `<AGENT>_ENABLED` setting (a checkbox in the agent's Settings, e.g. `TESTER_ENABLED` for `tester`). Its default is `args.enabled` in `agent.json`, else `true`. A step whose agent is off is reported `skipped` and its agent does not start; the steps after it still run, and a loop source that is off ends the loop as passed. A run can turn steps on or off: the Steps checkboxes of the New-run form, `--disable <step…>` / `--enable <step…>` of the CLI, `enabled: { "<step id>": false }` in `POST /api/runs` and the MCP `startRun` (`getPipeline` returns the defaults as `enabled`). In a cluster: `--set settings.env.TESTER_ENABLED=false`.
 - **`args.rerunEnabled`** in `agent.json` (default `true`) protects non-idempotent agents, for example one that pushes commits. With `false`, the run cannot restart from that agent, and no rerun can interrupt it while it runs: wait until it has finished. Cards after it can still run again in a later rerun.
 - A run executing in another process (CLI, LangGraph Studio) can only be rerun from that process, or after it has finished.
 

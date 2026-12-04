@@ -87,6 +87,7 @@ code, pre, .mono { font-family: 'Roboto Mono', ui-monospace, Menlo, Consolas, mo
 .badge-state.done, .badge-state.passed, .badge-state.pass { --state: var(--success); }
 .badge-state.failed, .badge-state.fail { --state: var(--error); }
 .badge-state.cancelled, .badge-state.warning { --state: var(--warning); }
+.badge-state.disabled { --state: var(--muted); }
 @keyframes rh-blink { 50% { opacity: .2; } }
 
 /* Banners – components/Banner */

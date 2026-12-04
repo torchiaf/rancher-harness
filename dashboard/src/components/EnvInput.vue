@@ -16,6 +16,15 @@ const placeholder = computed(() => {
   return props.field.secret ? 'not set' : '';
 });
 
+// A boolean setting is a checkbox: unset means its default.
+const checked = computed(() => /^(true|1|yes|on)$/i.test(String(props.modelValue ?? props.field.value ?? props.field.default ?? '')));
+
+function onToggle(e: Event): void {
+  const value = String((e.target as HTMLInputElement).checked);
+
+  emit('update:modelValue', value === (props.field.value ?? props.field.default) ? undefined : value);
+}
+
 function onInput(e: Event): void {
   const value = (e.target as HTMLInputElement).value;
 
@@ -43,7 +52,23 @@ function onInput(e: Event): void {
           title="Exported in the shell that started the harness: it overrides this value"
         ><i class="icon-terminal" />&nbsp;from shell</span>
       </label>
+      <label
+        v-if="field.type === 'boolean'"
+        class="checkbox"
+      >
+        <input
+          :id="`env-${ field.key }`"
+          type="checkbox"
+          :checked="checked"
+          :data-testid="`env-${ field.key }`"
+          @change="onToggle"
+        > {{ checked ? 'on' : 'off' }}<span
+          v-if="!field.set && modelValue === undefined"
+          class="text-muted"
+        >&nbsp;(default)</span>
+      </label>
       <input
+        v-else
         :id="`env-${ field.key }`"
         :type="field.secret && !reveal ? 'password' : 'text'"
         :value="current"
@@ -88,4 +113,5 @@ function onInput(e: Event): void {
 .actions { display: flex; }
 .required { color: var(--warning); border-color: var(--warning); }
 .help { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+.labeled-input label.checkbox { color: var(--input-text); font-size: inherit; cursor: pointer; }
 </style>

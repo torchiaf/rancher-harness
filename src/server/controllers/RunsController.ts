@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import { HttpError } from '../HttpError.ts';
+import { StepSwitches } from '../../pipeline/StepSwitches.ts';
 import { RunInputParser } from '../../pipeline/RunInputParser.ts';
 import { RunEventStream } from '../RunEventStream.ts';
 import { RunResult } from '../../pipeline/RunResult.ts';
@@ -11,7 +12,7 @@ import type { RunInputs, RunState } from '../../types.ts';
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, runner?, maxIterations?, target?, callbackUrl? } (`issue`: inputs.issue)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, runner?, maxIterations?, target?, callbackUrl? } (`issue`: inputs.issue)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -137,7 +138,14 @@ export class RunsController {
 
     if (runnerName && !this.#runs.config.runners[runnerName]) throw HttpError.badRequest(`unknown runner "${ runnerName }"`);
     const limits = body.maxIterations ? { maxIterations: Math.max(1, Math.min(10, Number(body.maxIterations))) } : {};
-    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey });
+    let enabled: Record<string, boolean>;
+
+    try {
+      enabled = StepSwitches.check(this.#runs.config, body.enabled);
+    } catch (e) {
+      throw HttpError.badRequest((e as Error).message);
+    }
+    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled });
 
     return { id: run.store.runId };
   }

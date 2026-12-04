@@ -89,6 +89,7 @@ secrets:
 
 settings:
   # Non-sensitive variables (KEY: value), e.g. --set settings.env.MY_URL=…
+  # Steps on/off by default: --set settings.env.<AGENT>_ENABLED=false (e.g. TESTER_ENABLED; agent name in upper case, - → _).
   env: {}
   # Runner defaults (the `settings.json` key): defaultRunner, maxIterations, runners.<name>.model.
   initial: {}

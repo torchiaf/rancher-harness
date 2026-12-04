@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { SettingsService } from '../../settings/SettingsService.ts';
+import { StepSwitches } from '../../pipeline/StepSwitches.ts';
 import { Workspaces } from '../../pipeline/Workspaces.ts';
 import type { AgentCatalog } from '../../config/AgentCatalog.ts';
 import type { HarnessConfig } from '../../types.ts';
@@ -23,7 +24,8 @@ export class ConfigController {
   describe() {
     const config = this.#config;
     // Re-read on every request so edits from the CLI or the settings page apply without a restart.
-    const defaults = SettingsService.effectiveDefaults(config, this.#settings.load());
+    const saved = this.#settings.load();
+    const defaults = SettingsService.effectiveDefaults(config, saved);
 
     return {
       name:      config.name,
@@ -34,6 +36,8 @@ export class ConfigController {
       steps:     config.steps,
       loop:      config.loop,
       inputs:    config.inputs || [],
+      // Whether each step runs by default; a run overrides it with `enabled`.
+      enabled:   StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
       // Each run gets its own checkout (no target path to choose).
       workspaces: !!Workspaces.fromEnv(),
       agents:    this.#catalog.list().map(({ name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill }) => ({

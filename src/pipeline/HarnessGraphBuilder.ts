@@ -162,7 +162,8 @@ export class HarnessGraphBuilder {
         return { verdict };
       };
 
-      if (out?.[loop.until.field] === loop.until.equals) return end('pass');
+      // A loop source turned off for this run has nothing to check: the loop ends as if it passed.
+      if (out?.[loop.until.field] === loop.until.equals || out?.disabled === true) return end('pass');
       if (state.iteration >= this.limits.maxIterations) return end('exhausted');
 
       const items = out?.[loop.feedbackField];

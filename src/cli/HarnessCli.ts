@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { RunInputParser } from '../pipeline/RunInputParser.ts';
+import { StepSwitches } from '../pipeline/StepSwitches.ts';
 import { ConfigWatcher } from '../server/ConfigWatcher.ts';
 import { Orchestrator } from '../pipeline/Orchestrator.ts';
 import type { AddressInfo } from 'node:net';
@@ -22,7 +23,7 @@ import type { HarnessConfig, RunEvent, RunInputs } from '../types.ts';
 
 interface GlobalOptions { config?: string; runsDir?: string }
 interface RunOptions {
-  issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; target?: string;
+  issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; target?: string; disable?: string[]; enable?: string[];
   maxIterations?: number; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
@@ -112,6 +113,8 @@ export class HarnessCli {
       .option('--title <text>', 'run title')
       .option('--input <key=value...>', 'a run input declared in the config `inputs` (repeat it for lists)')
       .option('--demo', 'use the title and inputs of the config `demo` block')
+      .option('--disable <step...>', 'turn steps off for this run (they are reported skipped)')
+      .option('--enable <step...>', 'turn steps on for this run (over their <AGENT>_ENABLED setting)')
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
       .option('--target <repo-path>', 'checkout of the target repository')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
@@ -214,7 +217,8 @@ export class HarnessCli {
 
     const limits = opts.maxIterations ? { maxIterations: opts.maxIterations } : {};
     const server = opts.dashboard ? await this.#startDashboard(opts.port) : null;
-    const { orchestrator, store, done } = this.runs.start({ inputs, runnerName: opts.runner, targetPath: opts.target, limits });
+    const enabled = StepSwitches.check(this.config, Object.fromEntries([...(opts.enable || []).map((s) => [s, true]), ...(opts.disable || []).map((s) => [s, false])]));
+    const { orchestrator, store, done } = this.runs.start({ inputs, runnerName: opts.runner, targetPath: opts.target, limits, enabled });
     const { runner, model } = orchestrator.state;
 
     console.log(`▶ run ${ store.runId } (runner: ${ runner }${ model ? `, model: ${ model }` : '' }, max ${ orchestrator.limits.maxIterations } iterations)`);

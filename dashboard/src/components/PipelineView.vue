@@ -31,7 +31,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
       </div>
       <table class="sortable-table">
         <thead>
-          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Optional</th></tr>
+          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Optional</th><th>Enabled</th></tr>
         </thead>
         <tbody>
           <tr
@@ -46,6 +46,16 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
                 v-if="s.optional"
                 class="icon-checkmark"
               />
+            </td>
+            <td :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`">
+              <i
+                v-if="config.enabled?.[s.id] !== false"
+                class="icon-checkmark"
+              />
+              <span
+                v-else
+                class="text-muted"
+              >off</span>
             </td>
           </tr>
         </tbody>

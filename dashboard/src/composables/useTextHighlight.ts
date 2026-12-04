@@ -18,7 +18,8 @@ export function useTextHighlight(root: Ref<HTMLElement | null>, query: Ref<strin
     CSS.highlights.delete(NAME);
     if (!q || !root.value) return;
     const ranges: Range[] = [];
-    const nodes = [...root.value.querySelectorAll('[data-match]')].flatMap((el) => {
+    // Dialogs (e.g. an agent's settings) are not part of the filtered page.
+    const nodes = [...root.value.querySelectorAll('[data-match]')].filter((el) => !el.closest('dialog')).flatMap((el) => {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       const found: Node[] = [];
 

@@ -159,6 +159,8 @@ async function test(runner: string, live: boolean): Promise<void> {
 
 const isResult = (r: ConnectionResult | { error: string }): r is ConnectionResult => 'checks' in r;
 const keyOf = (f: EnvView) => f.key;
+const filter = ref('');
+const shows = (...names: string[]) => names.join(' ').toLowerCase().includes(filter.value.trim().toLowerCase());
 </script>
 
 <template>
@@ -167,11 +169,21 @@ const keyOf = (f: EnvView) => f.key;
     class="settings"
   >
     <div class="masthead">
-      <h1><i class="icon-gear" /> Settings</h1>
-      <p class="text-muted">
-        LLM connection for the agents. Saved locally to <code>{{ view.file }}</code> (gitignored, file mode 600).
-        The CLI uses the same file: <code>npm run setup</code>, <code>npm run settings</code>.
-      </p>
+      <div>
+        <h1><i class="icon-gear" /> Settings</h1>
+        <p class="text-muted">
+          LLM connection for the agents. Saved locally to <code>{{ view.file }}</code> (gitignored, file mode 600).
+          The CLI uses the same file: <code>npm run setup</code>, <code>npm run settings</code>.
+        </p>
+      </div>
+      <input
+        v-model="filter"
+        type="search"
+        class="filter"
+        placeholder="Filter by name"
+        aria-label="Filter by name"
+        data-testid="settings-filter"
+      >
     </div>
 
     <div
@@ -181,7 +193,10 @@ const keyOf = (f: EnvView) => f.key;
       <i class="icon-info" /> No settings saved yet – runs use <code>harness.config.json</code> defaults (runner <b>{{ view.defaults.runner }}</b>).
     </div>
 
-    <section class="box section">
+    <section
+      v-show="shows('Run defaults')"
+      class="box section"
+    >
       <h2><i class="icon-pipeline" /> Run defaults</h2>
       <div class="grid-3">
         <div class="labeled-input">
@@ -226,6 +241,7 @@ const keyOf = (f: EnvView) => f.key;
 
     <section
       v-for="r in agentRunners"
+      v-show="shows(r.title, r.name)"
       :key="r.name"
       class="box section"
       :data-testid="`runner-${ r.name }`"
@@ -329,7 +345,10 @@ const keyOf = (f: EnvView) => f.key;
       </div>
     </section>
 
-    <section class="box section">
+    <section
+      v-show="shows('MCP servers')"
+      class="box section"
+    >
       <h2><i class="icon-extension" /> MCP servers</h2>
       <p class="text-muted">
         From <code>mcp/mcp.json</code>. Remote servers that use OAuth are connected once here; the harness keeps and refreshes the tokens
@@ -389,6 +408,7 @@ const keyOf = (f: EnvView) => f.key;
 
     <section
       v-if="shared.length"
+      v-show="shows('Other credentials')"
       class="box section"
     >
       <h2><i class="icon-lock" /> Other credentials</h2>
@@ -402,7 +422,10 @@ const keyOf = (f: EnvView) => f.key;
       </div>
     </section>
 
-    <section class="box section">
+    <section
+      v-show="shows('Other environment variables')"
+      class="box section"
+    >
       <h2><i class="icon-list-flat" /> Other environment variables</h2>
       <p class="text-muted">
         Passed to every agent process, e.g. proxy settings or provider-specific variables.
@@ -498,7 +521,7 @@ const keyOf = (f: EnvView) => f.key;
 
 <style scoped>
 .settings { max-width: 1000px; }
-.masthead { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 0 solid var(--border); }
+.masthead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 0 solid var(--border); }
 .masthead h1, h2 { display: flex; align-items: center; gap: 10px; }
 .masthead p { margin: 8px 0 0; }
 .banner { margin-bottom: 16px; }

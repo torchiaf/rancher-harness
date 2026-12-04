@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import EnvInput from './EnvInput.vue';
 import { api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
@@ -15,8 +15,13 @@ const skillDialog = ref<HTMLDialogElement | null>(null);
 
 watch(skill, (s) => (s ? skillDialog.value?.showModal() : skillDialog.value?.close()));
 
-// Cards keep their own height (expanding Settings only grows that card), but the top part of
-// the cards of a visual row gets the same height so their SKILL.md / Settings links line up.
+// An agent's settings open in a dialog too; unsaved edits are kept when it closes (the card shows "unsaved").
+const settingsFor = ref<AgentInfo | null>(null);
+const settingsDialog = ref<HTMLDialogElement | null>(null);
+
+watch(settingsFor, (a) => (a ? settingsDialog.value?.showModal() : settingsDialog.value?.close()));
+
+// The top part of the cards of a visual row gets the same height so their SKILL.md / Settings links line up.
 const grid = ref<HTMLElement | null>(null);
 
 function alignRows(): void {
@@ -38,7 +43,14 @@ function alignRows(): void {
 const realign = () => void nextTick(alignRows);
 let observer: ResizeObserver | undefined;
 
-watch(() => props.config.agents, realign);
+const filter = ref('');
+const agents = computed(() => {
+  const q = filter.value.trim().toLowerCase();
+
+  return q ? props.config.agents.filter((a) => `${ a.title } ${ a.name }`.toLowerCase().includes(q)) : props.config.agents;
+});
+
+watch(agents, realign);
 
 // `#/agents/<name>` (e.g. from the Pipeline page) highlights that agent's card and scrolls to it.
 const { agentName } = useRoute();
@@ -110,11 +122,21 @@ onBeforeUnmount(() => {
 <template>
   <div class="agents">
     <div class="masthead">
-      <h1><i class="icon-extension" /> Agents</h1>
-      <p class="text-muted">
-        Agents in <code>agents/&lt;name&gt;/</code> (<code>agent.json</code> + <code>SKILL.md</code>). The steps that use them are on the
-        <a href="#/pipeline">Pipeline</a> page.
-      </p>
+      <div>
+        <h1><i class="icon-extension" /> Agents</h1>
+        <p class="text-muted">
+          Agents in <code>agents/&lt;name&gt;/</code> (<code>agent.json</code> + <code>SKILL.md</code>). The steps that use them are on the
+          <a href="#/pipeline">Pipeline</a> page.
+        </p>
+      </div>
+      <input
+        v-model="filter"
+        type="search"
+        class="filter"
+        placeholder="Filter by name"
+        aria-label="Filter by name"
+        data-testid="agents-filter"
+      >
     </div>
 
     <div
@@ -129,7 +151,7 @@ onBeforeUnmount(() => {
       class="grid"
     >
       <section
-        v-for="h in config.agents"
+        v-for="h in agents"
         :key="h.name"
         class="box card"
         :class="{ selected: h.name === agentName }"
@@ -195,21 +217,23 @@ onBeforeUnmount(() => {
             </dd>
           </dl>
         </div>
-        <button
-          type="button"
-          class="link-btn"
-          :data-testid="`agent-skill-${ h.name }`"
-          @click="skill = h"
-        >
-          <i class="icon-document" /> SKILL.md
-        </button>
-        <details
-          v-if="view && fieldsOf(h).length"
-          class="section agent-settings"
-          :data-testid="`agent-settings-${ h.name }`"
-        >
-          <summary>
-            <i class="icon-gear" /> Settings
+        <div class="card-links">
+          <button
+            type="button"
+            class="link-btn"
+            :data-testid="`agent-skill-${ h.name }`"
+            @click="skill = h"
+          >
+            <i class="icon-document" /> <span class="link-label">SKILL.md</span>
+          </button>
+          <button
+            v-if="view && fieldsOf(h).length"
+            type="button"
+            class="link-btn"
+            :data-testid="`agent-settings-${ h.name }`"
+            @click="settingsFor = h"
+          >
+            <i class="icon-gear" /> <span class="link-label">Settings</span>
             <span
               class="text-muted"
               :class="{ 'text-warning': setCount(h) < fieldsOf(h).length }"
@@ -218,60 +242,7 @@ onBeforeUnmount(() => {
               v-if="dirty(h)"
               class="tag outline"
             >unsaved</span>
-          </summary>
-          <div
-            v-for="f in fieldsOf(h)"
-            :key="f.key"
-          >
-            <EnvInput
-              v-model="env[f.key]"
-              :field="f"
-            />
-            <p
-              v-if="sharedWith(f, h).length"
-              class="text-muted shared-note"
-            >
-              Shared with {{ sharedWith(f, h).join(', ') }}.
-            </p>
-          </div>
-          <div class="save-row">
-            <span
-              v-if="errors[h.name]"
-              class="text-error"
-            ><i class="icon-error" /> {{ errors[h.name] }}</span>
-            <span
-              v-else-if="dirty(h)"
-              class="text-muted"
-            >Unsaved changes</span>
-            <span
-              v-else-if="notices[h.name]"
-              class="saved"
-            ><i class="icon-checkmark" /> {{ notices[h.name] }}</span>
-            <span class="spacer" />
-            <button
-              class="btn btn-sm role-secondary"
-              :disabled="!dirty(h) || !!saving"
-              @click="discard(h)"
-            >
-              Discard
-            </button>
-            <button
-              class="btn btn-sm role-primary"
-              :disabled="!dirty(h) || !!saving"
-              :data-testid="`agent-save-${ h.name }`"
-              @click="save(h)"
-            >
-              <i :class="saving === h.name ? 'icon-spinner' : 'icon-checkmark'" /> Save
-            </button>
-          </div>
-        </details>
-        <!-- Same height as the Settings line, so the bottom of every card lines up. -->
-        <div
-          v-else
-          class="settings-placeholder"
-          aria-hidden="true"
-        >
-          <i class="icon-gear" />&nbsp;
+          </button>
         </div>
       </section>
     </div>
@@ -297,11 +268,79 @@ onBeforeUnmount(() => {
         <pre>{{ skill.skill }}</pre>
       </template>
     </dialog>
+
+    <dialog
+      ref="settingsDialog"
+      class="skill-dialog"
+      @close="settingsFor = null"
+      @click.self="settingsFor = null"
+    >
+      <template v-if="settingsFor">
+        <header>
+          <h2><i class="icon-gear" /> {{ settingsFor.title }} settings <code class="text-muted">{{ settingsFor.name }}</code></h2>
+          <button
+            type="button"
+            class="btn btn-sm role-link"
+            title="Close"
+            @click="settingsFor = null"
+          >
+            <i class="icon-close" />
+          </button>
+        </header>
+        <div class="agent-settings">
+          <div
+            v-for="f in fieldsOf(settingsFor)"
+            :key="f.key"
+          >
+            <EnvInput
+              v-model="env[f.key]"
+              :field="f"
+            />
+            <p
+              v-if="sharedWith(f, settingsFor).length"
+              class="text-muted shared-note"
+            >
+              Shared with {{ sharedWith(f, settingsFor).join(', ') }}.
+            </p>
+          </div>
+        </div>
+        <div class="save-row">
+          <span
+            v-if="errors[settingsFor.name]"
+            class="text-error"
+          ><i class="icon-error" /> {{ errors[settingsFor.name] }}</span>
+          <span
+            v-else-if="dirty(settingsFor)"
+            class="text-muted"
+          >Unsaved changes</span>
+          <span
+            v-else-if="notices[settingsFor.name]"
+            class="saved"
+          ><i class="icon-checkmark" /> {{ notices[settingsFor.name] }}</span>
+          <span class="spacer" />
+          <button
+            class="btn btn-sm role-secondary"
+            :disabled="!dirty(settingsFor) || !!saving"
+            @click="discard(settingsFor)"
+          >
+            Discard
+          </button>
+          <button
+            class="btn btn-sm role-primary"
+            :disabled="!dirty(settingsFor) || !!saving"
+            :data-testid="`agent-save-${ settingsFor.name }`"
+            @click="save(settingsFor)"
+          >
+            <i :class="saving === settingsFor.name ? 'icon-spinner' : 'icon-checkmark'" /> Save
+          </button>
+        </div>
+      </template>
+    </dialog>
   </div>
 </template>
 
 <style scoped>
-.masthead { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 0 solid var(--border); }
+.masthead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 0 solid var(--border); }
 .masthead h1 { display: flex; align-items: center; gap: 10px; }
 .masthead p { margin: 8px 0 0; }
 h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -321,25 +360,23 @@ h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .rule { flex-basis: 100%; font-size: 12px; }
 .tag.ok { background: var(--success-banner-bg); color: var(--success); }
 .tag.off { background: var(--warning-banner-bg); color: var(--warning); }
-.settings-placeholder { visibility: hidden; }
-.link-btn { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; }
-.link-btn:hover { text-decoration: underline; }
+.card-links { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.link-btn { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; }
+.link-btn:hover .link-label { text-decoration: underline; }
 .skill-dialog { width: min(960px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--border); border-radius: var(--border-radius); background: var(--modal-bg); color: var(--body-text); box-shadow: 0 8px 32px var(--shadow); }
 .skill-dialog::backdrop { background: var(--overlay-bg); }
 .skill-dialog[open] { display: flex; flex-direction: column; }
 .skill-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
 .skill-dialog h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; }
 .skill-dialog pre { flex: 1; min-height: 0; max-height: none; margin: 0; border-radius: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-settings[open] { display: flex; flex-direction: column; gap: 18px; padding-bottom: 6px; }
+.agent-settings { display: flex; flex-direction: column; gap: 18px; padding: 20px; overflow: auto; }
 .agent-settings :deep(.help) { margin-top: 6px; margin-bottom: 6px; line-height: 1.45; }
 .text-warning { color: var(--warning); }
 .agent-settings .shared-note { margin: 4px 0 0; font-size: 12px; }
-.save-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.save-row { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); font-size: 12px; }
 .saved { display: inline-flex; align-items: center; gap: 6px; color: var(--success); }
 .text-error { color: var(--error); }
 .spacer { flex: 1; }
-summary { display: flex; align-items: center; gap: 6px; color: var(--link); cursor: pointer; list-style: none; }
-summary::-webkit-details-marker { display: none; }
 pre { max-height: 360px; overflow: auto; padding: 12px; border-radius: var(--border-radius); background: var(--yaml-editor-bg); white-space: pre-wrap; }
 .icon-error { margin-right: 4px; }
 </style>

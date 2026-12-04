@@ -35,7 +35,10 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
 </script>
 
 <template>
-  <div class="masthead">
+  <div
+    class="masthead"
+    :class="{ 'with-banner': run.error }"
+  >
     <div class="title">
       <h1>
         <i class="icon-github" />
@@ -72,12 +75,6 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
           ><i class="icon-info" /> {{ x.value }}</span>
         </template>
       </div>
-      <div
-        v-if="run.error"
-        class="banner error"
-      >
-        <i class="icon-error" /> {{ run.error }}
-      </div>
     </div>
 
     <div class="side">
@@ -102,16 +99,24 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         </div>
       </div>
     </div>
+
+    <div
+      v-if="run.error"
+      class="banner error"
+    >
+      <i class="icon-error" /> {{ run.error }}
+    </div>
   </div>
 </template>
 
 <style scoped>
-.masthead { display: grid; grid-template-columns: 1fr auto; gap: 16px; padding-bottom: 16px; border-bottom: 0 solid var(--border); }
+.masthead { display: grid; grid-template-columns: 1fr auto; gap: 12px 16px; padding-bottom: 16px; border-bottom: 0 solid var(--border); }
 h1 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 h1 a { color: var(--body-text); }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 8px; color: var(--muted); font-size: 13px; }
 .meta span, .meta a { display: inline-flex; align-items: center; gap: 6px; }
-.banner { margin-top: 12px; }
+.banner { grid-column: 1 / -1; margin: 0; }
+.masthead.with-banner { padding-bottom: 0; }
 .side { display: flex; align-items: center; gap: 20px; }
 .status { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .elapsed { display: flex; align-items: center; gap: 8px; font-family: var(--title-font-family); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }

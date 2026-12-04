@@ -179,7 +179,9 @@ Other agents and services drive the harness through its API – the same one the
   run id and a `Location`; follow the run with `GET /api/v1/runs/{id}/wait?since=<cursor>` (returns, as soon as a step
   finished or the run ended – at most 240 s –, only the steps that finished since the previous call's `cursor`), `GET /api/v1/runs?status=running` (a summary of each run; `view=full` for whole states), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
   every step in `outputs`), or the SSE stream `…/events`. Services can pass a `callbackUrl` (called with the result
-  when the run ends, also after a rerun) and an `Idempotency-Key` header (a repeat returns the same run).
+  when the run ends, also after a rerun) and an `Idempotency-Key` header (a repeat returns the same run). A run's inputs
+  are the config `inputs`: `GET /api/v1/config` lists them (key, label, type, `required`), `POST /api/v1/runs` takes them
+  as `inputs: { <key>: <value> }`, and the served description (and the MCP `startRun` tool) has their schema.
 - **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as
   tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`, `getRunFile` – and
   a tool call is the same REST request, so the REST API and the MCP tools share one contract.
@@ -250,7 +252,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 | `npm run harness -- <any command>` | the raw CLI |
 
 ```bash
-node src/cli.ts run --issue <issue-url> [--notes <text>] [--input <key>=<value>…] [--demo]
+node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
                     [--runner <runner>] [--target <repo-path>]
                     [--max-iterations 3] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
@@ -354,9 +356,9 @@ chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMap
 | `limits` | `maxIterations`, `retries` (extra attempts per step), `stepTimeoutSec`, `runTimeoutSec` |
 | `runner` / `runners` | Default runner and command templates. Placeholders: `{prompt}` `{promptFile}` `{artifact}` `{markdown}` `{cwd}` `{runDir}` `{agentDir}` `{toolsDir}` `{mcpConfig}`. `title`, `icon`, `login` and `settings` (its credentials, `{ key, label, help?, secret? }`) make up its Settings card; `simulate` takes `speed` and `failFirst`. |
 | `toolsDir` | The config's own tools, relative to the config; they add to the harness's [`tools/`](./tools) (a tool is looked up in `toolsDir` first). An agent's `tools` entries that are files there are listed with their path in its prompt and copied next to its skill by `install`; other entries (`git`, `gh`…) are CLIs. |
-| `inputs` | Extra run inputs: `[{ key, label, type: "urls" \| "list" \| "text", placeholder?, help? }]`. Shown in the New-run form, set with `--input key=value` or `inputs` in `POST /api/runs`, listed in every prompt. |
+| `inputs` | The run inputs, e.g. the issue URL: `[{ key, label, type: "url" \| "urls" \| "list" \| "text", required?, placeholder?, help? }]`. They are the fields of the New-run form, set with `--input key=value` (`--issue <url>` is `--input issue=<url>`) or `inputs` in `POST /api/runs` and the MCP `startRun`; a run can't start without the `required` ones. Every agent gets all of them in its prompt. |
 | `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
-| `demo` | `{ issue, title?, inputs? }` used by `run --demo` / `npm run demo`. |
+| `demo` | `{ title?, inputs? }` used by `run --demo` / `npm run demo`. |
 | `target` | Target repo (`repo`, e.g. `rancher/rancher-ai-ui`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. `setup` also runs in each run's own workspace (see *One checkout per run*). |
 
 The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
@@ -420,7 +422,7 @@ To keep several projects side by side, copy the repo-specific agents under new f
 Things to keep in mind:
 - **An agent's name is its folder name.** If you rename a folder, update its `"agent"` value in the config steps. Validation reports unknown agents.
 - **Simulate mode works with any agent**: it writes a generic artifact that meets each agent's output contract and fails the loop source for the first `failFirst` iterations.
-- **Run inputs**: the issue URL, notes (the run prompt) and title are built in; anything else is declared in the config `inputs` (e.g. `--input <key>=<value>`). Every prompt lists them under "Run input: <label>" and in the task inputs.
+- **Run inputs**: notes (the run prompt) and title are built in; everything else, the issue URL included, is declared in the config `inputs` (e.g. `--input <key>=<value>`). Every agent's prompt lists them all under "Run input: <label>" and in the task inputs.
 
 ## Credentials and MCP servers
 

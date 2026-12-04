@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import BadgeState from './BadgeState.vue';
-import { ago, issueLabel, type RunState } from '../api.ts';
+import { ago, runLabel, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 defineProps<{ runs: RunState[]; activeId: string | null }>();
@@ -40,7 +40,7 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
         @click="$emit('select', r.id)"
       >
         <div class="line">
-          <span class="issue"><i class="icon-github" /> {{ issueLabel(r.inputs.issue) }}</span>
+          <span class="issue"><i :class="r.inputs.issue ? 'icon-github' : 'icon-pipeline'" /> {{ runLabel(r) }}</span>
           <BadgeState :state="r.status" />
         </div>
         <div class="meta">

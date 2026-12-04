@@ -22,10 +22,13 @@ test('dashboard API launches runs and guards host, content-type and file access'
   const post = (body: unknown, type = 'application/json') => fetch(`${ base }/api/runs`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
 
   assert.equal((await post({ issue: 'x' }, 'text/plain')).status, 415);
-  assert.equal((await post({})).status, 400);
-  assert.equal((await post({ issue: 'x', runner: 'nope' })).status, 400);
-  assert.equal((await post({ issue: 'x', inputs: { links: ['not a url'] } })).status, 400);
-  assert.equal((await post({ issue: 'x', inputs: { undeclared: 'v' } })).status, 400);
+  const issue = 'https://github.com/example/repo/issues/7';
+
+  assert.match(await (await post({})).text(), /missing required run input\(s\): issue/);
+  assert.equal((await post({ inputs: { issue: 'not a url' } })).status, 400);
+  assert.equal((await post({ issue, runner: 'nope' })).status, 400);
+  assert.equal((await post({ issue, inputs: { links: ['not a url'] } })).status, 400);
+  assert.equal((await post({ issue, inputs: { undeclared: 'v' } })).status, 400);
 
   const created = await post({ issue: 'https://github.com/example/repo/issues/7', inputs: { links: 'https://example.com/a\nhttps://example.com/b' } });
 
@@ -280,10 +283,15 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   const startRun = tools.find((tool) => tool.name === 'startRun');
 
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ['cancelRun', 'getPipeline', 'getRunFile', 'getRunResult', 'listRuns', 'rerunRun', 'startRun', 'waitForRun']);
-  assert.deepEqual(startRun?.inputSchema.required, ['issue']);
+  const runInputs = startRun?.inputSchema.properties?.inputs as { properties: Record<string, { type: string }>; required: string[] };
+
+  assert.deepEqual(startRun?.inputSchema.required, ['inputs'], 'the pipeline declares a required run input');
+  assert.deepEqual(runInputs.required, ['issue']);
+  assert.deepEqual(Object.keys(runInputs.properties), ['issue', 'links'], 'the run inputs of the config');
+  assert.equal(runInputs.properties.links.type, 'array');
   assert.ok(!('Idempotency-Key' in (startRun?.inputSchema.properties || {})), 'headers are not tool arguments');
   const text = (r: unknown) => ((r as { content: { text: string }[] }).content[0].text);
-  const started = JSON.parse(text(await client.callTool({ name: 'startRun', arguments: { issue: 'https://github.com/example/repo/issues/10' } }))) as { id: string };
+  const started = JSON.parse(text(await client.callTool({ name: 'startRun', arguments: { inputs: { issue: 'https://github.com/example/repo/issues/10' } } }))) as { id: string };
   let progress = { status: 'running', cursor: new Date(0).toISOString() };
 
   for (let i = 0; i < 30 && progress.status === 'running'; i++) {

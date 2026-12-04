@@ -28,6 +28,21 @@ export function loadOpenApiSpec(file = path.join(HARNESS_HOME, 'openapi.yaml')):
   return { ...spec, info: { ...spec.info, version } };
 }
 
+/** The spec with the `inputs` of StartRun set to the run inputs the pipeline declares (`schema`), so REST and MCP describe them. */
+export function withRunInputs(spec: OpenApiSpec, schema: Schema): OpenApiSpec {
+  const schemas = (spec.components.schemas || {}) as Record<string, Schema>;
+  const startRun = schemas.StartRun as { properties?: Schema; required?: string[] };
+  const required = (schema.required as string[] | undefined)?.length ? ['inputs'] : [];
+
+  return {
+    ...spec,
+    components: {
+      ...spec.components,
+      schemas: { ...schemas, StartRun: { ...startRun, properties: { ...startRun.properties, inputs: schema }, required } }
+    }
+  };
+}
+
 /**
  * The harness REST API as an MCP server (streamable HTTP, stateless), for agents that use tools through MCP. Every operation of the OpenAPI spec marked
  * `x-mcp-tool` is a tool named after its operationId; its input is the operation's path and query parameters plus the

@@ -84,7 +84,7 @@ export class ConfigLoader {
     for (const d of config.inputs || []) {
       if (!d.key || !d.label) errors.push(`input ${ JSON.stringify(d) } needs "key" and "label"`);
       else if (RunInputParser.CORE.includes(d.key) || inputKeys.has(d.key)) errors.push(`input "${ d.key }" is a core input or declared twice`);
-      if (!['urls', 'list', 'text'].includes(d.type)) errors.push(`input "${ d.key }" has unknown type "${ d.type }" (urls, list, text)`);
+      if (!RunInputParser.TYPES.includes(d.type)) errors.push(`input "${ d.key }" has unknown type "${ d.type }" (${ RunInputParser.TYPES.join(', ') })`);
       inputKeys.add(d.key);
     }
     if (errors.length) throw new ConfigError(`Invalid harness config:\n  - ${ errors.join('\n  - ') }`);

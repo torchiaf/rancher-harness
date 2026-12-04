@@ -3,7 +3,7 @@ info:
   title: Rancher Harness API
   version: 1.0.0
   description: >-
-    Runs the configured pipeline of AI agents on a GitHub issue. Runs take minutes: start one, then follow it with
+    Runs the configured pipeline of AI agents (e.g. on a GitHub issue: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
     waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
     of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API.
 
@@ -21,7 +21,7 @@ paths:
   /config:
     get:
       operationId: getPipeline
-      summary: The pipeline – its steps, agents, run inputs and defaults
+      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required) and defaults
       x-mcp-tool: true
       responses:
         '200':
@@ -52,7 +52,7 @@ paths:
                 items: { oneOf: [{ $ref: '#/components/schemas/RunSummary' }, { $ref: '#/components/schemas/RunState' }] }
     post:
       operationId: startRun
-      summary: Start a run on a GitHub issue
+      summary: Start a run – pass the pipeline's run inputs (getPipeline `inputs`) in `inputs`, by key
       description: Returns at once with the run id (202); the run takes minutes. Follow it with waitForRun or getRunResult.
       x-mcp-tool: true
       parameters:
@@ -241,16 +241,14 @@ components:
   schemas:
     StartRun:
       type: object
-      required: [issue]
       properties:
-        issue: { type: string, format: uri, description: URL of the GitHub issue to implement }
         notes: { type: string, description: Extra instructions for every agent (the run prompt) }
         title: { type: string, description: Run title }
         runner: { type: string, description: Agent runner (default – the configured one; see getPipeline) }
         maxIterations: { type: integer, minimum: 1, maximum: 10, description: Cap of the implement ⇄ test loop }
         inputs:
           type: object
-          description: 'Run inputs declared by the pipeline (see getPipeline `inputs`), e.g. { "designLinks": ["https://…"] }'
+          description: 'The run inputs declared by the pipeline (getPipeline `inputs`), by key, e.g. { "issue": "https://…" }. The served description lists them.'
           additionalProperties: true
         callbackUrl:
           type: string

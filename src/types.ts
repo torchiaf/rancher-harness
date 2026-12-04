@@ -44,12 +44,17 @@ export interface RunnerConfig {
   failFirst?: number;
 }
 
-/** An extra run input declared in harness.config.json `inputs` (New-run form, `--input key=value`, API `inputs`). */
+/**
+ * A run input declared in harness.config.json `inputs`: a field of the New-run form, `--input key=value` of the CLI and
+ * a key of `inputs` in the API (REST and MCP). Every agent of the run gets all the inputs.
+ */
 export interface RunInputDecl {
   key: string;
   label: string;
-  /** `urls`: list of http(s) URLs (one per line); `list`: list of strings; `text`: one string. */
-  type: 'urls' | 'list' | 'text';
+  /** `url`: one http(s) URL; `urls`: list of http(s) URLs (one per line); `list`: list of strings; `text`: one string. */
+  type: 'url' | 'urls' | 'list' | 'text';
+  /** A run can't start without it. */
+  required?: boolean;
   help?: string;
   placeholder?: string;
 }
@@ -82,11 +87,11 @@ export interface HarnessConfig {
   loop?: LoopConfig;
   /** The config's own tools agents may list in agent.json `tools` (relative to the config), added to the harness's `tools/`. */
   toolsDir?: string;
-  /** Extra run inputs besides the issue URL, the prompt (`notes`) and the title. */
+  /** The run inputs (e.g. the issue URL), besides the prompt (`notes`) and the title every run has. */
   inputs?: RunInputDecl[];
   install?: InstallConfig;
-  /** `run --demo`: the issue and inputs of the offline demo run. */
-  demo?: { issue: string; title?: string; inputs?: Record<string, string | string[]> };
+  /** `run --demo`: the title and inputs of the offline demo run. */
+  demo?: { title?: string; inputs?: Record<string, string | string[]> };
   /** Absolute directory of the config file (set by loadConfig). */
   dir?: string;
 }
@@ -187,7 +192,8 @@ export interface StepState {
 }
 
 /** `notes` is the run prompt: sent to every step; a rerun may replace it. */
-export type RunInputs = { issue: string; notes?: string; title?: string; [declared: string]: string | string[] | undefined };
+/** The prompt (`notes`), the `title` and the declared inputs by key (e.g. `issue`). */
+export type RunInputs = { issue?: string; notes?: string; title?: string; [declared: string]: string | string[] | undefined };
 
 export interface RunState {
   id: string;

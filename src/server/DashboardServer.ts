@@ -7,7 +7,8 @@ import express, { type Express } from 'express';
 import { ConfigController } from './controllers/ConfigController.ts';
 import { McpController } from './controllers/McpController.ts';
 import { RunsController } from './controllers/RunsController.ts';
-import { McpEndpoint, loadOpenApiSpec } from './McpEndpoint.ts';
+import { RunInputParser } from '../pipeline/RunInputParser.ts';
+import { McpEndpoint, loadOpenApiSpec, withRunInputs } from './McpEndpoint.ts';
 import { stringify } from 'yaml';
 import { SettingsController } from './controllers/SettingsController.ts';
 import { apiNotFound, errorHandler, hostGuard, noStore, requireJson } from './middleware.ts';
@@ -109,7 +110,7 @@ export class DashboardServer {
     api.use('/settings', new SettingsController(config, settings, new ConnectionTester(config), () => this.runs.scope().fields()).router);
     api.use('/runs', new RunsController(this.runs).router);
     api.use('/mcp', new McpController(this.runs.oauth).router);
-    const spec = loadOpenApiSpec();
+    const spec = withRunInputs(loadOpenApiSpec(), new RunInputParser(config).schema());
 
     api.get('/openapi.json', (_req, res) => void res.json(spec));
     api.get('/openapi.yaml', (_req, res) => void res.type('application/yaml').send(stringify(spec)));

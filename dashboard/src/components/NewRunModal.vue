@@ -8,8 +8,8 @@ const emit = defineEmits<{ close: []; created: [id: string] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
-const form = reactive({ issue: '', notes: '', runner: '', maxIterations: 3, target: '' });
-// Values of the extra inputs declared in the config (`inputs`), by key.
+const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
+// Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
 
 watch(() => props.open, (open) => {
@@ -27,7 +27,6 @@ async function submit(): Promise<void> {
   error.value = '';
   try {
     const { id } = await api.startRun({
-      issue:         form.issue.trim(),
       notes:         form.notes.trim() || undefined,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
       runner:        form.runner,
@@ -35,7 +34,7 @@ async function submit(): Promise<void> {
       target:        form.target.trim() || undefined
     });
 
-    Object.assign(form, { issue: '', notes: '', target: '' });
+    Object.assign(form, { notes: '', target: '' });
     for (const k of Object.keys(extra)) delete extra[k];
     emit('created', id);
   } catch (e) {
@@ -55,40 +54,35 @@ async function submit(): Promise<void> {
     <form @submit.prevent="submit">
       <h2><i class="icon-play" /> New run</h2>
       <p class="text-muted">
-        The orchestrator runs the agent pipeline on the issue and loops implement ⇄ test until green.
+        The orchestrator runs the agent pipeline with these inputs; every agent gets all of them.
       </p>
 
-      <div class="labeled-input">
-        <label for="nr-issue">Issue URL <span class="required">*</span></label>
-        <input
-          id="nr-issue"
-          v-model="form.issue"
-          type="url"
-          required
-          :placeholder="`https://github.com/${ config.target?.repo || 'owner/repo' }/issues/123`"
-          data-testid="new-run-issue"
-        >
-      </div>
       <div
         v-for="d in config.inputs || []"
         :key="d.key"
         class="labeled-input"
       >
-        <label :for="`nr-in-${ d.key }`">{{ d.label }}</label>
+        <label :for="`nr-in-${ d.key }`">{{ d.label }} <span
+          v-if="d.required"
+          class="required"
+        >*</span></label>
         <textarea
-          v-if="d.type !== 'text'"
+          v-if="d.type === 'urls' || d.type === 'list'"
           :id="`nr-in-${ d.key }`"
           v-model="extra[d.key]"
           rows="2"
           spellcheck="false"
           :placeholder="d.placeholder || 'one per line'"
           :title="d.help"
+          :required="d.required"
           :data-testid="`new-run-input-${ d.key }`"
         />
         <input
           v-else
           :id="`nr-in-${ d.key }`"
           v-model="extra[d.key]"
+          :type="d.type === 'url' ? 'url' : 'text'"
+          :required="d.required"
           :placeholder="d.placeholder"
           :title="d.help"
           :data-testid="`new-run-input-${ d.key }`"

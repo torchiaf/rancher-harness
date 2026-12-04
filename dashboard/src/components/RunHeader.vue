@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import BadgeState from './BadgeState.vue';
-import { duration, issueLabel, type DashboardConfig, type RunState } from '../api.ts';
+import { duration, runLabel, type DashboardConfig, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 const props = defineProps<{ run: RunState; inputs?: DashboardConfig['inputs'] }>();
 
-// The extra inputs declared in the config that this run has, as links (urls) or text.
-const extraInputs = computed(() => (props.inputs || []).flatMap((d) => {
+// The inputs declared in the config that this run has, as links (url, urls) or text; the issue is the title.
+const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 'issue').flatMap((d) => {
   const value = props.run.inputs[d.key];
   const values = Array.isArray(value) ? value : value ? [value] : [];
 
-  return values.map((v, i) => ({ key: `${ d.key }-${ i }`, label: values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label, value: v, url: d.type === 'urls' }));
+  return values.map((v, i) => ({ key: `${ d.key }-${ i }`, label: values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label, value: v, url: d.type === 'urls' || d.type === 'url' }));
 }));
 
 const now = useNow();
@@ -41,12 +41,14 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
   >
     <div class="title">
       <h1>
-        <i class="icon-github" />
+        <i :class="run.inputs.issue ? 'icon-github' : 'icon-pipeline'" />
         <a
+          v-if="run.inputs.issue"
           :href="run.inputs.issue"
           target="_blank"
           rel="noopener"
-        >{{ issueLabel(run.inputs.issue) }}</a>
+        >{{ runLabel(run) }}</a>
+        <span v-else>{{ runLabel(run) }}</span>
         <BadgeState :state="run.status" />
       </h1>
       <div class="meta">

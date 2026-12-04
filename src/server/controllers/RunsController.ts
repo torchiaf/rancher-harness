@@ -11,7 +11,7 @@ import type { RunInputs, RunState } from '../../types.ts';
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { issue, notes?, title?, runner?, maxIterations?, target?, inputs?, callbackUrl? }
+ * POST   /api/runs                    start a run { inputs, notes?, title?, runner?, maxIterations?, target?, callbackUrl? } (`issue`: inputs.issue)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -130,7 +130,6 @@ export class RunsController {
   #start(req: Request, idempotencyKey?: string): { id: string } {
     const body = (req.body || {}) as Record<string, unknown>;
 
-    if (!body.issue) throw HttpError.badRequest('"issue" is required');
     const callbackUrl = body.callbackUrl === undefined ? undefined : String(body.callbackUrl);
 
     if (callbackUrl && !/^https?:\/\//.test(callbackUrl)) throw HttpError.badRequest('"callbackUrl" must be an http(s) URL');
@@ -143,14 +142,15 @@ export class RunsController {
     return { id: run.store.runId };
   }
 
-  /** Core inputs (issue, notes, title) plus the inputs declared in the config, sent as `inputs: { key: value }`. */
+  /** `notes` and `title`, plus the inputs declared in the config, sent as `inputs: { key: value }` (a top-level `issue` is `inputs.issue`). */
   #toInputs(body: Record<string, unknown>): RunInputs {
-    const inputs: RunInputs = { issue: String(body.issue) };
+    const inputs: RunInputs = {};
+    const values = { ...(body.issue ? { issue: body.issue } : {}), ...(body.inputs || {}) as Record<string, unknown> };
 
     if (body.notes) inputs.notes = String(body.notes);
     if (body.title) inputs.title = String(body.title);
     try {
-      return new RunInputParser(this.#runs.config).apply(inputs, (body.inputs || {}) as Record<string, unknown>);
+      return new RunInputParser(this.#runs.config).apply(inputs, values);
     } catch (e) {
       throw HttpError.badRequest((e as Error).message);
     }

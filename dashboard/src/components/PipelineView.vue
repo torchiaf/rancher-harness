@@ -51,6 +51,52 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
         </tbody>
       </table>
     </section>
+
+    <section
+      class="box pipeline"
+      data-testid="pipeline-inputs"
+    >
+      <h3><i class="icon-edit" /> Inputs</h3>
+      <p class="text-muted">
+        The run inputs (<code>inputs</code>): the fields of the New-run form, <code>--input key=value</code> of the CLI and
+        <code>inputs</code> of the API. Every agent gets all of them.
+      </p>
+      <table
+        v-if="config.inputs?.length"
+        class="sortable-table"
+      >
+        <thead>
+          <tr><th>Key</th><th>Label</th><th>Type</th><th>Required</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="i in config.inputs"
+            :key="i.key"
+          >
+            <td><code>{{ i.key }}</code></td>
+            <td>{{ i.label }}</td>
+            <td><code class="text-muted">{{ i.type }}</code></td>
+            <td>
+              <i
+                v-if="i.required"
+                class="icon-checkmark"
+              />
+            </td>
+            <td class="text-muted">
+              {{ i.help || '–' }}<template v-if="i.placeholder">
+                <br><small>e.g. {{ i.placeholder }}</small>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p
+        v-else
+        class="text-muted"
+      >
+        No inputs declared: runs only take a prompt.
+      </p>
+    </section>
   </div>
 </template>
 
@@ -59,6 +105,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
 .masthead h1 { display: flex; align-items: center; gap: 10px; }
 .masthead p { margin: 8px 0 0; }
 .pipeline { padding: 16px; }
+.pipeline + .pipeline { margin-top: 16px; }
 h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
 .sortable-table { width: 100%; margin-top: 12px; border-collapse: collapse; }

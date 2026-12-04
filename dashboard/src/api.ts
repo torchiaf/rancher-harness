@@ -13,9 +13,8 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
 };
 
 export interface NewRunRequest {
-  issue: string;
   notes?: string;
-  /** Values of the inputs declared in the config (`inputs`), by key. */
+  /** Values of the run inputs declared in the config (`inputs`), by key. */
   inputs?: Record<string, string>;
   runner?: string;
   maxIterations?: number;
@@ -115,6 +114,11 @@ export function issueLabel(url: string): string {
   const m = url.match(/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)/);
 
   return m ? `${ m[1] }#${ m[2] }` : url;
+}
+
+/** What a run is about: its issue (e.g. rancher-ai-ui#123), otherwise its title, otherwise its id. */
+export function runLabel(run: { id: string; inputs: { issue?: string; title?: string } }): string {
+  return run.inputs.issue ? issueLabel(run.inputs.issue) : run.inputs.title || run.id;
 }
 
 /** Same transitive reduction the LangGraph builder uses for fan-in edges (src/pipeline/dag.ts). */

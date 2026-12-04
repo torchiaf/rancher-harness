@@ -307,8 +307,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       '   missing input) – never report `done` with partial or invented results. A blocked step stops the run for a human to fix.',
       '   Only sources your own task needs count: links or resources your skill does not ask you to read are not yours',
       '   to open, and not a reason to report `blocked` or a gap.',
-      '   What the upstream artifacts already contain is your source for it: do not fetch it again (e.g. the task inputs',
-      '   name the issue, but read the issue through the upstream artifacts, not by fetching it).',
+      '   What the upstream artifacts already contain is your source for it: do not fetch it again (e.g. when the task',
+      '   inputs name an issue that an upstream step read, read it through that artifact, not by fetching it).',
       `2. Write a short human-readable report to \`${ ctx.markdownPath }\`.`,
       'The orchestrator only reads these files. Your chat output is logged, not parsed.'
     );

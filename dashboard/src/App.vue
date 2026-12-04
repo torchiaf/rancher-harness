@@ -10,7 +10,7 @@ import AgentsView from './components/AgentsView.vue';
 import PipelineView from './components/PipelineView.vue';
 import SettingsView from './components/SettingsView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
-import { agentOf, api, rerunBlocker, rerunSteps, type DashboardConfig, type RunState } from './api.ts';
+import { agentOf, api, rerunBlocker, rerunSteps, runLabel, type DashboardConfig, type RunState } from './api.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
 import { useServerStatus } from './composables/useServerStatus.ts';
@@ -311,7 +311,7 @@ async function onCreated(id: string): Promise<void> {
           >
           <h1>No run selected</h1>
           <p class="text-muted">
-            Start a run from a GitHub issue. The orchestrator spawns the agents, loops implement ⇄ test,
+            Start a run with the pipeline's inputs. The orchestrator spawns the agents, loops implement ⇄ test,
             and streams everything here.
           </p>
           <button
@@ -342,7 +342,7 @@ async function onCreated(id: string): Promise<void> {
     @confirm="confirmDelete"
   >
     <p v-if="toDelete && toDelete.length === 1">
-      <b>{{ toDelete[0].inputs.issue.replace(/^https:\/\/github.com\//, '') }}</b> · <code>{{ toDelete[0].id }}</code>
+      <b>{{ runLabel(toDelete[0]) }}</b> · <code>{{ toDelete[0].id }}</code>
     </p>
     <p>
       This permanently removes the run folder: prompts, agent logs, artifacts and summary.
@@ -413,7 +413,7 @@ async function onCreated(id: string): Promise<void> {
     @confirm="confirmCancel"
   >
     <p v-if="toCancel">
-      <b>{{ toCancel.inputs.issue.replace(/^https:\/\/github.com\//, '') }}</b> · <code>{{ toCancel.id }}</code>
+      <b>{{ runLabel(toCancel) }}</b> · <code>{{ toCancel.id }}</code>
     </p>
     <p>
       This stops the running agent and ends the run as <b>cancelled</b>. It cannot be resumed: start a new run to try again.

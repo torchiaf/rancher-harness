@@ -32,7 +32,7 @@ export interface RunProgressView {
 export interface RunSummaryView {
   id: string;
   status: RunState['status'];
-  issue: string;
+  issue?: string;
   title?: string;
   runner: string;
   iteration: number;

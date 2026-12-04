@@ -75,7 +75,7 @@ export class StudioSessions {
         runner:     this.#runners.create(this.#runnerName, settings),
         runnerName: this.#runnerName,
         model:      settings.runners?.[this.#runnerName]?.model,
-        inputs:     inputs || { issue: '' },
+        inputs:     inputs || {},
         catalog:    this.#catalog,
         targetPath: path.resolve(this.config.dir || '.', process.env.RANCHER_HARNESS_TARGET || settings.target || this.config.target?.path || '.')
       });

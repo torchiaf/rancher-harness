@@ -106,12 +106,12 @@ export class HarnessCli {
 
     program
       .command('run')
-      .description('run the pipeline on an issue')
-      .option('--issue <url>', 'issue URL (required unless --demo)')
+      .description('run the pipeline (its run inputs: the config `inputs`)')
+      .option('--issue <url>', 'the `issue` input, same as --input issue=<url>')
       .option('--notes <text>', 'extra instructions for the agents')
       .option('--title <text>', 'run title')
-      .option('--input <key=value...>', 'an input declared in the config `inputs` (repeat it for lists)')
-      .option('--demo', 'use the issue and inputs of the config `demo` block')
+      .option('--input <key=value...>', 'a run input declared in the config `inputs` (repeat it for lists)')
+      .option('--demo', 'use the title and inputs of the config `demo` block')
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
       .option('--target <repo-path>', 'checkout of the target repository')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
@@ -205,15 +205,12 @@ export class HarnessCli {
     const demo = opts.demo ? this.config.demo : undefined;
 
     if (opts.demo && !demo) throw new Error('--demo needs a `demo` block in the config');
-    const issue = opts.issue || demo?.issue;
-
-    if (!issue) throw new Error('--issue <url> is required');
-    const inputs: RunInputs = { issue };
+    const inputs: RunInputs = {};
     const title = opts.title || demo?.title;
 
     if (opts.notes) inputs.notes = opts.notes;
     if (title) inputs.title = title;
-    new RunInputParser(this.config).apply(inputs, { ...demo?.inputs, ...RunInputParser.pairs(opts.input) });
+    new RunInputParser(this.config).apply(inputs, { ...demo?.inputs, ...(opts.issue ? { issue: opts.issue } : {}), ...RunInputParser.pairs(opts.input) });
 
     const limits = opts.maxIterations ? { maxIterations: opts.maxIterations } : {};
     const server = opts.dashboard ? await this.#startDashboard(opts.port) : null;
@@ -256,7 +253,7 @@ export class HarnessCli {
 
   list(): void {
     for (const r of this.runs.repository.list()) {
-      console.log(`${ r.id }  ${ HarnessCli.paint(r.status, r.status.padEnd(9)) } it ${ r.iteration }/${ r.limits.maxIterations }  ${ r.runner.padEnd(8) } ${ r.inputs.issue }`);
+      console.log(`${ r.id }  ${ HarnessCli.paint(r.status, r.status.padEnd(9)) } it ${ r.iteration }/${ r.limits.maxIterations }  ${ r.runner.padEnd(8) } ${ r.inputs.title || r.inputs.issue || '' }`);
     }
   }
 

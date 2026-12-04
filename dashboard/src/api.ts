@@ -71,6 +71,7 @@ export function rerunBlocker(run: RunState, stepId: string): string | null {
 
   if (!st) return 'unknown step';
   if (st.rerunEnabled === false) return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
+  if (st.disabled) return `${ st.title } is disabled for this run`;
   const busy = Object.values(run.steps).find((s) => s.status === 'running' && s.rerunEnabled === false);
 
   if (busy) return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;

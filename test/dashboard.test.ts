@@ -303,3 +303,15 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   assert.equal(missing.isError, true);
   assert.match(text(missing), /HTTP 404/);
 });
+
+test('the API refuses to rerun a run from a step that is disabled for it', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const issue = 'https://github.com/example/repo/issues/11';
+  const { id } = await (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue, enabled: { side: false } }) })).json() as { id: string };
+
+  for (let i = 0; i < 50 && (await (await fetch(`${ base }/api/v1/runs/${ id }`)).json() as { status: string }).status === 'running'; i++) await new Promise((r) => setTimeout(r, 50));
+  const res = await fetch(`${ base }/api/v1/runs/${ id }/rerun`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: 'side' }) });
+
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /disabled for this run/);
+});

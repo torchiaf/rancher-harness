@@ -25,3 +25,6 @@ grep -q "^appVersion: \"$version\"" chart/rancher-harness/Chart.yaml
 echo "Bumped to $version"
 echo "Release it with:"
 echo "  git commit -am \"Bump version $version\" && git tag v$version && git push && git push origin v$version"
+
+git add package.json package-lock.json chart/rancher-harness/values.yaml chart/rancher-harness/Chart.yaml
+git commit -m "Bump version $version"

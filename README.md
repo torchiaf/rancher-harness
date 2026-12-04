@@ -479,8 +479,6 @@ is the harness's built-in offline runner. The runners of [rancher-ai-ui-harness-
 | `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
 | `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
 
-> ⚠️ Real runners give an agent write access to the target repo, and `--allow-all-tools` lets it run any command. Use a dedicated clone. The dashboard binds to `127.0.0.1` and rejects non-local `Host` headers and non-JSON POST/PUT requests.
-
 If your CLI version takes the model differently, change `modelArgs` for that runner in the config's `harness.config.json` (for example `["--model", "{model}"]`). Check with `copilot --help` or `claude --help`.
 
 ## LangGraph Studio

@@ -93,7 +93,7 @@ export class HarnessCli {
 
   #buildProgram(): Command {
     const program = new Command('rancher-harness')
-      .description('Rancher Harness – AI agents for Rancher UI & extensions, orchestrated with LangGraph')
+      .description('Rancher Harness – AI agents for Rancher, orchestrated with LangGraph')
       .option('--config <file>', 'pipeline config; its folder holds agents/ and mcp/ (default: $RANCHER_HARNESS_CONFIG, else ./harness.config.json)')
       .option('--runs-dir <dir>', 'where runs are stored (default: .runs in the harness folder)')
       .showHelpAfterError('(add --help for additional information)')

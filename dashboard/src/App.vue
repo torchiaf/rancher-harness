@@ -47,7 +47,7 @@ const cancelError = ref('');
 const isLive = (r: RunState) => r.status === 'running' || r.status === 'pending';
 const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
 
-const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher UI & Extensions'));
+const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher'));
 // The open run's issue, otherwise the target repository on GitHub.
 const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.target?.repo ? `https://github.com/${ config.value.target.repo }` : ''));
 // The step the user picked; otherwise the running step, else the first one.

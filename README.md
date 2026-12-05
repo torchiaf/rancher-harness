@@ -1,12 +1,12 @@
 # Rancher Harness
 
-An AI harness for building the **Rancher UI and Rancher Extensions**. Give it a GitHub issue and it runs a pipeline of
+An AI harness for building **Rancher**. Give it a GitHub issue and it runs a pipeline of
 specialised AI agents – each inside a coding agent CLI (GitHub Copilot CLI, Claude Code) – that analyse the issue, read
 its designs, find reusable Rancher components, implement the change and test it, looping implement ⇄ test until the
 tests pass. A dashboard shows the whole run live. It is built on LangGraph.js and runs locally or in a Rancher cluster.
 
 The harness is only the engine: the pipeline, the agents and the MCP servers form a **configuration** that lives in its
-own repository, one per Rancher UI project or extension – for example
+own repository, one per Rancher project – for example
 [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config) for the Rancher AI UI extension. The harness loads `--config <file>`, else `$RANCHER_HARNESS_CONFIG`, else `harness.config.json` in the current directory; the agents and `mcp/` are found next to that file. The bundled tools in [`tools/`](./tools) are part of the harness, so every configuration can use them.
 
 ![The Rancher Harness dashboard during a run: the pipeline graph with each agent's card, and the selected step's logs, artifact, prompt and summary](./image.png)
@@ -409,9 +409,9 @@ In the dashboard, hover a card and click its edit icon (or use `rerun --from <st
 
 API: `POST /api/runs/:id/rerun` with `{ "step": "<step id>", "prompt": "<text>" }` (409 when the rerun is not allowed).
 
-## Configuring another Rancher UI project or extension
+## Configuring another Rancher project
 
-The engine in `src/` is repo-agnostic. Everything specific to a target repo lives in its configuration, so pointing the harness at another Rancher extension or at `rancher/dashboard` needs no code changes: create a configuration repository (start from a copy of [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config)) and select it with `--config <folder>/harness.config.json` or `RANCHER_HARNESS_CONFIG`. Then adapt:
+The engine in `src/` is repo-agnostic. Everything specific to a target repo lives in its configuration, so pointing the harness at another Rancher repository (e.g. `rancher/dashboard`, an extension or a backend) needs no code changes: create a configuration repository (start from a copy of [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config)) and select it with `--config <folder>/harness.config.json` or `RANCHER_HARNESS_CONFIG`. Then adapt:
 
 1. **Pipeline config (`harness.config.json`):**
    - `name`

@@ -1,6 +1,6 @@
 {
   "name": "rancher-harness",
-  "version": "1.0.27",
+  "version": "1.0.28",
   "description": "Rancher Harness: an AI harness (LangGraph orchestrator, specialised agents, skills, dashboard) for implementing Rancher",
   "type": "module",
   "license": "Apache-2.0",

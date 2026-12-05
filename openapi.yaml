@@ -247,6 +247,9 @@ components:
       properties:
         notes: { type: string, description: Extra instructions for every agent (the run prompt) }
         title: { type: string, description: Run title }
+        from:
+          type: string
+          description: 'Rerun as a new run: the id of an earlier run whose inputs, prompt (notes), title, runner, maxIterations and agents (enabled) are copied; the other fields of this request override them, e.g. { "from": "<id>", "enabled": { "test": false } }. (rerunRun instead restarts the same run from one step.)'
         enabled:
           type: object
           description: 'Steps to turn on or off for this run, by step id (see getPipeline `steps` and `enabled`), e.g. { "test": false }. A step turned off is reported skipped and its agent does not run; the others keep their default.'

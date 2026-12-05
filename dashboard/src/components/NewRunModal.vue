@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import MultiSelect from './MultiSelect.vue';
-import { api, type DashboardConfig } from '../api.ts';
+import { api, type DashboardConfig, type RunState } from '../api.ts';
 
-const props = defineProps<{ open: boolean; config: DashboardConfig }>();
+// `from`: a run to start again – the form starts with its inputs, prompt, runner, iterations and agents.
+const props = defineProps<{ open: boolean; config: DashboardConfig; from?: RunState | null }>();
 const emit = defineEmits<{ close: []; created: [id: string] }>();
 
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -24,8 +25,24 @@ const selectedSteps = computed({
 
 watch(() => props.open, (open) => {
   if (open) {
-    Object.assign(form, { runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    const from = props.from;
+
+    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    for (const k of Object.keys(extra)) delete extra[k];
     for (const s of props.config.steps) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
+    if (from) {
+      Object.assign(form, {
+        notes:         from.inputs.notes || '',
+        runner:        props.config.runners.includes(from.runner) ? from.runner : form.runner,
+        maxIterations: from.limits.maxIterations
+      });
+      for (const d of props.config.inputs || []) {
+        const v = from.inputs[d.key];
+
+        if (v?.length) extra[d.key] = Array.isArray(v) ? v.join('\n') : v;
+      }
+      for (const s of props.config.steps) if (from.steps[s.id]) enabled[s.id] = !from.steps[s.id].disabled;
+    }
     error.value = '';
     dialog.value?.showModal();
   } else {
@@ -64,7 +81,7 @@ async function submit(): Promise<void> {
     @close="$emit('close')"
   >
     <form @submit.prevent="submit">
-      <h2><i class="icon-play" /> New run</h2>
+      <h2><i :class="from ? 'icon-refresh' : 'icon-play'" /> {{ from ? 'Rerun' : 'New run' }}</h2>
       <p class="text-muted">
         The orchestrator runs the agent pipeline with these inputs; every agent gets all of them.
       </p>

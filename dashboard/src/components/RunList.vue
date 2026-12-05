@@ -4,7 +4,7 @@ import { ago, runLabel, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 defineProps<{ runs: RunState[]; activeId: string | null }>();
-defineEmits<{ select: [id: string]; delete: [run: RunState]; clearFinished: [] }>();
+defineEmits<{ select: [id: string]; delete: [run: RunState]; rerun: [run: RunState]; clearFinished: [] }>();
 
 const now = useNow();
 const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pending';
@@ -45,6 +45,17 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
         </div>
         <div class="meta">
           <span class="meta-text">iteration {{ r.iteration }}/{{ r.limits.maxIterations }}{{ r.reruns?.length ? ` (rerun ${ r.reruns.length })` : "" }} · {{ r.runner }} · {{ ago(r.createdAt, now) }}</span>
+          <button
+            v-if="isFinished(r)"
+            type="button"
+            class="delete rerun"
+            title="Rerun – a new run with the same inputs, choosing the agents"
+            :aria-label="`Rerun ${ r.id }`"
+            :data-testid="`rerun-run-${ r.id }`"
+            @click.stop="$emit('rerun', r)"
+          >
+            <i class="icon-refresh" />
+          </button>
           <button
             type="button"
             class="delete"
@@ -100,6 +111,7 @@ li { padding: 8px 10px; border-left: 3px solid transparent; border-radius: var(-
 li:hover .delete, li.active .delete, .delete:focus-visible { opacity: 1; }
 .delete i { display: block; line-height: 1; }
 .delete:hover { color: var(--error); }
+.delete.rerun:hover { color: var(--primary); }
 .delete:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 li:hover { background: var(--nav-hover); }
 li.active { background: var(--category-active); border-left-color: var(--primary); }

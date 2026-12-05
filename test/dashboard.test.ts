@@ -5,7 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
-import type { Runner } from '../src/types.ts';
+import type { Runner, RunState } from '../src/types.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -324,4 +324,19 @@ test('getPipeline returns a summary of the agents unless view=full', async(t) =>
   assert.deepEqual(Object.keys(slim.agents[0]).sort(), ['description', 'name', 'title']);
   assert.ok(slim.steps.length && slim.enabled, 'steps and defaults stay');
   assert.ok('skill' in full.agents[0] && 'settings' in full.agents[0]);
+});
+
+test('startRun with `from` starts a new run with the inputs and agents of an earlier run, overridable', async(t) => {
+  const { base } = await startServer(t, { runner: instant });
+  const post = async(body: unknown) => (await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<{ id: string }>;
+  const get = async(id: string) => (await fetch(`${ base }/api/v1/runs/${ id }`)).json() as Promise<RunState>;
+  const issue = 'https://github.com/example/repo/issues/12';
+  const first = await post({ inputs: { issue, links: ['https://example.com/a'] }, notes: 'be brief', enabled: { side: false } });
+  const again = await get((await post({ from: first.id, enabled: { prep: false } })).id);
+
+  assert.equal(again.inputs.issue, issue);
+  assert.deepEqual(again.inputs.links, ['https://example.com/a']);
+  assert.equal(again.inputs.notes, 'be brief');
+  assert.ok(again.steps.side.disabled && again.steps.prep.disabled, 'its agent selection, plus the override');
+  assert.equal((await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: 'nope' }) })).status, 400);
 });

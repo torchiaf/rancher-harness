@@ -23,6 +23,12 @@ const config = ref<DashboardConfig | null>(null);
 const runs = ref<RunState[]>([]);
 const loadError = ref('');
 const showNewRun = ref(false);
+// The run the New-run form starts from (Rerun), or null for a blank form.
+const rerunOf = ref<RunState | null>(null);
+const openNewRun = (from: RunState | null = null) => {
+  rerunOf.value = from;
+  showNewRun.value = true;
+};
 const selectedStep = ref<string | null>(null);
 // Runs awaiting delete confirmation; `stale` = still marked running/pending, deleted with force.
 const toDelete = ref<RunState[] | null>(null);
@@ -228,7 +234,7 @@ function centerPanel(e: MouseEvent): void {
     :subtitle="subtitle"
     :subtitle-url="subtitleUrl"
     @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'settings' ? openSettings() : openRuns(runId))"
-    @new-run="showNewRun = true"
+    @new-run="openNewRun()"
   />
 
   <div class="layout">
@@ -237,6 +243,7 @@ function centerPanel(e: MouseEvent): void {
       :active-id="runId"
       @select="openRun"
       @delete="(r) => askDelete([r])"
+      @rerun="openNewRun"
       @clear-finished="askDelete(runs.filter((r) => !isLive(r)))"
     />
 
@@ -277,11 +284,9 @@ function centerPanel(e: MouseEvent): void {
             @rerun="askRerun"
             @click="centerPanel"
           >
-            <template
-              v-if="run.status === 'running'"
-              #actions
-            >
+            <template #actions>
               <button
+                v-if="run.status === 'running'"
                 class="btn btn-sm role-danger"
                 data-testid="cancel-run"
                 aria-label="Cancel run"
@@ -289,6 +294,16 @@ function centerPanel(e: MouseEvent): void {
                 @click="askCancel(run)"
               >
                 <i class="icon-stop" /><span class="label">Cancel run</span>
+              </button>
+              <button
+                v-else-if="!isLive(run)"
+                class="btn btn-sm role-secondary"
+                data-testid="rerun-run"
+                aria-label="Rerun"
+                title="Rerun – a new run with the same inputs, choosing the agents"
+                @click="openNewRun(run)"
+              >
+                <i class="icon-refresh" /><span class="label">Rerun</span>
               </button>
             </template>
           </PipelineGraph>
@@ -323,7 +338,7 @@ function centerPanel(e: MouseEvent): void {
           </p>
           <button
             class="btn role-primary"
-            @click="showNewRun = true"
+            @click="openNewRun()"
           >
             <i class="icon-plus" /> New run
           </button>
@@ -432,6 +447,7 @@ function centerPanel(e: MouseEvent): void {
     v-if="config"
     :open="showNewRun"
     :config="config"
+    :from="rerunOf"
     @close="showNewRun = false"
     @created="onCreated"
   />
@@ -452,5 +468,6 @@ function centerPanel(e: MouseEvent): void {
 .empty-logo { height: 72px; margin: 0 auto 16px; }
 .empty p { margin: 12px 0 20px; }
 .btn.btn-sm.role-danger { margin-right: 8px; }
+.btn.btn-sm.role-secondary { margin-right: 8px; }
 .icon-error { margin-right: 4px; }
 </style>

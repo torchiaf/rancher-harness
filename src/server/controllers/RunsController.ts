@@ -12,7 +12,7 @@ import type { RunInputs, RunState } from '../../types.ts';
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, runner?, maxIterations?, target?, callbackUrl? } (`issue`: inputs.issue)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, runner?, maxIterations?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -129,7 +129,7 @@ export class RunsController {
   }
 
   #start(req: Request, idempotencyKey?: string): { id: string } {
-    const body = (req.body || {}) as Record<string, unknown>;
+    const body = this.#withRunDefaults((req.body || {}) as Record<string, unknown>);
 
     const callbackUrl = body.callbackUrl === undefined ? undefined : String(body.callbackUrl);
 
@@ -148,6 +148,31 @@ export class RunsController {
     const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled });
 
     return { id: run.store.runId };
+  }
+
+  /**
+   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations and agents
+   * (the steps it had turned off) are the defaults; the fields of the request override them.
+   */
+  #withRunDefaults(body: Record<string, unknown>): Record<string, unknown> {
+    if (body.from === undefined) return body;
+    const from = this.#repository.get(String(body.from));
+
+    if (!from) throw HttpError.badRequest(`"from": run "${ String(body.from) }" not found`);
+    const { notes, title, ...declared } = from.inputs;
+    const ids = this.#runs.config.steps.map((s) => s.id);
+    const enabled = Object.fromEntries(Object.values(from.steps).filter((s) => ids.includes(s.id)).map((s) => [s.id, !s.disabled]));
+    const { from: _from, ...rest } = body;
+
+    return {
+      ...(notes ? { notes } : {}),
+      ...(title ? { title } : {}),
+      ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
+      maxIterations: from.limits.maxIterations,
+      ...rest,
+      inputs:  { ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))), ...rest.inputs as object },
+      enabled: { ...enabled, ...rest.enabled as object }
+    };
   }
 
   /** `notes` and `title`, plus the inputs declared in the config, sent as `inputs: { key: value }` (a top-level `issue` is `inputs.issue`). */

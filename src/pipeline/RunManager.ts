@@ -30,6 +30,14 @@ export interface StartOptions {
   enabled?: Record<string, boolean>;
   /** Files attached to the run prompt/notes (base64-encoded). */
   attachments?: AttachmentInput[];
+  /** Use and add to the cross-run memory (default: the `memory` setting, on unless turned off). */
+  memory?: boolean;
+}
+
+/** What a rerun may change besides the prompt. */
+export interface RerunRequest {
+  /** Files to attach to the run prompt (base64-encoded). */
+  attachments?: AttachmentInput[];
 }
 
 /** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
@@ -85,7 +93,7 @@ export class RunManager {
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
-  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments }: StartOptions): StartedRun {
+  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, memory }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
     const name = runnerName || defaults.runner;
@@ -114,6 +122,7 @@ export class RunManager {
       disabled,
       lifecycle:   this.#workspaceLifecycle(base, target),
       memory:      this.memory,
+      useMemory:   memory ?? defaults.memory,
       attachments: savedAttachments
     });
 
@@ -130,13 +139,13 @@ export class RunManager {
    * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
    * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
    */
-  async rerun(id: string, step: string, prompt?: string, attachments?: AttachmentInput[]): Promise<StartedRun | 'restarted' | null> {
+  async rerun(id: string, step: string, prompt?: string, { attachments }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
 
     if (active?.orchestrator.state.status === 'running') {
       const saved = attachments?.length ? active.store.saveAttachments(attachments) : undefined;
 
-      active.orchestrator.rerunFrom(step, prompt, saved);
+      active.orchestrator.rerunFrom(step, prompt, { attachments: saved });
 
       return 'restarted';
     }
@@ -172,7 +181,7 @@ export class RunManager {
 
     const saved = attachments?.length ? store.saveAttachments(attachments) : undefined;
 
-    orchestrator.rerunFrom(step, prompt, saved);
+    orchestrator.rerunFrom(step, prompt, { attachments: saved });
 
     return this.#launch(orchestrator, store);
   }

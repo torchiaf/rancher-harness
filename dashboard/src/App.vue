@@ -158,7 +158,7 @@ async function confirmRerun(): Promise<void> {
   try {
     const files = rerunAttachments.value.length ? rerunAttachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined;
 
-    await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value, files);
+    await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value, { attachments: files });
     selectedStep.value = null;
     rerunFrom.value = null;
     rerunAttachments.value = [];

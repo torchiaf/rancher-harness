@@ -46,6 +46,8 @@ export class ConfigController {
       inputs:    config.inputs || [],
       // Whether each step runs by default; a run overrides it with `enabled`.
       enabled:   StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
+      // Whether new runs use and add to the cross-run memory by default; a run overrides it with `memory`.
+      memory:    defaults.memory,
       // Each run gets its own checkout (no target path to choose).
       workspaces: !!Workspaces.fromEnv(),
       agents:    this.#catalog.list().map(({ name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill }) => ({

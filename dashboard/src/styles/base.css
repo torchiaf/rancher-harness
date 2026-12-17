@@ -106,6 +106,7 @@ code, pre, .mono { font-family: 'Roboto Mono', ui-monospace, Menlo, Consolas, mo
   border: 0; outline: 0; padding: 0; background: transparent; color: var(--input-text); font: inherit; resize: vertical;
 }
 .labeled-input select option { background: var(--dropdown-bg); color: var(--input-text); }
+.labeled-input label.checkbox { display: flex; align-items: center; gap: 6px; color: var(--input-text); font-size: inherit; cursor: pointer; }
 
 /* Page filter – top right of a masthead */
 .filter {

@@ -11,7 +11,7 @@ const emit = defineEmits<{ close: []; created: [id: string] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
-const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
+const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '', memory: true });
 const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
@@ -29,7 +29,7 @@ watch(() => props.open, (open) => {
   if (open) {
     const from = props.from;
 
-    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3, memory: props.config.memory ?? true });
     attachments.value = [];
     for (const k of Object.keys(extra)) delete extra[k];
     for (const s of props.config.steps) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
@@ -37,7 +37,9 @@ watch(() => props.open, (open) => {
       Object.assign(form, {
         notes:         from.inputs.notes || '',
         runner:        props.config.runners.includes(from.runner) ? from.runner : form.runner,
-        maxIterations: from.limits.maxIterations
+        maxIterations: from.limits.maxIterations,
+        // Runs from before the option used the memory.
+        memory:        from.memory !== false
       });
       for (const d of props.config.inputs || []) {
         const v = from.inputs[d.key];
@@ -60,6 +62,7 @@ async function submit(): Promise<void> {
     const { id } = await api.startRun({
       notes:         form.notes.trim() || undefined,
       attachments:   attachments.value.length ? attachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined,
+      memory:        form.memory,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
       enabled:       { ...enabled },
       runner:        form.runner,
@@ -175,6 +178,18 @@ async function submit(): Promise<void> {
         label="Agents"
         :options="config.steps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }` }))"
       />
+
+      <div class="labeled-input">
+        <label for="nr-memory">Memory</label>
+        <label class="checkbox">
+          <input
+            id="nr-memory"
+            v-model="form.memory"
+            type="checkbox"
+            data-testid="new-run-memory"
+          > Use lessons from earlier runs, and save this run's
+        </label>
+      </div>
 
       <div
         v-if="error"

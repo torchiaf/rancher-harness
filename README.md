@@ -151,7 +151,10 @@ orchestrator extracts short entries (developer prompts and rerun prompts, decisi
 pitfalls and a concise run outcome) and saves them to the `<release>-memory` ConfigMap (`entries.json`, kept across
 `helm upgrade`, or `memory.existingConfigMap` to survive `helm uninstall`; locally `harness.memory.json` beside the
 settings file, or `$RANCHER_HARNESS_MEMORY_FILE`). Subsequent runs automatically inject those entries into agent
-prompts.
+prompts. It is on by default: **Settings → Memory** (or `npm run settings -- set memory off`) sets the default for new
+runs, and each run can override it – the **Memory** checkbox of the New-run form, `memory: false` in `POST /api/runs` and the
+MCP `startRun` (`getPipeline` returns the default as `memory`). A run with the memory off neither gets the entries nor
+adds its own; rerunning it from a step keeps its choice.
 
 **One checkout per run.** In the cluster (`workspaces.perRun`, on by default) each run works in its own `git worktree`
 of the target checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
@@ -190,8 +193,8 @@ Other agents and services drive the harness through its API – the same one the
   are the config `inputs`: `GET /api/v1/config` lists them (key, label, type, `required`), `POST /api/v1/runs` takes them
   as `inputs: { <key>: <value> }`, and the served description (and the MCP `startRun` tool) has their schema.
   `POST /api/v1/runs` with `from: <run id>` starts a run again as a new run – the same inputs, prompt, runner,
-  iterations and agents, overridable (e.g. `enabled`) – like **Rerun** on a finished run in the dashboard; `rerunRun`
-  restarts the same run from one step.
+  iterations, agents and memory choice, overridable (e.g. `enabled`, `memory`) – like **Rerun** on a finished run in
+  the dashboard; `rerunRun` restarts the same run from one step.
 - **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as
   tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`, `getRunFile` – and
   a tool call is the same REST request, so the REST API and the MCP tools share one contract.
@@ -228,6 +231,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
 | `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
+| `memory` | `false` turns the cross-run memory off by default for new runs (unset = on) |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.

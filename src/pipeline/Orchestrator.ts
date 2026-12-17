@@ -34,11 +34,19 @@ export interface OrchestratorOptions {
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
   /** Persistent cross-run memory: loaded into agent prompts at start and updated when the run finishes. */
   memory?: MemoryStore;
+  /** Whether this run uses and adds to `memory` (default true). */
+  useMemory?: boolean;
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
 }
 
-interface PendingRerun { step: string; prompt?: string; attachments?: RunAttachment[] }
+/** What a rerun may change besides the prompt. */
+export interface RerunOptions {
+  /** Files to add to the run's attachments (already saved in the run folder). */
+  attachments?: RunAttachment[];
+}
+
+interface PendingRerun extends RerunOptions { step: string; prompt?: string }
 
 /**
  * Runs a harness pipeline as a LangGraph StateGraph (see HarnessGraphBuilder):
@@ -79,7 +87,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   readonly #memory?: MemoryStore;
   #memoryEntries: MemoryEntry[] = [];
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory, attachments }: OrchestratorOptions) {
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory, useMemory = true, attachments }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
     this.#memory = memory;
@@ -113,6 +121,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       createdAt: new Date().toISOString(),
       inputs,
       ...(attachments?.length ? { attachments } : {}),
+      memory:    useMemory,
       runner:    runnerName,
       model,
       target:    { repo: config.target?.repo, path: targetPath },
@@ -151,13 +160,18 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
    * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
    */
-  rerunFrom(stepId: string, prompt?: string, attachments?: RunAttachment[]): void {
+  rerunFrom(stepId: string, prompt?: string, { attachments }: RerunOptions = {}): void {
     const blocker = this.rerunBlocker(stepId);
 
     if (blocker) throw new RerunRejected(blocker);
     if (this.signal.aborted) throw new RerunRejected('the run is being cancelled');
     this.#pendingRerun = { step: stepId, prompt, attachments };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
+  }
+
+  /** Whether the run uses and adds to the cross-run memory (runs from before the option count as on). */
+  get #usesMemory(): boolean {
+    return !!this.#memory && this.state.memory !== false;
   }
 
   async run(): Promise<RunState> {
@@ -178,8 +192,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       // One graph invocation per pass; a rerun request aborts the pass and starts the next one.
       for (;;) {
         if (this.#pendingRerun) input = this.#startRerun();
-        if (this.#memory) {
-          const all = await this.#memory.read().catch(() => []);
+        this.#memoryEntries = [];
+        if (this.#usesMemory) {
+          const all = await this.#memory!.read().catch(() => []);
 
           this.#memoryEntries = all.filter((e) => e.sourceRun !== this.state.id);
         }
@@ -215,10 +230,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       clearTimeout(runTimer);
       clearInterval(cancelPoll);
     }
-    if (this.#memory && this.state.status !== 'cancelled') {
+    if (this.#usesMemory && this.state.status !== 'cancelled') {
       const entries = MemoryExtractor.extract(this.state, (rel) => this.#readOptionalArtifact(rel));
 
-      await this.#memory.record(entries).catch(() => {});
+      await this.#memory!.record(entries).catch(() => {});
     }
     await this.#lifecycle.afterRun?.(this.state).catch(() => {});
 

@@ -12,11 +12,15 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   workspaces?: boolean;
   /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
   enabled?: Record<string, boolean>;
+  /** Whether new runs use the cross-run memory by default (the Settings page). */
+  memory?: boolean;
 };
 
 export interface NewRunRequest {
   notes?: string;
   attachments?: AttachmentInput[];
+  /** Use and add to the cross-run memory (default: the setting). */
+  memory?: boolean;
   /** Values of the run inputs declared in the config (`inputs`), by key. */
   inputs?: Record<string, string>;
   /** Steps turned on or off for this run, by step id. */
@@ -45,7 +49,7 @@ export const api = {
   runs:      () => request<RunState[]>('api/runs?view=full'),
   startRun:  (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
   cancelRun: (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
-  rerunRun:  (id: string, step: string, prompt: string, attachments?: AttachmentInput[]) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt, ...(attachments?.length ? { attachments } : {}) }),
+  rerunRun:  (id: string, step: string, prompt: string, { attachments }: { attachments?: AttachmentInput[] } = {}) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt, ...(attachments?.length ? { attachments } : {}) }),
   deleteRun: (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
   eventsUrl: (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
   settings:       () => request<SettingsView>('api/settings'),

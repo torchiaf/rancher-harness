@@ -28,6 +28,7 @@ Keys for "set" / "unset":
   defaultRunner <name>               a runner of the config, e.g. settings set defaultRunner simulate
   target <path>                      checkout of the target repo, e.g. settings set target ../my-repo
   maxIterations <n>
+  memory <on|off>                    cross-run memory for new runs (default on)
   runners.<runner>.model <model>     model passed to the runner CLI
   runners.<runner>.extraArgs <args>  e.g. settings set runners.<runner>.extraArgs "--foo --bar"
   env.<NAME> <value>                 e.g. settings set env.MY_TOKEN <value>`)
@@ -66,7 +67,8 @@ Keys for "set" / "unset":
     console.log(`file: ${ view.file }${ view.exists ? '' : ' (not created yet – run `npm run setup`)' }\n`);
     console.log(`default runner  ${ view.defaults.runner }`);
     console.log(`target          ${ view.defaults.target }`);
-    console.log(`max iterations  ${ view.defaults.maxIterations }\n`);
+    console.log(`max iterations  ${ view.defaults.maxIterations }`);
+    console.log(`memory          ${ view.defaults.memory ? 'on' : 'off' }\n`);
     for (const r of view.runners) {
       const offline = !this.#config.runners[r.name].command;
 
@@ -147,6 +149,11 @@ Keys for "set" / "unset":
   #parseSet(key: string, value: string): SettingsUpdate {
     if (key === 'defaultRunner' || key === 'target') return { [key]: value };
     if (key === 'maxIterations') return { maxIterations: Number(value) };
+    if (key === 'memory') {
+      if (!/^(on|off|true|false)$/i.test(value)) throw new Error('memory must be on or off');
+
+      return { memory: /^(on|true)$/i.test(value) };
+    }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 
     if (runner) {
@@ -159,7 +166,7 @@ Keys for "set" / "unset":
   }
 
   #parseUnset(key: string): SettingsUpdate {
-    if (['defaultRunner', 'target', 'maxIterations'].includes(key)) return { [key]: null };
+    if (['defaultRunner', 'target', 'maxIterations', 'memory'].includes(key)) return { [key]: null };
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 
     if (runner) return { runners: { [runner[1]]: runner[2] === 'model' ? { model: '' } : { extraArgs: [] } } };

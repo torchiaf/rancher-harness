@@ -21,7 +21,7 @@ paths:
   /config:
     get:
       operationId: getPipeline
-      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), which steps run by default (`enabled`, by step id) and defaults
+      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), which steps run by default (`enabled`, by step id), whether runs use the cross-run memory by default (`memory`) and defaults
       description: Each agent is summarized (name, title, description); view=full adds its skill, settings, tools and output contract.
       x-mcp-tool: true
       parameters:
@@ -249,11 +249,14 @@ components:
         title: { type: string, description: Run title }
         from:
           type: string
-          description: 'Rerun as a new run: the id of an earlier run whose inputs, prompt (notes), title, runner, maxIterations and agents (enabled) are copied; the other fields of this request override them, e.g. { "from": "<id>", "enabled": { "test": false } }. (rerunRun instead restarts the same run from one step.)'
+          description: 'Rerun as a new run: the id of an earlier run whose inputs, prompt (notes), title, runner, maxIterations, agents (enabled) and memory are copied; the other fields of this request override them, e.g. { "from": "<id>", "enabled": { "test": false } }. (rerunRun instead restarts the same run from one step.)'
         enabled:
           type: object
           description: 'Steps to turn on or off for this run, by step id (see getPipeline `steps` and `enabled`), e.g. { "test": false }. A step turned off is reported skipped and its agent does not run; the others keep their default.'
           additionalProperties: { type: boolean }
+        memory:
+          type: boolean
+          description: 'Use the cross-run memory (default – getPipeline `memory`). On: the agents get short lessons from earlier runs (user decisions, pitfalls, outcomes) and this run adds its own when it ends. false: neither.'
         runner: { type: string, description: Agent runner (default – the configured one; see getPipeline) }
         maxIterations: { type: integer, minimum: 1, maximum: 10, description: Cap of the implement ⇄ test loop }
         inputs:

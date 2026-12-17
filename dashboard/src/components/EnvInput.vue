@@ -113,5 +113,4 @@ function onInput(e: Event): void {
 .actions { display: flex; }
 .required { color: var(--warning); border-color: var(--warning); }
 .help { grid-column: 1 / -1; margin: 0; font-size: 12px; }
-.labeled-input label.checkbox { color: var(--input-text); font-size: inherit; cursor: pointer; }
 </style>

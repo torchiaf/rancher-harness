@@ -290,6 +290,8 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   assert.deepEqual(Object.keys(runInputs.properties), ['issue', 'links'], 'the run inputs of the config');
   assert.equal(runInputs.properties.links.type, 'array');
   assert.ok(!('Idempotency-Key' in (startRun?.inputSchema.properties || {})), 'headers are not tool arguments');
+  assert.equal((startRun?.inputSchema.properties?.memory as { type: string }).type, 'boolean', 'startRun takes memory');
+  assert.ok(!('memory' in (tools.find((tool) => tool.name === 'rerunRun')?.inputSchema.properties || {})), 'a rerun from a step keeps the run\'s memory choice');
   const text = (r: unknown) => ((r as { content: { text: string }[] }).content[0].text);
   const started = JSON.parse(text(await client.callTool({ name: 'startRun', arguments: { inputs: { issue: 'https://github.com/example/repo/issues/10' } } }))) as { id: string };
   let progress = { status: 'running', cursor: new Date(0).toISOString() };
@@ -339,6 +341,28 @@ test('startRun with `from` starts a new run with the inputs and agents of an ear
   assert.equal(again.inputs.notes, 'be brief');
   assert.ok(again.steps.side.disabled && again.steps.prep.disabled, 'its agent selection, plus the override');
   assert.equal((await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: 'nope' }) })).status, 400);
+});
+
+test('runs take `memory` (default: the setting, shown by getPipeline); `from` keeps the earlier run\'s choice', async(t) => {
+  const { base, runs } = await startServer(t, { runner: instant });
+  const post = (body: unknown) => fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const start = async(body: unknown) => (await (await post(body)).json() as { id: string }).id;
+  const get = async(id: string) => (await fetch(`${ base }/api/v1/runs/${ id }`)).json() as Promise<RunState>;
+  const pipeline = async() => (await (await fetch(`${ base }/api/v1/config`)).json() as { memory: boolean }).memory;
+  const issue = 'https://github.com/example/repo/issues/13';
+
+  assert.equal(await pipeline(), true, 'on by default');
+  assert.equal((await post({ issue, memory: 'no' })).status, 400);
+  const off = await start({ issue, memory: false });
+
+  assert.equal((await get(off)).memory, false);
+  assert.equal((await get(await start({ from: off }))).memory, false, 'a rerun as a new run keeps it off');
+  assert.equal((await get(await start({ from: off, memory: true }))).memory, true, 'unless overridden');
+
+  await fetch(`${ base }/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ memory: false }) });
+  assert.equal(await pipeline(), false);
+  assert.equal((await get(await start({ issue }))).memory, false, 'the setting is the default of new runs');
+  while (runs.activeCount > 0) await new Promise((r) => setTimeout(r, 10));
 });
 
 test('POST /api/runs and /rerun save prompt attachments into the run folder and list them in agent prompts', async(t) => {

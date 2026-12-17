@@ -13,7 +13,7 @@ import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, runner?, maxIterations?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, memory?, attachments?, runner?, maxIterations?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -22,7 +22,7 @@ import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
- * POST   /api/runs/:id/rerun          restart from a step { step, prompt? } (interrupts the run if executing)
+ * POST   /api/runs/:id/rerun          restart from a step { step, prompt?, attachments? } (interrupts the run if executing)
  * GET    /api/runs/:id/files/*path    a file from the run folder (prompts, artifacts, logs, SUMMARY.md)
  */
 export class RunsController {
@@ -111,7 +111,7 @@ export class RunsController {
       const attachments = this.#parseAttachments(body.attachments);
 
       try {
-        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, attachments)) throw HttpError.notFound('run not found');
+        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, { attachments })) throw HttpError.notFound('run not found');
       } catch (err) {
         if (err instanceof RerunRejected) throw HttpError.conflict(err.message);
         throw err;
@@ -149,9 +149,16 @@ export class RunsController {
       throw HttpError.badRequest((e as Error).message);
     }
     const attachments = this.#parseAttachments(body.attachments);
-    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled, attachments });
+    const memory = RunsController.#memoryFlag(body.memory);
+    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled, attachments, memory });
 
     return { id: run.store.runId };
+  }
+
+  static #memoryFlag(raw: unknown): boolean | undefined {
+    if (raw !== undefined && typeof raw !== 'boolean') throw HttpError.badRequest('"memory" must be true or false');
+
+    return raw;
   }
 
   #parseAttachments(raw: unknown): AttachmentInput[] | undefined {
@@ -174,8 +181,8 @@ export class RunsController {
   }
 
   /**
-   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations and agents
-   * (the steps it had turned off) are the defaults; the fields of the request override them.
+   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations, agents
+   * (the steps it had turned off) and memory choice are the defaults; the fields of the request override them.
    */
   #withRunDefaults(body: Record<string, unknown>): Record<string, unknown> {
     if (body.from === undefined) return body;
@@ -192,6 +199,7 @@ export class RunsController {
       ...(title ? { title } : {}),
       ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
       maxIterations: from.limits.maxIterations,
+      ...(from.memory !== undefined ? { memory: from.memory } : {}),
       ...rest,
       inputs:  { ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))), ...rest.inputs as object },
       enabled: { ...enabled, ...rest.enabled as object }

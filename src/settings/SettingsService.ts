@@ -13,6 +13,7 @@ export interface RunDefaults {
   runner: string;
   target: string;
   maxIterations: number;
+  memory: boolean;
 }
 
 /**
@@ -119,7 +120,7 @@ export class SettingsService {
       exists:         this.exists(),
       defaults:       SettingsService.effectiveDefaults(config, settings),
       pipelineRunner: config.runner,
-      settings:       { defaultRunner: settings.defaultRunner, target: settings.target, maxIterations: settings.maxIterations, runners: settings.runners || {} },
+      settings:       { defaultRunner: settings.defaultRunner, target: settings.target, maxIterations: settings.maxIterations, memory: settings.memory, runners: settings.runners || {} },
       env:            fields,
       runners:        Object.entries(config.runners).map(([name, r]) => ({
         name,
@@ -145,7 +146,7 @@ export class SettingsService {
   /** Merges an update: string = set, null/'' = remove, absent = keep (so secrets never need to round-trip). */
   static apply(current: Settings, update: SettingsUpdate): Settings {
     const next: Settings = structuredClone(current);
-    const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations'>(key: K) => {
+    const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations' | 'memory'>(key: K) => {
       if (!(key in update)) return;
       const v = update[key];
 
@@ -156,6 +157,9 @@ export class SettingsService {
     scalar('defaultRunner');
     scalar('target');
     scalar('maxIterations');
+    scalar('memory');
+    // On is the default: only `false` is kept.
+    if (next.memory === true) delete next.memory;
     for (const [name, r] of Object.entries(update.runners || {})) {
       const merged: RunnerSettings = { ...next.runners?.[name], ...r };
 
@@ -184,6 +188,7 @@ export class SettingsService {
       errors.push('maxIterations must be an integer between 1 and 10');
     }
     if (settings.target !== undefined && typeof settings.target !== 'string') errors.push('target must be a string');
+    if (settings.memory !== undefined && typeof settings.memory !== 'boolean') errors.push('memory must be true or false');
     for (const [name, r] of Object.entries(settings.runners || {})) {
       if (!config.runners[name]) errors.push(`unknown runner "${ name }"`);
       if (r.model && !MODEL.test(r.model)) errors.push(`invalid model name for ${ name }`);
@@ -204,7 +209,8 @@ export class SettingsService {
     return {
       runner:        settings.defaultRunner && config.runners[settings.defaultRunner] ? settings.defaultRunner : config.runner,
       target:        settings.target || process.env.RANCHER_HARNESS_TARGET || config.target?.path || '.',
-      maxIterations: settings.maxIterations ?? config.limits?.maxIterations ?? 3
+      maxIterations: settings.maxIterations ?? config.limits?.maxIterations ?? 3,
+      memory:        settings.memory !== false
     };
   }
 

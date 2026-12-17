@@ -14,7 +14,7 @@ const view = ref<SettingsView | null>(null);
 const error = ref('');
 const notice = ref('');
 const saving = ref(false);
-const form = reactive({ defaultRunner: '', target: '', maxIterations: 3, runners: {} as Record<string, { model: string; extraArgs: string }> });
+const form = reactive({ defaultRunner: '', target: '', maxIterations: 3, memory: true, runners: {} as Record<string, { model: string; extraArgs: string }> });
 const env = reactive<Record<string, string | null | undefined>>({});
 const custom = ref<{ key: string; value: string }[]>([]);
 const testing = reactive<Record<string, 'cli' | 'live' | ''>>({});
@@ -44,7 +44,7 @@ const dirty = computed(() => {
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
   return form.defaultRunner !== (s.defaultRunner || '') || form.target !== (s.target || '') ||
-    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || runnersChanged ||
+    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.memory !== v.defaults.memory || runnersChanged ||
     Object.values(env).some((x) => x !== undefined) || custom.value.some((c) => c.key);
 });
 
@@ -54,6 +54,7 @@ function load(v: SettingsView): void {
     defaultRunner: v.settings.defaultRunner || '',
     target:        v.settings.target || '',
     maxIterations: v.settings.maxIterations ?? v.defaults.maxIterations,
+    memory:        v.defaults.memory,
     runners:       Object.fromEntries(v.runners.map((r) => [r.name, { model: v.settings.runners[r.name]?.model || '', extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ') }]))
   });
   for (const k of Object.keys(env)) delete env[k];
@@ -124,6 +125,8 @@ function buildUpdate(): SettingsUpdate {
     defaultRunner: form.defaultRunner || null,
     target:        form.target.trim() || null,
     maxIterations: form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
+    // On is the default: only "off" is saved.
+    memory:        form.memory ? null : false,
     runners:       Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, { model: r.model.trim(), extraArgs: r.extraArgs.split(/\s+/).filter(Boolean) }])),
     env:           envUpdate
   };
@@ -447,6 +450,33 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           v-model="env[f.key]"
           :field="f"
         />
+      </div>
+    </section>
+
+    <section
+      v-show="shows('Memory', 'Use memory on new runs')"
+      class="box section"
+    >
+      <h2><i class="icon-history" /> <span data-match>Memory</span></h2>
+      <p class="text-muted">
+        When a run ends, the harness saves short lessons from it – your prompts, decisions recorded by the agents,
+        failures that were fixed and the outcome – and gives them to the agents of the next runs. A run that does not use
+        the memory neither gets those lessons nor adds its own. Each run (or rerun) can turn it on or off; this is the
+        default for new runs. Inspect or clear it with <code>npm run memory:list</code> / <code>npm run memory:clear</code>.
+      </p>
+      <div class="labeled-input">
+        <label
+          for="s-memory"
+          data-match
+        >Use memory on new runs</label>
+        <label class="checkbox">
+          <input
+            id="s-memory"
+            v-model="form.memory"
+            type="checkbox"
+            data-testid="settings-memory"
+          > {{ form.memory ? 'on' : 'off' }}
+        </label>
       </div>
     </section>
 

@@ -169,3 +169,46 @@ test('runs record memory when finished and subsequent runs inject it into agent 
     assert.match(p, /missing data-testid/);
   }
 });
+
+test('a run with the memory off neither gets nor adds entries, also when rerun from a step; the setting is the default', async() => {
+  const prompts: string[] = [];
+  const runner: Runner = {
+    async execute(ctx: RunnerContext) {
+      prompts.push(ctx.prompt);
+      fs.writeFileSync(ctx.artifactPath, JSON.stringify(ctx.step.id === 'check' ?
+        { status: 'pass', summary: 'green', failures: [] } :
+        { status: 'done', summary: 'ok', items: [], changes: [], checksAdded: ['a'] }));
+    }
+  };
+  const manager = runManager({ runner });
+  const issue = 'https://github.com/example/repo/issues/1';
+
+  await manager.memory.record([{ id: 'old', category: 'decision', summary: 'Prefer RcButton' }]);
+
+  // Per run: off.
+  const off = await manager.start({ inputs: { issue, notes: 'Use plan A' }, memory: false, limits: { retries: 0 } }).done;
+
+  assert.equal(off.memory, false);
+  assert.ok(prompts.every((p) => !p.includes('Prefer RcButton')), 'no entries in the prompts');
+  assert.deepEqual((await manager.memory.read()).map((e) => e.id), ['old'], 'no entries added');
+
+  // Setting off: the default for new runs.
+  await manager.settings.update({ memory: false }, manager.config);
+  prompts.length = 0;
+  const byDefault = await manager.start({ inputs: { issue }, limits: { retries: 0 } }).done;
+
+  assert.equal(byDefault.memory, false);
+  assert.ok(prompts.every((p) => !p.includes('Prefer RcButton')));
+
+  // A rerun from a step keeps the run's choice, even with the setting turned back on.
+  await manager.settings.update({ memory: null }, manager.config);
+  prompts.length = 0;
+  const rerun = await manager.rerun(off.id, 'make', 'Use plan B');
+
+  assert.ok(rerun && rerun !== 'restarted');
+  const after = await rerun.done;
+
+  assert.equal(after.memory, false);
+  assert.ok(prompts.length && prompts.every((p) => !p.includes('Prefer RcButton')));
+  assert.deepEqual((await manager.memory.read()).map((e) => e.id), ['old']);
+});

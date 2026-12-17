@@ -29,6 +29,26 @@ async function load(): Promise<void> {
   }
 }
 
+/**
+ * Saves the state as a file built in the page: a plain link would make the browser download it with a request of its
+ * own, which fails behind Rancher's service proxy (the page's fetch calls work there).
+ */
+async function download(): Promise<void> {
+  error.value = '';
+  try {
+    const { location: _, ...data } = await api.state();
+    const url = URL.createObjectURL(new Blob([`${ JSON.stringify(data, null, 2) }\n`], { type: 'application/json' }));
+    const a = document.createElement('a');
+
+    a.href = url;
+    a.download = `harness-state-${ data.exportedAt.slice(0, 10) }.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  } catch (e) {
+    error.value = `Download failed: ${ (e as Error).message }`;
+  }
+}
+
 async function pick(e: Event): Promise<void> {
   const el = e.target as HTMLInputElement;
   const file = el.files?.[0];
@@ -121,13 +141,15 @@ onMounted(load);
         No documents yet.
       </p>
       <div class="actions">
-        <a
+        <button
+          type="button"
           class="btn btn-sm role-secondary"
-          :class="{ disabled: !documents.length }"
-          :href="api.stateDownloadUrl"
-          download
+          :disabled="!documents.length"
           data-testid="state-download"
-        ><i class="icon-download" /> Download</a>
+          @click="download"
+        >
+          <i class="icon-download" /> Download
+        </button>
         <button
           type="button"
           class="btn btn-sm role-secondary"
@@ -248,11 +270,6 @@ onMounted(load);
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-
-  .actions .disabled {
-    pointer-events: none;
-    opacity: 0.5;
   }
 
   .saved {

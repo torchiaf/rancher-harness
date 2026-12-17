@@ -1,4 +1,4 @@
-# Typecheck, tests and chart checks on every push and pull request (also run before a release).
+# Lint, typecheck, tests and chart checks on every push and pull request (also run before a release).
 name: CI
 
 on:
@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

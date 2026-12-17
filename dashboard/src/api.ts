@@ -82,7 +82,6 @@ export const api = {
   mcpConnect:       (name: string) => post<{ url: string }>(`api/mcp/${ encodeURIComponent(name) }/connect`, {}),
   mcpDisconnect:    (name: string) => request<{ ok: boolean }>(`api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
   state:            () => request<HarnessState>('api/state'),
-  stateDownloadUrl: 'api/state?download=1',
   uploadState:      (file: unknown) => send<{ imported: string[] }>('PUT', 'api/state', file),
   async file(id: string, file: string): Promise<string | null> {
     const res = await fetch(`api/runs/${ encodeURIComponent(id) }/files/${ file }`);

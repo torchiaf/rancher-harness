@@ -150,8 +150,6 @@ onBeforeUnmount(() => observer?.disconnect());
 .node.cancelled { border-left: 4px solid var(--warning); }
 .node.skipped { opacity: .65; border-style: dashed; }
 /* Built-in steps of the engine: discreet until they run, are picked or hovered. */
-.node.builtin { border-style: dashed; box-shadow: none; }
-.node.builtin:not(.running):not(.selected):not(:hover) { opacity: .6; }
 .head { display: flex; align-items: center; gap: 10px; }
 .node-icon { font-size: 20px; color: var(--primary); }
 .running .node-icon { color: var(--info); }

@@ -79,7 +79,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** Artifact statuses meaning the agent could not do its job (see AgentFailure). */
   static readonly FAILURE_STATUSES = ['error', 'failed', 'blocked'];
   /** Phrases meaning an agent could not read a source; flagged when the agent still reports `done`. */
-  static readonly ACCESS_FAILURE = /\b40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load|check)/i;
+  // 401/403 only next to an HTTP word: a bare number is often an issue or PR number (e.g. issues/403, "Issue #403").
+  static readonly ACCESS_FAILURE = /\b(?:HTTP|status|error|code|returned|returns|got)\W{0,3}40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load|check)/i;
 
   static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
 

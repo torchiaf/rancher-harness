@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
 import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
+import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
 import { catalog, config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
 import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
 
@@ -346,6 +347,13 @@ test('a step reporting done while saying it could not read a source gets access 
   assert.deepEqual(state.steps.prep.warnings, ['The source returned HTTP 403, so the list is a guess']);
   assert.deepEqual(state.steps.prep.history.at(-1)?.warnings, state.steps.prep.warnings);
   assert.ok(state.steps.side.warnings === undefined);
+});
+
+test('an issue or PR numbered 401/403 is not an access warning', () => {
+  const artifact = { status: 'done', summary: 'Issue #403 – Missing UI tools', issue: { url: 'https://github.com/rancher/rancher-ai-ui/issues/403', number: 403 } };
+
+  assert.deepEqual(Orchestrator.accessWarnings(artifact, '# Issue #403 – Missing UI tools (bug)\nSee PR 401.'), []);
+  assert.deepEqual(Orchestrator.accessWarnings({ status: 'done', notes: ['GitHub returned 403'] }), ['GitHub returned 403']);
 });
 
 test('inputs declared in the config are listed in every prompt', async() => {

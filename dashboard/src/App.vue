@@ -10,6 +10,7 @@ import AgentsView from './components/AgentsView.vue';
 import PipelineView from './components/PipelineView.vue';
 import SettingsView from './components/SettingsView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
 import { agentOf, api, rerunBlocker, rerunSteps, runLabel, type DashboardConfig, type RunState } from './api.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
@@ -37,6 +38,7 @@ const deleteError = ref('');
 // Step the user wants to restart the run from, and the prompt being edited for it.
 const rerunFrom = ref<string | null>(null);
 const rerunPrompt = ref('');
+const rerunAttachments = ref<AttachmentDraft[]>([]);
 const rerunning = ref(false);
 const rerunError = ref('');
 const rerunList = computed(() => (run.value && config.value && rerunFrom.value ? rerunSteps(run.value, config.value.steps, rerunFrom.value) : []));
@@ -136,6 +138,7 @@ async function confirmDelete(): Promise<void> {
 function askRerun(stepId: string): void {
   rerunError.value = '';
   rerunPrompt.value = run.value?.inputs.notes || '';
+  rerunAttachments.value = [];
   rerunFrom.value = stepId;
 }
 
@@ -153,9 +156,12 @@ async function confirmRerun(): Promise<void> {
   rerunning.value = true;
   rerunError.value = '';
   try {
-    await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value);
+    const files = rerunAttachments.value.length ? rerunAttachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined;
+
+    await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value, files);
     selectedStep.value = null;
     rerunFrom.value = null;
+    rerunAttachments.value = [];
   } catch (e) {
     rerunError.value = (e as Error).message;
   } finally {
@@ -409,16 +415,15 @@ function centerPanel(e: MouseEvent): void {
       >
         <i class="icon-warning" /> The run is in progress: cards that are running now are stopped and started again.
       </p>
-      <div class="labeled-input">
-        <label for="rerun-prompt">Prompt – replaces the run prompt and is sent to every card that reruns</label>
-        <textarea
-          id="rerun-prompt"
-          v-model="rerunPrompt"
-          rows="4"
-          data-testid="rerun-prompt"
-          placeholder="e.g. reuse the existing Confirmation component and keep the copy short"
-        />
-      </div>
+      <PromptField
+        id="rerun-prompt"
+        v-model="rerunPrompt"
+        v-model:attachments="rerunAttachments"
+        label="Prompt – replaces the run prompt and is sent to every card that reruns"
+        :rows="4"
+        testid="rerun-prompt"
+        placeholder="e.g. reuse the existing Confirmation component and keep the copy short"
+      />
     </template>
   </ConfirmDialog>
 

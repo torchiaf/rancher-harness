@@ -101,7 +101,7 @@ export class DashboardServer {
     app.get('/healthz', (_req, res) => void res.json({ ok: true, bootId: this.bootId }));
     app.use(hostGuard());
 
-    api.use(noStore, requireJson, express.json({ limit: '100kb' }));
+    api.use(noStore, requireJson, express.json({ limit: '20mb' }));
     api.get('/status', (_req, res) => void res.json({
       bootId:  this.bootId,
       restart: this.restart && { ...this.restart, waitingForRuns: this.runs.activeCount }

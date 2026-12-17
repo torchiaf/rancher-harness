@@ -207,6 +207,22 @@ export interface StepState {
 /** The prompt (`notes`), the `title` and the declared inputs by key (e.g. `issue`). */
 export type RunInputs = { issue?: string; notes?: string; title?: string; [declared: string]: string | string[] | undefined };
 
+/** A file uploaded with a run's prompt/notes (base64-encoded bytes). */
+export interface AttachmentInput {
+  name: string;
+  type?: string;
+  content: string;
+}
+
+/** Metadata of a file saved under `<runDir>/attachments/`. */
+export interface RunAttachment {
+  name: string;
+  /** Relative path inside the run directory, e.g. `attachments/spec.md`. */
+  path: string;
+  size: number;
+  type?: string;
+}
+
 export interface RunState {
   id: string;
   pipeline: string;
@@ -215,6 +231,8 @@ export interface RunState {
   startedAt?: string;
   finishedAt?: string;
   inputs: RunInputs;
+  /** Files attached to the run prompt (stored under `<runDir>/attachments/`). */
+  attachments?: RunAttachment[];
   runner: string;
   /** Model configured for the runner in harness.settings.json, if any. */
   model?: string;

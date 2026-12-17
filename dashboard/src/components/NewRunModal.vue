@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import MultiSelect from './MultiSelect.vue';
+import PromptField, { type AttachmentDraft } from './PromptField.vue';
 import { api, type DashboardConfig, type RunState } from '../api.ts';
 
 // `from`: a run to start again – the form starts with its inputs, prompt, runner, iterations and agents.
@@ -11,6 +12,7 @@ const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
 const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
+const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
 // Steps to run, by step id: their default (Agents page) until changed here.
@@ -28,6 +30,7 @@ watch(() => props.open, (open) => {
     const from = props.from;
 
     Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    attachments.value = [];
     for (const k of Object.keys(extra)) delete extra[k];
     for (const s of props.config.steps) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
     if (from) {
@@ -56,6 +59,7 @@ async function submit(): Promise<void> {
   try {
     const { id } = await api.startRun({
       notes:         form.notes.trim() || undefined,
+      attachments:   attachments.value.length ? attachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
       enabled:       { ...enabled },
       runner:        form.runner,
@@ -64,6 +68,7 @@ async function submit(): Promise<void> {
     });
 
     Object.assign(form, { notes: '', target: '' });
+    attachments.value = [];
     for (const k of Object.keys(extra)) delete extra[k];
     emit('created', id);
   } catch (e) {
@@ -117,15 +122,14 @@ async function submit(): Promise<void> {
           :data-testid="`new-run-input-${ d.key }`"
         >
       </div>
-      <div class="labeled-input">
-        <label for="nr-notes">Prompt</label>
-        <textarea
-          id="nr-notes"
-          v-model="form.notes"
-          rows="2"
-          placeholder="e.g. reuse the existing Confirmation component"
-        />
-      </div>
+      <PromptField
+        id="nr-notes"
+        v-model="form.notes"
+        v-model:attachments="attachments"
+        label="Prompt"
+        :rows="2"
+        placeholder="e.g. reuse the existing Confirmation component"
+      />
       <div class="row">
         <div class="labeled-input">
           <label for="nr-runner">Runner</label>

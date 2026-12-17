@@ -14,7 +14,7 @@ import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
 import { StepSwitches } from './StepSwitches.ts';
 import { MemoryStore } from '../storage/MemoryStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
-import type { HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
+import type { AttachmentInput, HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
 
 export interface StartOptions {
   inputs: RunInputs;
@@ -28,6 +28,8 @@ export interface StartOptions {
   idempotencyKey?: string;
   /** Steps turned on or off for this run (`{ <step id>: boolean }`), over their `<AGENT>_ENABLED` setting. */
   enabled?: Record<string, boolean>;
+  /** Files attached to the run prompt/notes (base64-encoded). */
+  attachments?: AttachmentInput[];
 }
 
 /** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
@@ -83,7 +85,7 @@ export class RunManager {
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
-  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled }: StartOptions): StartedRun {
+  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
     const name = runnerName || defaults.runner;
@@ -93,24 +95,26 @@ export class RunManager {
 
     this.#checkRequired(name, settings, disabled);
     const store = this.repository.create();
+    const savedAttachments = attachments?.length ? store.saveAttachments(attachments) : [];
 
     if (callbackUrl || idempotencyKey) store.writeFile(RunManager.REQUEST_FILE, JSON.stringify({ callbackUrl, idempotencyKey } satisfies RunRequest));
     const base = path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target);
     // An explicit target path (CLI --target) is used as is; otherwise each run may get its own workspace.
     const target = this.workspaces && !targetPath ? this.workspaces.dirFor(store.runId) : base;
     const orchestrator = new Orchestrator({
-      config:     this.config,
+      config:      this.config,
       store,
-      runner:     this.#runnerFor ? this.#runnerFor(name, settings) : this.#runners.create(name, settings),
-      runnerName: name,
-      model:      settings.runners?.[name]?.model,
+      runner:      this.#runnerFor ? this.#runnerFor(name, settings) : this.#runners.create(name, settings),
+      runnerName:  name,
+      model:       settings.runners?.[name]?.model,
       inputs,
-      catalog:    this.catalog,
-      limits:     { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
-      targetPath: target,
+      catalog:     this.catalog,
+      limits:      { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
+      targetPath:  target,
       disabled,
-      lifecycle:  this.#workspaceLifecycle(base, target),
-      memory:     this.memory
+      lifecycle:   this.#workspaceLifecycle(base, target),
+      memory:      this.memory,
+      attachments: savedAttachments
     });
 
     return this.#launch(orchestrator, store);
@@ -126,11 +130,13 @@ export class RunManager {
    * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
    * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
    */
-  async rerun(id: string, step: string, prompt?: string): Promise<StartedRun | 'restarted' | null> {
+  async rerun(id: string, step: string, prompt?: string, attachments?: AttachmentInput[]): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
 
     if (active?.orchestrator.state.status === 'running') {
-      active.orchestrator.rerunFrom(step, prompt);
+      const saved = attachments?.length ? active.store.saveAttachments(attachments) : undefined;
+
+      active.orchestrator.rerunFrom(step, prompt, saved);
 
       return 'restarted';
     }
@@ -164,7 +170,9 @@ export class RunManager {
       memory:     this.memory
     });
 
-    orchestrator.rerunFrom(step, prompt);
+    const saved = attachments?.length ? store.saveAttachments(attachments) : undefined;
+
+    orchestrator.rerunFrom(step, prompt, saved);
 
     return this.#launch(orchestrator, store);
   }

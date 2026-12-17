@@ -5,9 +5,10 @@ import { RunInputParser } from '../../pipeline/RunInputParser.ts';
 import { RunEventStream } from '../RunEventStream.ts';
 import { RunResult } from '../../pipeline/RunResult.ts';
 import { RunRepository } from '../../storage/RunRepository.ts';
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '../../storage/RunStore.ts';
 import { RerunRejected } from '../../errors.ts';
 import type { RunManager } from '../../pipeline/RunManager.ts';
-import type { RunInputs, RunState } from '../../types.ts';
+import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
 
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
@@ -107,8 +108,10 @@ export class RunsController {
 
       if (!body.step) throw HttpError.badRequest('"step" is required');
       if (body.prompt !== undefined && typeof body.prompt !== 'string') throw HttpError.badRequest('"prompt" must be a string');
+      const attachments = this.#parseAttachments(body.attachments);
+
       try {
-        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined)) throw HttpError.notFound('run not found');
+        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, attachments)) throw HttpError.notFound('run not found');
       } catch (err) {
         if (err instanceof RerunRejected) throw HttpError.conflict(err.message);
         throw err;
@@ -145,9 +148,29 @@ export class RunsController {
     } catch (e) {
       throw HttpError.badRequest((e as Error).message);
     }
-    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled });
+    const attachments = this.#parseAttachments(body.attachments);
+    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled, attachments });
 
     return { id: run.store.runId };
+  }
+
+  #parseAttachments(raw: unknown): AttachmentInput[] | undefined {
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw)) throw HttpError.badRequest('"attachments" must be an array');
+    if (raw.length > MAX_ATTACHMENTS) throw HttpError.badRequest(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+
+    return raw.map((item, i) => {
+      if (!item || typeof item !== 'object') throw HttpError.badRequest(`attachments[${ i }] must be an object`);
+      const { name, content, type } = item as Record<string, unknown>;
+
+      if (typeof name !== 'string' || !name.trim()) throw HttpError.badRequest(`attachments[${ i }].name is required`);
+      if (typeof content !== 'string') throw HttpError.badRequest(`attachments[${ i }].content must be a base64 string`);
+      if (Buffer.byteLength(content, 'base64') > MAX_ATTACHMENT_BYTES) {
+        throw HttpError.badRequest(`attachment "${ name }" exceeds the ${ Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) } MB limit`);
+      }
+
+      return { name: name.trim(), content, ...(typeof type === 'string' && type ? { type } : {}) };
+    });
   }
 
   /**

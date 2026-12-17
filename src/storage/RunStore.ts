@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { RunEvent, RunState } from '../types.ts';
+import type { AttachmentInput, RunAttachment, RunEvent, RunState } from '../types.ts';
+
+export const MAX_ATTACHMENTS = 10;
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /**
  * Writes one run to disk. Every run is a folder, so runs survive restarts and the dashboard can follow
@@ -57,6 +60,33 @@ export class RunStore {
 
   writeFile(rel: string, content: string): void {
     fs.writeFileSync(this.path(rel), content);
+  }
+
+  /** Saves base64-encoded prompt attachments under `<runDir>/attachments/` with safe, collision-free filenames. */
+  saveAttachments(files: AttachmentInput[]): RunAttachment[] {
+    if (!files.length) return [];
+    if (files.length > MAX_ATTACHMENTS) throw new Error(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+    const dir = this.path('attachments');
+
+    fs.mkdirSync(dir, { recursive: true });
+    const saved: RunAttachment[] = [];
+
+    for (const f of files) {
+      const rawName = path.basename(String(f.name || '').trim()).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '');
+      const base = rawName || 'attachment';
+      const buf = Buffer.from(f.content, 'base64');
+
+      if (buf.length > MAX_ATTACHMENT_BYTES) throw new Error(`attachment "${ base }" exceeds the ${ Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) } MB limit`);
+      const ext = path.extname(base);
+      const stem = ext ? base.slice(0, -ext.length) : base;
+      let file = base;
+
+      for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${ stem }-${ n }${ ext }`;
+      fs.writeFileSync(path.join(dir, file), buf);
+      saved.push({ name: f.name.trim() || file, path: `attachments/${ file }`, size: buf.length, ...(f.type ? { type: f.type } : {}) });
+    }
+
+    return saved;
   }
 
   cancelRequested(): boolean {

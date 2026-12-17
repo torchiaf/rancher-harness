@@ -340,3 +340,50 @@ test('startRun with `from` starts a new run with the inputs and agents of an ear
   assert.ok(again.steps.side.disabled && again.steps.prep.disabled, 'its agent selection, plus the override');
   assert.equal((await fetch(`${ base }/api/v1/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: 'nope' }) })).status, 400);
 });
+
+test('POST /api/runs and /rerun save prompt attachments into the run folder and list them in agent prompts', async(t) => {
+  const prompts: string[] = [];
+  const runner: Runner = {
+    async execute(ctx) {
+      prompts.push(ctx.prompt);
+      fs.writeFileSync(ctx.artifactPath, JSON.stringify({ status: ctx.step.id === 'check' ? 'pass' : 'done', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
+    }
+  };
+  const { base, runs } = await startServer(t, { runner });
+  const post = (url: string, body: unknown) => fetch(`${ base }${ url }`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  assert.equal((await post('/api/runs', { issue: 'https://github.com/example/repo/issues/1', attachments: 'bad' })).status, 400);
+
+  const res = await post('/api/runs', {
+    issue:       'https://github.com/example/repo/issues/1',
+    notes:       'Follow the attached spec',
+    attachments: [{ name: '../spec.md', type: 'text/markdown', content: Buffer.from('# Spec\nhello').toString('base64') }]
+  });
+
+  assert.equal(res.status, 202);
+  const { id } = await res.json() as { id: string };
+
+  while (runs.activeCount > 0) await new Promise((r) => setTimeout(r, 10));
+
+  const state = await (await fetch(`${ base }/api/runs/${ id }`)).json() as RunState;
+
+  assert.equal(state.attachments?.length, 1);
+  assert.equal(state.attachments?.[0].path, 'attachments/spec.md', 'path traversal is stripped');
+  assert.equal(await (await fetch(`${ base }/api/runs/${ id }/files/attachments/spec.md`)).text(), '# Spec\nhello');
+  assert.ok(prompts.some((p) => p.includes('## Attached files') && p.includes('attachments/spec.md')));
+
+  prompts.length = 0;
+  const rerunRes = await post(`/api/runs/${ id }/rerun`, {
+    step:        'make',
+    prompt:      'Use the screenshot too',
+    attachments: [{ name: 'extra.txt', type: 'text/plain', content: Buffer.from('extra').toString('base64') }]
+  });
+
+  assert.equal(rerunRes.status, 202);
+  while (runs.activeCount > 0) await new Promise((r) => setTimeout(r, 10));
+
+  const afterRerun = await (await fetch(`${ base }/api/runs/${ id }`)).json() as RunState;
+
+  assert.equal(afterRerun.attachments?.length, 2);
+  assert.ok(prompts.some((p) => p.includes('attachments/extra.txt')));
+});

@@ -11,7 +11,7 @@ import { HARNESS_HOME } from '../paths.ts';
 import { MemoryStore, type MemoryEntry } from '../storage/MemoryStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
-  Agent, Artifact, Feedback, HarnessConfig, Limits, RunEvent, RunInputs, Runner, RunState, RunStatus,
+  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunState, RunStatus,
   StepConfig, StepState, UpstreamContext
 } from '../types.ts';
 
@@ -34,9 +34,11 @@ export interface OrchestratorOptions {
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
   /** Persistent cross-run memory: loaded into agent prompts at start and updated when the run finishes. */
   memory?: MemoryStore;
+  /** Files already saved under `<runDir>/attachments/` for this run. */
+  attachments?: RunAttachment[];
 }
 
-interface PendingRerun { step: string; prompt?: string }
+interface PendingRerun { step: string; prompt?: string; attachments?: RunAttachment[] }
 
 /**
  * Runs a harness pipeline as a LangGraph StateGraph (see HarnessGraphBuilder):
@@ -77,7 +79,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   readonly #memory?: MemoryStore;
   #memoryEntries: MemoryEntry[] = [];
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory }: OrchestratorOptions) {
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory, attachments }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
     this.#memory = memory;
@@ -110,6 +112,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       status:    'pending',
       createdAt: new Date().toISOString(),
       inputs,
+      ...(attachments?.length ? { attachments } : {}),
       runner:    runnerName,
       model,
       target:    { repo: config.target?.repo, path: targetPath },
@@ -148,12 +151,12 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
    * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
    */
-  rerunFrom(stepId: string, prompt?: string): void {
+  rerunFrom(stepId: string, prompt?: string, attachments?: RunAttachment[]): void {
     const blocker = this.rerunBlocker(stepId);
 
     if (blocker) throw new RerunRejected(blocker);
     if (this.signal.aborted) throw new RerunRejected('the run is being cancelled');
-    this.#pendingRerun = { step: stepId, prompt };
+    this.#pendingRerun = { step: stepId, prompt, attachments };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
 
@@ -233,7 +236,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
   #startRerun(): Partial<HarnessGraphState> {
-    const { step: from, prompt } = this.#pendingRerun!;
+    const { step: from, prompt, attachments } = this.#pendingRerun!;
     const { steps, loop } = this.#config;
     const states = this.state.steps;
     const hasResult = (id: string) => (states[id].status === 'done' || states[id].status === 'skipped') && !!states[id].artifact;
@@ -254,6 +257,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
       this.state.inputs = prompt.trim() ? { ...rest, notes: prompt.trim() } : rest;
     }
+    if (attachments?.length) this.state.attachments = [...this.state.attachments || [], ...attachments];
     for (const id of rerun) Object.assign(states[id], { status: 'pending', attempts: 0, summary: undefined, error: undefined, warnings: undefined, finishedAt: undefined });
 
     // Restarting the loop target keeps the loop's last feedback for it.
@@ -303,6 +307,15 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const { notes } = this.state.inputs;
 
     if (notes) parts.push('## Developer prompt – follow it; it takes precedence over older instructions in upstream artifacts', '', notes, '');
+    if (this.state.attachments?.length) {
+      const formatSize = (n: number) => (n >= 1024 * 1024 ? `${ (n / 1024 / 1024).toFixed(1) } MB` : n >= 1024 ? `${ Math.round(n / 1024) } KB` : `${ n } B`);
+
+      parts.push(
+        '## Attached files', '',
+        'The developer attached these files to the prompt (stored in the run directory; read them as needed):', '',
+        ...this.state.attachments.map((f) => `- \`${ f.name }\` (${ f.type ? `${ f.type }, ` : '' }${ formatSize(f.size) }): \`${ this.#store.path(f.path) }\``), ''
+      );
+    }
     for (const d of this.#config.inputs || []) {
       const value = this.state.inputs[d.key];
 

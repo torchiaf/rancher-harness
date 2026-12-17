@@ -1,6 +1,6 @@
 {
   "name": "rancher-harness",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Rancher Harness: an AI harness (LangGraph orchestrator, specialised agents, skills, dashboard) for implementing Rancher",
   "type": "module",
   "license": "Apache-2.0",
@@ -34,6 +34,8 @@
     "build": "vite build --config dashboard/vite.config.ts",
     "dev:dashboard": "vite --config dashboard/vite.config.ts",
     "typecheck": "tsc --noEmit && vue-tsc -p dashboard/tsconfig.json",
+    "lint": "eslint --max-warnings 0 .",
+    "lint:fix": "eslint --fix .",
     "sync-theme": "node scripts/sync-rancher-theme.ts",
     "chart:values": "node src/cli.ts bundle --settings harness.settings.json --out chart.values.json",
     "bump": "scripts/bump.sh",
@@ -45,10 +47,16 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "jiti": "^2.7.0",
     "sass": "^1.108.2",
     "typescript": "~5.9",
+    "typescript-eslint": "^8.76.0",
     "vite": "^8.4.0",
     "vue": "^3.5.46",
+    "vue-eslint-parser": "^10.5.1",
     "vue-tsc": "^3.3.14"
   },
   "dependencies": {

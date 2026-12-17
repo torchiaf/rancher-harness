@@ -206,40 +206,138 @@ onBeforeUnmount(() => observer?.disconnect());
 </template>
 
 <style scoped>
-.graph-panel {
-  position: relative;
-  margin: 16px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--border-radius);
-  background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 20px 20px, var(--box-bg);
-}
-/* Outside the horizontally scrolling area, so the actions stay in the panel's top-right corner. */
-.graph-actions { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; gap: 8px; background: var(--box-bg); border-radius: var(--border-radius); }
-.graph-wrap { overflow-x: auto; padding: 20px 16px 64px; }
-.graph-actions + .graph-wrap { padding-top: 56px; }
-.graph-actions :slotted(.btn) { gap: 6px; }
-.graph-actions :slotted(.btn .label) { white-space: nowrap; }
-.canvas { --loop: color-mix(in srgb, var(--warning) 55%, var(--body-text)); position: relative; min-width: max-content; }
-.columns { position: relative; z-index: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 280px; gap: 56px; align-items: center; }
-.col { display: flex; flex-direction: column; gap: 20px; }
-.col.engine { gap: 8px; padding-left: 28px; border-left: 1px dashed var(--border); }
-.engine-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-.edges { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
-.edges path { fill: none; stroke: var(--input-border); stroke-width: 2; }
-.edges path.done { stroke: var(--success); }
-.edges path.active { stroke: var(--info); stroke-dasharray: 6 6; animation: flow 1s linear infinite; }
-.edges path.loop { stroke: var(--loop); stroke-dasharray: 5 5; }
-.edges path.loop.active { animation: flow .8s linear infinite; }
-.edges .arrow { fill: var(--input-border); stroke: none; }
-.edges .arrow-loop { fill: var(--loop); stroke: none; }
-.edges text {
-  fill: var(--body-text);
-  font-size: 12px;
-  font-weight: 700;
-  paint-order: stroke;
-  stroke: var(--box-bg);
-  stroke-width: 5px;
-  stroke-linejoin: round;
-}
-@keyframes flow { to { stroke-dashoffset: -24; } }
+  .graph-panel {
+    position: relative;
+    margin: 16px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 20px 20px, var(--box-bg);
+  }
+
+  /* Outside the horizontally scrolling area, so the actions stay in the panel's top-right corner. */
+  .graph-actions {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 2;
+    display: flex;
+    gap: 8px;
+    background: var(--box-bg);
+    border-radius: var(--border-radius);
+  }
+
+  .graph-wrap {
+    overflow-x: auto;
+    padding: 20px 16px 64px;
+  }
+
+  .graph-actions + .graph-wrap {
+    padding-top: 56px;
+  }
+
+  .graph-actions :slotted(.btn) {
+    gap: 6px;
+  }
+
+  .graph-actions :slotted(.btn .label) {
+    white-space: nowrap;
+  }
+
+  .canvas {
+    --loop: color-mix(in srgb, var(--warning) 55%, var(--body-text));
+
+    position: relative;
+    min-width: max-content;
+  }
+
+  .columns {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 280px;
+    gap: 56px;
+    align-items: center;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .col.engine {
+    gap: 8px;
+    padding-left: 28px;
+    border-left: 1px dashed var(--border);
+  }
+
+  .engine-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .edges {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .edges path {
+    fill: none;
+    stroke: var(--input-border);
+    stroke-width: 2;
+  }
+
+  .edges path.done {
+    stroke: var(--success);
+  }
+
+  .edges path.active {
+    stroke: var(--info);
+    stroke-dasharray: 6 6;
+    animation: flow 1s linear infinite;
+  }
+
+  .edges path.loop {
+    stroke: var(--loop);
+    stroke-dasharray: 5 5;
+  }
+
+  .edges path.loop.active {
+    animation: flow 0.8s linear infinite;
+  }
+
+  .edges .arrow {
+    fill: var(--input-border);
+    stroke: none;
+  }
+
+  .edges .arrow-loop {
+    fill: var(--loop);
+    stroke: none;
+  }
+
+  .edges text {
+    fill: var(--body-text);
+    font-size: 12px;
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--box-bg);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+  }
+
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -24;
+    }
+  }
 </style>

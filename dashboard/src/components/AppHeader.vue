@@ -97,46 +97,122 @@ defineEmits<{ navigate: [view: View]; newRun: [] }>();
 </template>
 
 <style scoped>
-.header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 56px;
-  padding: 0 16px;
-  background: var(--header-bg);
-  border-bottom: 1px solid var(--border);
-}
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    height: 56px;
+    padding: 0 16px;
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--border);
+  }
 
-.brand { display: flex; align-items: center; gap: 12px; flex-shrink: 0; color: var(--body-text); text-decoration: none; }
-.brand:hover { text-decoration: none; }
-.brand-home { display: flex; }
-.product-name, .product-name:hover { color: var(--body-text); text-decoration: none; }
-a.product-sub:hover { color: var(--link); text-decoration: underline; }
-.logo { height: 28px; }
-.product { display: flex; flex-direction: column; line-height: 1.2; }
-.product-name { font-family: var(--title-font-family); font-size: 18px; font-weight: 600; white-space: nowrap; }
-.product-sub { white-space: nowrap; }
-.product-sub { color: var(--muted); font-size: 12px; }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    color: var(--body-text);
+    text-decoration: none;
+  }
 
-.top-nav { display: flex; gap: 4px; flex: 1; margin-left: 12px; }
-.top-nav button {
-  display: inline-flex; align-items: center; gap: 8px;
-  height: 36px; padding: 0 12px; border: 0; border-radius: var(--border-radius);
-  background: transparent; color: var(--body-text); font: inherit; cursor: pointer;
-}
-.top-nav button:hover { background: var(--nav-hover); }
-.top-nav button.active { background: var(--category-active); color: var(--non-primary-text); font-weight: 700; }
+  .brand:hover {
+    text-decoration: none;
+  }
 
-.actions { display: flex; align-items: center; gap: 12px; }
+  .brand-home {
+    display: flex;
+  }
 
-@media (max-width: 1100px) {
-  .product-sub, .actions :deep(.theme-toggle span) { display: none; }
-  .header { gap: 12px; }
-}
-@media (max-width: 800px) {
-  .product-name, .top-nav button span { display: none; }
-}
+  .product-name,
+  .product-name:hover {
+    color: var(--body-text);
+    text-decoration: none;
+  }
+
+  a.product-sub:hover {
+    color: var(--link);
+    text-decoration: underline;
+  }
+
+  .logo {
+    height: 28px;
+  }
+
+  .product {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+
+  .product-name {
+    font-family: var(--title-font-family);
+    font-size: 18px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .product-sub {
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .top-nav {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+    margin-left: 12px;
+  }
+
+  .top-nav button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--border-radius);
+    background: transparent;
+    color: var(--body-text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .top-nav button:hover {
+    background: var(--nav-hover);
+  }
+
+  .top-nav button.active {
+    background: var(--category-active);
+    color: var(--non-primary-text);
+    font-weight: 700;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  @media (width <= 1100px) {
+    .product-sub,
+    .actions :deep(.theme-toggle span) {
+      display: none;
+    }
+
+    .header {
+      gap: 12px;
+    }
+  }
+
+  @media (width <= 800px) {
+    .product-name,
+    .top-nav button span {
+      display: none;
+    }
+  }
 </style>

@@ -239,20 +239,50 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
-.modal {
-  width: min(600px, 94vw);
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--border-radius);
-  background: var(--modal-bg);
-  color: var(--body-text);
-  box-shadow: 0 8px 32px var(--shadow);
-}
-.modal::backdrop { background: var(--overlay-bg); }
-form { display: flex; flex-direction: column; gap: 14px; }
-h2 { display: flex; align-items: center; gap: 10px; }
-p { margin: 0; }
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
-.icon-error { margin-right: 4px; }
+  .modal {
+    width: min(600px, 94vw);
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--modal-bg);
+    color: var(--body-text);
+    box-shadow: 0 8px 32px var(--shadow);
+  }
+
+  .modal::backdrop {
+    background: var(--overlay-bg);
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  .icon-error {
+    margin-right: 4px;
+  }
 </style>

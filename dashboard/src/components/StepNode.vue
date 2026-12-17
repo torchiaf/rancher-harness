@@ -138,59 +138,180 @@ onBeforeUnmount(() => observer?.disconnect());
 </template>
 
 <style scoped>
-.node {
-  display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border); border-radius: var(--border-radius);
-  background: var(--body-bg); color: var(--body-text);
-  font: inherit; text-align: left; cursor: pointer;
-  box-shadow: 0 1px 3px var(--shadow);
-  transition: border-color .15s, box-shadow .15s, transform .15s;
-}
-.node:hover { transform: translateY(-1px); border-color: var(--primary); }
-.node:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.node.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
-.node.running { border-color: var(--info); box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg); }
-.node.done { border-left: 4px solid var(--success); }
-.node.failed { border-left: 4px solid var(--error); }
-.node.cancelled { border-left: 4px solid var(--warning); }
-.node.skipped { opacity: .65; border-style: dashed; }
-/* Built-in steps of the engine: discreet until they run, are picked or hovered. */
-.head { display: flex; align-items: center; gap: 10px; }
-.node-icon { font-size: 20px; color: var(--primary); }
-.running .node-icon { color: var(--info); }
-.title { flex: 1; font-family: var(--title-font-family); font-size: 15px; font-weight: 600; }
-.id { color: var(--muted); font-size: 11px; }
-.summary {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  min-height: 34px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.summary.expanded { display: block; -webkit-line-clamp: unset; line-clamp: none; max-height: 240px; overflow-y: auto; }
-/* Shown on hover/focus. */
-.rerun {
-  display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; padding: 0;
-  border: 0; border-radius: var(--border-radius); background: none; color: var(--muted); cursor: pointer;
-  opacity: 0; transition: opacity .15s, color .15s, background-color .15s;
-}
-.node:hover .rerun, .node:focus-within .rerun { opacity: 1; }
-.rerun:hover:not(:disabled) { color: var(--primary); background: var(--tertiary); }
-.rerun:focus-visible { opacity: 1; outline: 2px solid var(--primary); }
-.rerun:disabled { cursor: not-allowed; opacity: .35; }
-.node:not(:hover):not(:focus-within) .rerun:disabled { opacity: 0; }
-.toggle {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px;
-  margin-top: -2px; padding: 0; border: 0; background: none;
-  color: var(--link); font: inherit; font-size: 12px; cursor: pointer;
-}
-.toggle:hover { text-decoration: underline; }
-.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; }
-.badges { display: inline-flex; gap: 4px; }
+  .node {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--body-bg);
+    color: var(--body-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 1px 3px var(--shadow);
+    transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  }
+
+  .node:hover {
+    transform: translateY(-1px);
+    border-color: var(--primary);
+  }
+
+  .node:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .node.selected {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+
+  .node.running {
+    border-color: var(--info);
+    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg);
+  }
+
+  .node.done {
+    border-left: 4px solid var(--success);
+  }
+
+  .node.failed {
+    border-left: 4px solid var(--error);
+  }
+
+  .node.cancelled {
+    border-left: 4px solid var(--warning);
+  }
+
+  .node.skipped {
+    opacity: 0.65;
+    border-style: dashed;
+  }
+
+  /* Built-in steps of the engine: discreet until they run, are picked or hovered. */
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .node-icon {
+    font-size: 20px;
+    color: var(--primary);
+  }
+
+  .running .node-icon {
+    color: var(--info);
+  }
+
+  .title {
+    flex: 1;
+    font-family: var(--title-font-family);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .id {
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    min-height: 34px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .summary.expanded {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: none;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+
+  /* Shown on hover/focus. */
+  .rerun {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin: -4px -6px -4px 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--border-radius);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s, color 0.15s, background-color 0.15s;
+  }
+
+  .node:hover .rerun,
+  .node:focus-within .rerun {
+    opacity: 1;
+  }
+
+  .rerun:hover:not(:disabled) {
+    color: var(--primary);
+    background: var(--tertiary);
+  }
+
+  .rerun:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--primary);
+  }
+
+  .rerun:disabled {
+    cursor: not-allowed;
+    opacity: 0.35;
+  }
+
+  .node:not(:hover, :focus-within) .rerun:disabled {
+    opacity: 0;
+  }
+
+  .toggle {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: -2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .toggle:hover {
+    text-decoration: underline;
+  }
+
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .badges {
+    display: inline-flex;
+    gap: 4px;
+  }
 </style>

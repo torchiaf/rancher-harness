@@ -187,22 +187,85 @@ onMounted(load);
 </template>
 
 <style scoped>
-.state { max-width: 1000px; }
-.masthead { padding-bottom: 16px; margin-bottom: 16px; }
-.masthead h1 { display: flex; align-items: center; gap: 10px; }
-.masthead p { margin: 8px 0 0; }
-.section { padding: 16px 20px; }
-.docs { list-style: none; margin: 0 0 12px; padding: 0; }
-.docs li { padding: 8px 0; }
-.docs li + li { border-top: 1px solid var(--border); }
-.docs summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
-.doc {
-  margin: 8px 0 0; padding: 12px 14px; max-height: 360px; overflow: auto;
-  background: var(--yaml-editor-bg); color: var(--body-text); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
-}
-.actions { display: flex; align-items: center; gap: 10px; }
-.actions .disabled { pointer-events: none; opacity: .5; }
-.saved { color: var(--success); }
-.replace { margin: 8px 0; padding-left: 20px; }
-.replace li { display: flex; gap: 10px; }
+  .state {
+    max-width: 1000px;
+  }
+
+  .masthead {
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+
+  .masthead h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .masthead p {
+    margin: 8px 0 0;
+  }
+
+  .section {
+    padding: 16px 20px;
+  }
+
+  .docs {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+  }
+
+  .docs li {
+    padding: 8px 0;
+  }
+
+  .docs li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .docs summary {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .doc {
+    margin: 8px 0 0;
+    padding: 12px 14px;
+    max-height: 360px;
+    overflow: auto;
+    background: var(--yaml-editor-bg);
+    color: var(--body-text);
+    font-size: 12.5px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .actions .disabled {
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  .saved {
+    color: var(--success);
+  }
+
+  .replace {
+    margin: 8px 0;
+    padding-left: 20px;
+  }
+
+  .replace li {
+    display: flex;
+    gap: 10px;
+  }
 </style>

@@ -144,15 +144,70 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
 </template>
 
 <style scoped>
-.masthead { padding-bottom: 16px; margin-bottom: 16px; }
-.masthead h1 { display: flex; align-items: center; gap: 10px; }
-.masthead p { margin: 8px 0 0; }
-.pipeline { padding: 16px; }
-.pipeline + .pipeline { margin-top: 16px; }
-h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
-.sortable-table { width: 100%; margin-top: 12px; border-collapse: collapse; }
-.sortable-table th { padding: 8px 10px; background: var(--sortable-table-header-bg); color: var(--muted); font-size: 12px; text-align: left; text-transform: uppercase; }
-.sortable-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.sortable-table tr:hover td { background: var(--sortable-table-hover-bg); }
+  .masthead {
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+
+  .masthead h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .masthead p {
+    margin: 8px 0 0;
+  }
+
+  .pipeline {
+    padding: 16px;
+  }
+
+  .pipeline + .pipeline {
+    margin-top: 16px;
+  }
+
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  .sortable-table {
+    width: 100%;
+    margin-top: 12px;
+    border-collapse: collapse;
+  }
+
+  .sortable-table th {
+    padding: 8px 10px;
+    background: var(--sortable-table-header-bg);
+    color: var(--muted);
+    font-size: 12px;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  .sortable-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sortable-table tbody tr:last-child td {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .sortable-table tr:hover td {
+    background: var(--sortable-table-hover-bg);
+  }
 </style>

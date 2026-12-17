@@ -111,10 +111,35 @@ function onInput(e: Event): void {
 </template>
 
 <style scoped>
-.env-field { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; align-items: center; }
-.labeled-input label { display: flex; align-items: center; gap: 6px; }
-.labeled-input.removed input { text-decoration: line-through; }
-.actions { display: flex; }
-.required { color: var(--warning); border-color: var(--warning); }
-.help { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+  .env-field {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 6px;
+    align-items: center;
+  }
+
+  .labeled-input label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .labeled-input.removed input {
+    text-decoration: line-through;
+  }
+
+  .actions {
+    display: flex;
+  }
+
+  .required {
+    color: var(--warning);
+    border-color: var(--warning);
+  }
+
+  .help {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 12px;
+  }
 </style>

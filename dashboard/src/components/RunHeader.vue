@@ -130,25 +130,116 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
 </template>
 
 <style scoped>
-.masthead { display: grid; grid-template-columns: 1fr auto; gap: 12px 16px; padding-bottom: 16px; border-bottom: 0 solid var(--border); }
-h1 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-h1 a { color: var(--body-text); }
-.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 8px; color: var(--muted); font-size: 13px; }
-.meta span, .meta a { display: inline-flex; align-items: center; gap: 6px; }
-.banner { grid-column: 1 / -1; margin: 0; }
-.masthead.with-banner { padding-bottom: 0; }
-.side { display: flex; align-items: center; gap: 20px; }
-.status { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.elapsed { display: flex; align-items: center; gap: 8px; font-family: var(--title-font-family); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.iterations { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.iter {
-  display: grid; place-items: center; width: 26px; height: 26px;
-  border: 2px solid var(--border); border-radius: 50%;
-  color: var(--muted); font-size: 12px; font-weight: 700;
-}
-.iter.used { border-color: var(--warning); color: var(--body-text); }
-.iter.current { border-color: var(--primary); color: var(--primary); box-shadow: 0 0 0 3px var(--tertiary); }
-.iter.passed { border-color: var(--success); background: var(--success); color: #fff; }
-.iter.failed, .iter.cancelled { border-color: var(--error); color: var(--error); }
-.icon-error { margin-right: 4px; }
+  .masthead {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 16px;
+    padding-bottom: 16px;
+    border-bottom: 0 solid var(--border);
+  }
+
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  h1 a {
+    color: var(--body-text);
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .meta span,
+  .meta a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .banner {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .masthead.with-banner {
+    padding-bottom: 0;
+  }
+
+  .side {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+  }
+
+  .elapsed {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--title-font-family);
+    font-size: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .iterations {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .iter {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 2px solid var(--border);
+    border-radius: 50%;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .iter.used {
+    border-color: var(--warning);
+    color: var(--body-text);
+  }
+
+  .iter.current {
+    border-color: var(--primary);
+    color: var(--primary);
+    box-shadow: 0 0 0 3px var(--tertiary);
+  }
+
+  .iter.passed {
+    border-color: var(--success);
+    background: var(--success);
+    color: #fff;
+  }
+
+  .iter.failed,
+  .iter.cancelled {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .icon-error {
+    margin-right: 4px;
+  }
 </style>

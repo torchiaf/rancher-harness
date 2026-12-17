@@ -589,44 +589,221 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 </template>
 
 <style scoped>
-.settings { max-width: 1000px; }
-.masthead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 0 solid var(--border); }
-.masthead h1, h2 { display: flex; align-items: center; gap: 10px; }
-.masthead p { margin: 8px 0 0; }
-.banner { margin-bottom: 16px; }
-.section { padding: 16px 20px; margin-bottom: 16px; }
-.section h2 { font-size: 16px; margin-bottom: 8px; }
-.section > p { margin: 0 0 12px; }
-.grid-3 { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 14px; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
-.grid-custom { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; align-items: center; }
-.env-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
-.mcp-list { list-style: none; margin: 0; padding: 0; }
-.mcp-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
-.mcp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcp-actions { display: flex; gap: 8px; }
-.mcp-error { flex-basis: 100%; }
-.mcp-env { flex-basis: 100%; margin: 4px 0 0; }
-.mcp-users { flex-basis: 100%; font-size: 12px; margin-top: -6px; }
-.tag.ok { background: var(--success-banner-bg); color: var(--success); }
-.tag.off { background: var(--warning-banner-bg); color: var(--warning); }
-.command { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--border-radius); background: var(--yaml-editor-bg); font-size: 12px; }
-.command code { word-break: break-all; }
-.test-row { display: flex; gap: 10px; }
-.result { margin-top: 12px; }
-.checks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.checks li { display: flex; align-items: center; gap: 8px; }
-.checks .ok i { color: var(--success); }
-.checks .ko { color: var(--error); }
-pre { margin: 8px 0 0; padding: 10px 12px; max-height: 200px; overflow: auto; border-radius: var(--border-radius); background: var(--yaml-editor-bg); white-space: pre-wrap; }
-.icon-error { margin-right: 4px; }
-.save-bar {
-  position: sticky; bottom: 0; z-index: 2;
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 0; border-top: 0 solid var(--border); background: var(--body-bg);
-}
-.save-bar .banner { margin: 0; }
-.saved { color: var(--success); display: inline-flex; align-items: center; gap: 6px; }
-.spacer { flex: 1; }
-@media (max-width: 900px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
+  .settings {
+    max-width: 1000px;
+  }
+
+  .masthead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom: 0 solid var(--border);
+  }
+
+  .masthead h1,
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .masthead p {
+    margin: 8px 0 0;
+  }
+
+  .banner {
+    margin-bottom: 16px;
+  }
+
+  .section {
+    padding: 16px 20px;
+    margin-bottom: 16px;
+  }
+
+  .section h2 {
+    font-size: 16px;
+    margin-bottom: 8px;
+  }
+
+  .section > p {
+    margin: 0 0 12px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 14px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .grid-custom {
+    display: grid;
+    grid-template-columns: 1fr 2fr auto;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .env-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .mcp-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .mcp-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .mcp-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mcp-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .mcp-error {
+    flex-basis: 100%;
+  }
+
+  .mcp-env {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+  }
+
+  .mcp-users {
+    flex-basis: 100%;
+    font-size: 12px;
+    margin-top: -6px;
+  }
+
+  .tag.ok {
+    background: var(--success-banner-bg);
+    color: var(--success);
+  }
+
+  .tag.off {
+    background: var(--warning-banner-bg);
+    color: var(--warning);
+  }
+
+  .command {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: var(--border-radius);
+    background: var(--yaml-editor-bg);
+    font-size: 12px;
+  }
+
+  .command code {
+    word-break: break-all;
+  }
+
+  .test-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .result {
+    margin-top: 12px;
+  }
+
+  .checks {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .checks li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .checks .ok i {
+    color: var(--success);
+  }
+
+  .checks .ko {
+    color: var(--error);
+  }
+
+  pre {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    max-height: 200px;
+    overflow: auto;
+    border-radius: var(--border-radius);
+    background: var(--yaml-editor-bg);
+    white-space: pre-wrap;
+  }
+
+  .icon-error {
+    margin-right: 4px;
+  }
+
+  .save-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 0;
+    border-top: 0 solid var(--border);
+    background: var(--body-bg);
+  }
+
+  .save-bar .banner {
+    margin: 0;
+  }
+
+  .saved {
+    color: var(--success);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  @media (width <= 900px) {
+    .grid-3,
+    .grid-2 {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>

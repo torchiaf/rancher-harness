@@ -498,20 +498,95 @@ function centerPanel(e: MouseEvent): void {
 </template>
 
 <style scoped>
-.restart-banner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; border-radius: 0; }
-.restart-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--overlay-bg); }
-.restart-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 36px; text-align: center; }
-.restart-box > i { font-size: 32px; color: var(--primary); }
-.restart-box h2 { margin: 0; }
-.restart-box p { margin: 0; }
-.layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: calc(100vh - 56px); }
-@media (max-width: 900px) { .layout { grid-template-columns: 200px minmax(0, 1fr); } .main { padding: 16px; } }
-.main { padding: 20px 24px 40px; }
-.main > .banner { margin-bottom: 16px; }
-.empty { max-width: 520px; margin: 12vh auto; text-align: center; }
-.empty-logo { height: 72px; margin: 0 auto 16px; }
-.empty p { margin: 12px 0 20px; }
-.btn.btn-sm.role-danger { margin-right: 8px; }
-.btn.btn-sm.role-secondary { margin-right: 8px; }
-.icon-error { margin-right: 4px; }
+  .restart-banner {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 0;
+  }
+
+  .restart-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    background: var(--overlay-bg);
+  }
+
+  .restart-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px 36px;
+    text-align: center;
+  }
+
+  .restart-box > i {
+    font-size: 32px;
+    color: var(--primary);
+  }
+
+  .restart-box h2 {
+    margin: 0;
+  }
+
+  .restart-box p {
+    margin: 0;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    min-height: calc(100vh - 56px);
+  }
+
+  @media (width <= 900px) {
+    .layout {
+      grid-template-columns: 200px minmax(0, 1fr);
+    }
+
+    .main {
+      padding: 16px;
+    }
+  }
+
+  .main {
+    padding: 20px 24px 40px;
+  }
+
+  .main > .banner {
+    margin-bottom: 16px;
+  }
+
+  .empty {
+    max-width: 520px;
+    margin: 12vh auto;
+    text-align: center;
+  }
+
+  .empty-logo {
+    height: 72px;
+    margin: 0 auto 16px;
+  }
+
+  .empty p {
+    margin: 12px 0 20px;
+  }
+
+  .btn.btn-sm.role-danger {
+    margin-right: 8px;
+  }
+
+  .btn.btn-sm.role-secondary {
+    margin-right: 8px;
+  }
+
+  .icon-error {
+    margin-right: 4px;
+  }
 </style>

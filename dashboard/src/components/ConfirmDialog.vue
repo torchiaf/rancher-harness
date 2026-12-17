@@ -55,23 +55,61 @@ watch(() => props.open, (open) => (open ? dialog.value?.showModal() : dialog.val
 </template>
 
 <style scoped>
-.modal {
-  width: min(480px, 94vw);
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--border-radius);
-  background: var(--modal-bg);
-  color: var(--body-text);
-  box-shadow: 0 8px 32px var(--shadow);
-}
-.modal::backdrop { background: var(--overlay-bg); }
-h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-h2 i { color: var(--error); }
-.body { color: var(--body-text); line-height: 1.5; }
-.body :deep(code) { word-break: break-all; }
-.banner { margin-top: 12px; }
-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
-.role-danger-solid { background: var(--error); color: #fff; }
-.role-danger-solid:hover:not(:disabled) { filter: brightness(1.1); }
-.icon-error { margin-right: 4px; }
+  .modal {
+    width: min(480px, 94vw);
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--modal-bg);
+    color: var(--body-text);
+    box-shadow: 0 8px 32px var(--shadow);
+  }
+
+  .modal::backdrop {
+    background: var(--overlay-bg);
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  h2 i {
+    color: var(--error);
+  }
+
+  .body {
+    color: var(--body-text);
+    line-height: 1.5;
+  }
+
+  .body :deep(code) {
+    word-break: break-all;
+  }
+
+  .banner {
+    margin-top: 12px;
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .role-danger-solid {
+    background: var(--error);
+    color: #fff;
+  }
+
+  .role-danger-solid:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
+
+  .icon-error {
+    margin-right: 4px;
+  }
 </style>

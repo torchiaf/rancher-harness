@@ -47,28 +47,39 @@ const options: { value: ThemePref; icon: string; label: string }[] = [
 </template>
 
 <style scoped>
-.theme-toggle {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--border-radius);
-  overflow: hidden;
-}
+  .theme-toggle {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    overflow: hidden;
+  }
 
-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  text-transform: capitalize;
-  cursor: pointer;
-}
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    text-transform: capitalize;
+    cursor: pointer;
+  }
 
-button + button { border-left: 1px solid var(--border); }
-button:hover { color: var(--body-text); background: var(--nav-hover); }
-button.active { background: var(--tertiary); color: var(--on-tertiary); font-weight: 700; }
+  button + button {
+    border-left: 1px solid var(--border);
+  }
+
+  button:hover {
+    color: var(--body-text);
+    background: var(--nav-hover);
+  }
+
+  button.active {
+    background: var(--tertiary);
+    color: var(--on-tertiary);
+    font-weight: 700;
+  }
 </style>

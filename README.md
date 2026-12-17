@@ -32,7 +32,7 @@ Development:
 ```bash
 npm test                 # engine (on the test-only pipeline in test/fixtures/pipeline), settings, dashboard API, bundled tools
 npm run typecheck        # tsc (backend) + vue-tsc (dashboard)
-npm run lint             # ESLint with rancher-ai-ui's rules (eslint.config.mts); npm run lint:fix fixes what it can
+npm run lint             # ESLint with rancher-ai-ui's rules (eslint.config.mts) + Stylelint on the dashboard's CSS (.stylelintrc.json); npm run lint:fix fixes what it can
 npm run build            # build the Vue dashboard into dashboard/dist
 npm run demo             # build + simulated run of the config's `demo` block + live dashboard on :4848
 ```

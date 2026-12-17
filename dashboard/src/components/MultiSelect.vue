@@ -77,16 +77,63 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
 </template>
 
 <style scoped>
-.multi-select { position: relative; }
-.trigger { width: 100%; color: var(--input-text); font: inherit; text-align: left; cursor: pointer; }
-.label { color: var(--muted); font-size: 12px; }
-.value { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu {
-  position: absolute; z-index: 10; right: 0; bottom: calc(100% + 4px); left: 0; max-height: 260px; overflow: auto;
-  margin: 0; padding: 6px 0; border: 1px solid var(--border); border-radius: var(--border-radius);
-  background: var(--dropdown-bg); box-shadow: 0 4px 16px var(--shadow); list-style: none;
-}
-.menu label { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--input-text); cursor: pointer; }
-.menu label:hover { background: var(--sortable-table-hover-bg); }
+  .multi-select {
+    position: relative;
+  }
+
+  .trigger {
+    width: 100%;
+    color: var(--input-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .label {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .value {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .menu {
+    position: absolute;
+    z-index: 10;
+    right: 0;
+    bottom: calc(100% + 4px);
+    left: 0;
+    max-height: 260px;
+    overflow: auto;
+    margin: 0;
+    padding: 6px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--dropdown-bg);
+    box-shadow: 0 4px 16px var(--shadow);
+    list-style: none;
+  }
+
+  .menu label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    color: var(--input-text);
+    cursor: pointer;
+  }
+
+  .menu label:hover {
+    background: var(--sortable-table-hover-bg);
+  }
 </style>

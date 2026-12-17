@@ -299,42 +299,170 @@ function scrollToBottom(): void {
 </template>
 
 <style scoped>
-.detail { overflow: hidden; }
-.detail-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 60px; box-sizing: border-box; }
-.detail-head h3 { display: flex; align-items: center; gap: 8px; }
-.head-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.iteration { padding: 4px 8px; border: 1px solid var(--input-border); border-radius: var(--border-radius); background: var(--input-bg); color: var(--input-text); font: inherit; }
-.tabs { padding: 0 8px; }
-.body { position: relative; }
-.to-bottom {
-  position: absolute; right: 20px; bottom: 16px;
-  display: flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer;
-  border: 1px solid var(--border); background: var(--body-bg); color: var(--body-text);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); opacity: 0.85;
-}
-.to-bottom:hover { opacity: 1; border-color: var(--body-text); }
-/* Every tab body has the same fixed height and scrolls inside: switching tabs or loading content
+  .detail {
+    overflow: hidden;
+  }
+
+  .detail-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    min-height: 60px;
+    box-sizing: border-box;
+  }
+
+  .detail-head h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .head-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .iteration {
+    padding: 4px 8px;
+    border: 1px solid var(--input-border);
+    border-radius: var(--border-radius);
+    background: var(--input-bg);
+    color: var(--input-text);
+    font: inherit;
+  }
+
+  .tabs {
+    padding: 0 8px;
+  }
+
+  .body {
+    position: relative;
+  }
+
+  .to-bottom {
+    position: absolute;
+    right: 20px;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--body-bg);
+    color: var(--body-text);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 30%);
+    opacity: 0.85;
+  }
+
+  .to-bottom:hover {
+    opacity: 1;
+    border-color: var(--body-text);
+  }
+
+  /* Every tab body has the same fixed height and scrolls inside: switching tabs or loading content
    never changes the page height, so the page does not jump. */
-.terminal, .code, .timeline, .markdown { height: 440px; overflow: auto; box-sizing: border-box; }
-.terminal, .code {
-  margin: 0; padding: 14px 16px;
-  background: var(--yaml-editor-bg); color: var(--body-text);
-  font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
-}
-.terminal .ok { color: var(--success); }
-.terminal .ko { color: var(--error); }
-.terminal .cmd { color: var(--link); }
-.terminal .dim, .dim { color: var(--muted); }
-.timeline { list-style: none; margin: 0; padding: 8px 16px; font-size: 13px; }
-.timeline li { display: grid; grid-template-columns: 90px 50px 200px 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.type { font-weight: 700; }
-.type.ok { color: var(--success); }
-.type.ko { color: var(--error); }
-.type.loop { color: var(--on-tertiary); }
-.markdown { padding: 16px 20px; }
-.markdown :deep(table) { width: 100%; border-collapse: collapse; margin-top: 8px; }
-.markdown :deep(th) { background: var(--sortable-table-header-bg); text-align: left; }
-.markdown :deep(td), .markdown :deep(th) { padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.markdown :deep(tr:hover td) { background: var(--sortable-table-hover-bg); }
+  .terminal,
+  .code,
+  .timeline,
+  .markdown {
+    height: 440px;
+    overflow: auto;
+    box-sizing: border-box;
+  }
+
+  .terminal,
+  .code {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--yaml-editor-bg);
+    color: var(--body-text);
+    font-size: 12.5px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .terminal .ok {
+    color: var(--success);
+  }
+
+  .terminal .ko {
+    color: var(--error);
+  }
+
+  .terminal .cmd {
+    color: var(--link);
+  }
+
+  .terminal .dim,
+  .dim {
+    color: var(--muted);
+  }
+
+  .timeline {
+    list-style: none;
+    margin: 0;
+    padding: 8px 16px;
+    font-size: 13px;
+  }
+
+  .timeline li {
+    display: grid;
+    grid-template-columns: 90px 50px 200px 1fr;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .type {
+    font-weight: 700;
+  }
+
+  .type.ok {
+    color: var(--success);
+  }
+
+  .type.ko {
+    color: var(--error);
+  }
+
+  .type.loop {
+    color: var(--on-tertiary);
+  }
+
+  .markdown {
+    padding: 16px 20px;
+  }
+
+  .markdown :deep(table) {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+  }
+
+  .markdown :deep(th) {
+    background: var(--sortable-table-header-bg);
+    text-align: left;
+  }
+
+  .markdown :deep(td),
+  .markdown :deep(th) {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .markdown :deep(tr:last-child td) {
+    border-bottom: 0;
+  }
+
+  .markdown :deep(tr:hover td) {
+    background: var(--sortable-table-hover-bg);
+  }
 </style>

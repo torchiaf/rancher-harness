@@ -177,21 +177,57 @@ function remove(index: number): void {
 </template>
 
 <style scoped>
-.prompt-field { display: flex; flex-direction: column; gap: 8px; }
-.attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.attach-btn:not(:hover) { background: transparent; }
-.file-input { display: none; }
-.file-tag { gap: 4px; max-width: 100%; padding-right: 4px; }
-.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
-.file-remove {
-  border: 0;
-  padding: 0 2px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-}
-.file-remove:hover { color: var(--error); }
-.file-error { margin: 0; color: var(--error); font-size: 12px; }
+  .prompt-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .attach-btn:not(:hover) {
+    background: transparent;
+  }
+
+  .file-input {
+    display: none;
+  }
+
+  .file-tag {
+    gap: 4px;
+    max-width: 100%;
+    padding-right: 4px;
+  }
+
+  .file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+
+  .file-remove {
+    border: 0;
+    padding: 0 2px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .file-remove:hover {
+    color: var(--error);
+  }
+
+  .file-error {
+    margin: 0;
+    color: var(--error);
+    font-size: 12px;
+  }
 </style>

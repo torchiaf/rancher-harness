@@ -163,6 +163,19 @@ export class HarnessCli {
       console.log(`✔ ${ name } disconnected`);
     });
 
+    const memory = program.command('memory').description('cross-run pipeline memory (ConfigMap in-cluster, harness.memory.json locally)');
+
+    memory.command('list').description('list stored memory entries').action(async() => {
+      const entries = await this.runs.memory.read();
+
+      if (!entries.length) return console.log('No memory entries yet.');
+      for (const e of entries) console.log(`[${ e.id }] (${ e.category }) ${ e.summary }${ e.detail ? ` — ${ e.detail }` : '' }`);
+    });
+    memory.command('clear').description('remove all stored memory entries').action(async() => {
+      await this.runs.memory.clear();
+      console.log('✔ Memory cleared');
+    });
+
     program.command('agents').alias('harnesses').description('list the agents and their skills').action(() => this.agents());
 
     program

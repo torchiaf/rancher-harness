@@ -144,7 +144,14 @@ helm upgrade harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y
 With `RANCHER_HARNESS_SETTINGS_BACKEND=kubernetes` (set by the chart), settings saved in the dashboard or with
 `npm run settings -- set` are written to the settings ConfigMap or Secret – a variable a runner, agent or MCP server
 declares `secret` (or whose name looks like a token or password) goes to the Secret. Edits made in Rancher reach new runs
-within 15 seconds. A Role lets the pod `get`/`patch` exactly these two objects.
+within 15 seconds. A Role lets the pod `get`/`patch` exactly these objects and the memory ConfigMap.
+
+**Cross-run memory.** Built into the engine, so every pipeline uses it without config changes: when a run finishes, the
+orchestrator extracts short entries (developer prompts and rerun prompts, decisions recorded in artifacts, failure
+pitfalls and a concise run outcome) and saves them to the `<release>-memory` ConfigMap (`entries.json`, kept across
+`helm upgrade`, or `memory.existingConfigMap` to survive `helm uninstall`; locally `harness.memory.json` beside the
+settings file, or `$RANCHER_HARNESS_MEMORY_FILE`). Subsequent runs automatically inject those entries into agent
+prompts.
 
 **One checkout per run.** In the cluster (`workspaces.perRun`, on by default) each run works in its own `git worktree`
 of the target checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
@@ -167,7 +174,7 @@ do elsewhere in the cluster; none by default.
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
 `RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
-`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
+`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_MEMORY_CONFIGMAP` / `_FILE`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
 (the folder of the per-run worktrees). `GET /healthz` answers probes.
 
 ## API for other agents (REST + MCP)
@@ -266,6 +273,7 @@ node src/cli.ts rerun <run-id> --from <step> [--prompt <text>] [--verbose]
 node src/cli.ts delete <run-id>... [--force] | --finished
 node src/cli.ts agents
 node src/cli.ts mcp list | login <server> | logout <server>
+node src/cli.ts memory list | clear
 node src/cli.ts install --target <repo> [--force]
 node src/cli.ts settings [show|init|set|unset|test] [--live]
 node src/cli.ts prepare                       # clone the config's target.repo when the target checkout is missing

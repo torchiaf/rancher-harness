@@ -1,0 +1,19 @@
+{{- /*
+Cross-run memory (`entries.json`), read and written by the harness through the Kubernetes API. Existing entries are
+kept across `helm upgrade`. With memory.existingConfigMap the harness uses that ConfigMap instead (the Role grants
+access to it).
+*/ -}}
+{{- if not .Values.memory.existingConfigMap }}
+{{- $name := include "rancher-harness.memoryConfigMap" . }}
+{{- $data := deepCopy ((lookup "v1" "ConfigMap" .Release.Namespace $name).data | default dict) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := $data }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}

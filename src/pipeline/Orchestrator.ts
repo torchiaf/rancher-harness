@@ -5,8 +5,10 @@ import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError } from '../errors.ts';
 import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
+import { MemoryExtractor } from './MemoryExtractor.ts';
 import { downstream } from './dag.ts';
 import { HARNESS_HOME } from '../paths.ts';
+import { MemoryStore, type MemoryEntry } from '../storage/MemoryStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
   Agent, Artifact, Feedback, HarnessConfig, Limits, RunEvent, RunInputs, Runner, RunState, RunStatus,
@@ -30,6 +32,8 @@ export interface OrchestratorOptions {
   disabled?: string[];
   /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished. */
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
+  /** Persistent cross-run memory: loaded into agent prompts at start and updated when the run finishes. */
+  memory?: MemoryStore;
 }
 
 interface PendingRerun { step: string; prompt?: string }
@@ -70,10 +74,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
 
   readonly #lifecycle: NonNullable<OrchestratorOptions['lifecycle']>;
+  readonly #memory?: MemoryStore;
+  #memoryEntries: MemoryEntry[] = [];
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {} }: OrchestratorOptions) {
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
+    this.#memory = memory;
     this.#config = config;
     this.#store = store;
     this.#runner = runner;
@@ -168,6 +175,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       // One graph invocation per pass; a rerun request aborts the pass and starts the next one.
       for (;;) {
         if (this.#pendingRerun) input = this.#startRerun();
+        if (this.#memory) {
+          const all = await this.#memory.read().catch(() => []);
+
+          this.#memoryEntries = all.filter((e) => e.sourceRun !== this.state.id);
+        }
         this.#pass = new AbortController();
         try {
           final = await this.graph.invoke(input, {
@@ -199,6 +211,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     } finally {
       clearTimeout(runTimer);
       clearInterval(cancelPoll);
+    }
+    if (this.#memory && this.state.status !== 'cancelled') {
+      const entries = MemoryExtractor.extract(this.state, (rel) => this.#readOptionalArtifact(rel));
+
+      await this.#memory.record(entries).catch(() => {});
     }
     await this.#lifecycle.afterRun?.(this.state).catch(() => {});
 
@@ -291,6 +308,16 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
       if (!value?.length) continue;
       parts.push(`## Run input: ${ d.label } (\`${ d.key }\`)`, '', ...(Array.isArray(value) ? value.map((v) => `- ${ v }`) : [value]), '');
+    }
+
+    const memoryText = MemoryStore.formatForPrompt(this.#memoryEntries);
+
+    if (memoryText) {
+      parts.push(
+        '## Pipeline memory (from previous runs)', '',
+        'Short lessons, user decisions and pitfalls recorded from earlier runs. Apply what is relevant; the developer prompt and current task inputs take precedence if anything conflicts.', '',
+        memoryText, ''
+      );
     }
 
     if (ctx.context.length) {
@@ -545,6 +572,16 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       return JSON.parse(fs.readFileSync(file, 'utf8')) as Artifact;
     } catch (e) {
       throw new StepError(`artifact ${ file } is not valid JSON: ${ (e as Error).message }`);
+    }
+  }
+
+  #readOptionalArtifact(rel: string): Artifact | null {
+    try {
+      const file = this.#store.path(rel);
+
+      return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Artifact : null;
+    } catch {
+      return null;
     }
   }
 

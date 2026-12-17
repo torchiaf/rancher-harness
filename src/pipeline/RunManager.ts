@@ -12,6 +12,7 @@ import { McpOAuth } from '../oauth/McpOAuth.ts';
 import type { AgentScope } from '../settings/AgentScope.ts';
 import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
 import { StepSwitches } from './StepSwitches.ts';
+import { MemoryStore } from '../storage/MemoryStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type { HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
 
@@ -47,6 +48,8 @@ export interface RunManagerOptions {
   runnerFor?: (name: string, settings: Settings) => Runner;
   /** MCP OAuth sign-ins; default: `harness.oauth.json` next to the settings file. */
   oauth?: McpOAuth;
+  /** Cross-run memory store; default: Kubernetes ConfigMap in-cluster, `harness.memory.json` beside settings locally. */
+  memory?: MemoryStore;
 }
 
 /** Starts pipeline runs with the current settings and tracks the ones executing in this process. */
@@ -56,13 +59,14 @@ export class RunManager {
   readonly settings: SettingsService;
   readonly catalog: AgentCatalog;
   readonly oauth: McpOAuth;
+  readonly memory: MemoryStore;
   readonly #runners: RunnerFactory;
   readonly #runnerFor?: (name: string, settings: Settings) => Runner;
   readonly #active = new Map<string, StartedRun>();
   /** One checkout per run (RANCHER_HARNESS_WORKSPACES), else every run works in the target checkout. */
   readonly workspaces: Workspaces | null;
 
-  constructor({ config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth }: RunManagerOptions) {
+  constructor({ config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth, memory }: RunManagerOptions) {
     this.config = config;
     this.repository = repository;
     this.settings = settings;
@@ -73,6 +77,7 @@ export class RunManager {
     this.oauth = oauth || new McpOAuth(settings.store instanceof KubernetesSettingsStore ?
       { store: new KubernetesOAuthStore(settings.store.backend), mcpConfigFile } :
       { file: path.join(path.dirname(settings.file), 'harness.oauth.json'), mcpConfigFile });
+    this.memory = memory || MemoryStore.fromEnv(path.dirname(settings.file));
     this.#runners = new RunnerFactory(config, this.oauth, catalog);
     this.#runnerFor = runnerFor;
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
@@ -104,7 +109,8 @@ export class RunManager {
       limits:     { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
       targetPath: target,
       disabled,
-      lifecycle:  this.#workspaceLifecycle(base, target)
+      lifecycle:  this.#workspaceLifecycle(base, target),
+      memory:     this.memory
     });
 
     return this.#launch(orchestrator, store);
@@ -154,7 +160,8 @@ export class RunManager {
       catalog:    this.catalog,
       targetPath: state.target.path,
       resume:     state,
-      lifecycle:  this.#workspaceLifecycle(path.resolve(this.config.dir || process.cwd(), SettingsService.effectiveDefaults(this.config, settings).target), state.target.path)
+      lifecycle:  this.#workspaceLifecycle(path.resolve(this.config.dir || process.cwd(), SettingsService.effectiveDefaults(this.config, settings).target), state.target.path),
+      memory:     this.memory
     });
 
     orchestrator.rerunFrom(step, prompt);

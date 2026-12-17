@@ -88,6 +88,8 @@ Create the name of the service account to use
   value: {{ include "rancher-harness.fullname" . }}-settings
 - name: RANCHER_HARNESS_SETTINGS_SECRET
   value: {{ include "rancher-harness.secretName" . }}
+- name: RANCHER_HARNESS_MEMORY_CONFIGMAP
+  value: {{ include "rancher-harness.memoryConfigMap" . }}
 - name: RANCHER_HARNESS_NAMESPACE
   valueFrom:
     fieldRef:
@@ -111,6 +113,11 @@ Create the name of the service account to use
 {{/* Name of the Secret with the sensitive environment variables. */}}
 {{- define "rancher-harness.secretName" -}}
 {{- default (printf "%s-secrets" (include "rancher-harness.fullname" .)) .Values.secrets.existingSecret }}
+{{- end }}
+
+{{/* Name of the ConfigMap holding cross-run memory (`entries.json`). */}}
+{{- define "rancher-harness.memoryConfigMap" -}}
+{{- default (printf "%s-memory" (include "rancher-harness.fullname" .)) .Values.memory.existingConfigMap }}
 {{- end }}
 
 {{/*

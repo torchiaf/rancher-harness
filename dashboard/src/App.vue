@@ -9,6 +9,7 @@ import NewRunModal from './components/NewRunModal.vue';
 import AgentsView from './components/AgentsView.vue';
 import PipelineView from './components/PipelineView.vue';
 import SettingsView from './components/SettingsView.vue';
+import StateView from './components/StateView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
 import { agentOf, api, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState } from './api.ts';
@@ -17,7 +18,7 @@ import { useRunStream } from './composables/useRunStream.ts';
 import { useServerStatus } from './composables/useServerStatus.ts';
 
 const { restart: pendingRestart, down } = useServerStatus();
-const { view, runId, openRun, openRuns, openPipeline, openAgents, openSettings } = useRoute();
+const { view, runId, openRun, openRuns, openPipeline, openAgents, openState, openSettings } = useRoute();
 const { run, events, logs } = useRunStream(runId);
 
 const config = ref<DashboardConfig | null>(null);
@@ -239,7 +240,7 @@ function centerPanel(e: MouseEvent): void {
     :view="view"
     :subtitle="subtitle"
     :subtitle-url="subtitleUrl"
-    @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'settings' ? openSettings() : openRuns(runId))"
+    @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'state' ? openState() : v === 'settings' ? openSettings() : openRuns(runId))"
     @new-run="openNewRun()"
   />
 
@@ -270,6 +271,8 @@ function centerPanel(e: MouseEvent): void {
         v-else-if="view === 'agents' && config"
         :config="config"
       />
+
+      <StateView v-else-if="view === 'state'" />
 
       <SettingsView
         v-else-if="view === 'settings'"

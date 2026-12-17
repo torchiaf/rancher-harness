@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import ConfirmDialog from './ConfirmDialog.vue';
+import { api, type HarnessState } from '../api.ts';
+
+// The documents the built-in steps keep across runs (their `state` in builtins.json): download them, or upload a downloaded file.
+const state = ref<HarnessState | null>(null);
+const notice = ref('');
+const error = ref('');
+const input = ref<HTMLInputElement | null>(null);
+/** A file picked for upload, waiting for confirmation. */
+const pending = ref<{ name: string; documents: Record<string, string>; data: unknown } | null>(null);
+const uploading = ref(false);
+const uploadError = ref('');
+
+const documents = computed(() => Object.entries(state.value?.documents || {}));
+
+const byteSize = (text: string) => {
+  const n = new Blob([text]).size;
+
+  return n >= 1024 ? `${ (n / 1024).toFixed(1) } KB` : `${ n } B`;
+};
+
+async function load(): Promise<void> {
+  try {
+    state.value = await api.state();
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+
+async function pick(e: Event): Promise<void> {
+  const el = e.target as HTMLInputElement;
+  const file = el.files?.[0];
+
+  el.value = '';
+  if (!file) return;
+  notice.value = '';
+  error.value = '';
+  let data: { documents?: unknown };
+
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    error.value = `${ file.name } is not JSON`;
+
+    return;
+  }
+  const docs = data?.documents;
+
+  if (!docs || typeof docs !== 'object' || Array.isArray(docs)) {
+    error.value = `${ file.name } is not a harness state file (no "documents")`;
+
+    return;
+  }
+  uploadError.value = '';
+  pending.value = { name: file.name, documents: docs as Record<string, string>, data };
+}
+
+async function confirmUpload(): Promise<void> {
+  if (!pending.value) return;
+  uploading.value = true;
+  uploadError.value = '';
+  try {
+    const { imported } = await api.uploadState(pending.value.data);
+
+    notice.value = `Uploaded ${ imported.join(', ') } from ${ pending.value.name }`;
+    pending.value = null;
+    await load();
+  } catch (e) {
+    uploadError.value = (e as Error).message;
+  } finally {
+    uploading.value = false;
+  }
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <div class="state">
+    <div class="masthead">
+      <h1><i class="icon-history" /> State</h1>
+      <p class="text-muted">
+        The documents the built-in agents keep across runs (the <code>state</code> of their step in <code>builtins.json</code>), in
+        <code>{{ state?.location || '…' }}</code>. Download them to back them up or move them to another harness; uploading a
+        downloaded file replaces the documents it contains (the previous versions are kept) and keeps the others.
+      </p>
+    </div>
+
+    <section
+      class="box section"
+      data-testid="state"
+    >
+      <ul
+        v-if="documents.length"
+        class="docs"
+      >
+        <li
+          v-for="[name, text] in documents"
+          :key="name"
+        >
+          <details>
+            <summary><code>{{ name }}</code> <span class="text-muted">{{ byteSize(text) }}</span></summary>
+            <pre class="doc">{{ text }}</pre>
+          </details>
+        </li>
+      </ul>
+      <p
+        v-else-if="state"
+        class="text-muted"
+      >
+        No documents yet.
+      </p>
+      <div class="actions">
+        <a
+          class="btn btn-sm role-secondary"
+          :class="{ disabled: !documents.length }"
+          :href="api.stateDownloadUrl"
+          download
+          data-testid="state-download"
+        ><i class="icon-download" /> Download</a>
+        <button
+          type="button"
+          class="btn btn-sm role-secondary"
+          data-testid="state-upload"
+          @click="input?.click()"
+        >
+          <i class="icon-upload" /> Upload…
+        </button>
+        <input
+          ref="input"
+          type="file"
+          accept=".json,application/json"
+          hidden
+          @change="pick"
+        >
+        <span
+          v-if="notice"
+          class="saved"
+        ><i class="icon-checkmark" /> {{ notice }}</span>
+      </div>
+      <div
+        v-if="error"
+        class="banner error"
+      >
+        <i class="icon-error" /> {{ error }}
+      </div>
+    </section>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="`Upload ${ pending?.name || '' }?`"
+      confirm-label="Upload"
+      confirm-icon="icon-upload"
+      testid="confirm-upload"
+      :busy="uploading"
+      :error="uploadError"
+      @cancel="pending = null"
+      @confirm="confirmUpload"
+    >
+      <p>These documents of this harness will be replaced:</p>
+      <ul class="replace">
+        <li
+          v-for="(text, name) in pending?.documents || {}"
+          :key="name"
+        >
+          <code>{{ name }}</code>
+          <span class="text-muted">
+            {{ state?.documents[name] !== undefined ? `${ byteSize(state.documents[name]) } → ` : 'new, ' }}{{ typeof text === 'string' ? byteSize(text) : '?' }}
+          </span>
+        </li>
+      </ul>
+      <p class="text-muted">
+        The current versions are kept (<code>.prev</code>); documents not in the file are not changed.
+      </p>
+    </ConfirmDialog>
+  </div>
+</template>
+
+<style scoped>
+.state { max-width: 1000px; }
+.masthead { padding-bottom: 16px; margin-bottom: 16px; }
+.masthead h1 { display: flex; align-items: center; gap: 10px; }
+.masthead p { margin: 8px 0 0; }
+.section { padding: 16px 20px; }
+.docs { list-style: none; margin: 0 0 12px; padding: 0; }
+.docs li { padding: 8px 0; }
+.docs li + li { border-top: 1px solid var(--border); }
+.docs summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.doc {
+  margin: 8px 0 0; padding: 12px 14px; max-height: 360px; overflow: auto;
+  background: var(--yaml-editor-bg); color: var(--body-text); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+}
+.actions { display: flex; align-items: center; gap: 10px; }
+.actions .disabled { pointer-events: none; opacity: .5; }
+.saved { color: var(--success); }
+.replace { margin: 8px 0; padding-left: 20px; }
+.replace li { display: flex; gap: 10px; }
+</style>

@@ -179,8 +179,9 @@ A built-in is configuration only: the engine has no code for any of them. Beside
 The documents are kept in the `<release>-state` ConfigMap (key `<step>__<file>`, kept across `helm upgrade`, or
 `state.existingConfigMap` to survive `helm uninstall`); locally in `harness.state/` beside the settings file, or
 `$RANCHER_HARNESS_STATE_DIR`. `npm run state:list`, `npm run state:show -- <step>` and `npm run state:clear [-- <step>]`
-show or remove them. To move them to another harness, download them all as one JSON file – **Settings → State →
-Download**, or `npm run state:export -- <file>` – and upload it there (**Upload…**, or `npm run state:import -- <file>`):
+show or remove them. To move them to another harness, download them all as one JSON file – the **State** page,
+**Download**, or `npm run state:export -- <file>` – and upload it there (**Upload…**, then confirm; or
+`npm run state:import -- <file>`):
 the documents in the file replace that harness's (their previous versions are kept as `.prev`), the others stay, and a
 file with an unknown document, an empty one or one over 64 KB is refused as a whole.
 

@@ -68,6 +68,13 @@ defineEmits<{ navigate: [view: View]; newRun: [] }>();
         <i class="icon-extension" /> <span>Agents</span>
       </button>
       <button
+        :class="{ active: view === 'state' }"
+        data-testid="nav-state"
+        @click="$emit('navigate', 'state')"
+      >
+        <i class="icon-history" /> <span>State</span>
+      </button>
+      <button
         :class="{ active: view === 'settings' }"
         data-testid="nav-settings"
         @click="$emit('navigate', 'settings')"

@@ -7,7 +7,9 @@ export class McpConfig {
   static readonly HARNESS_FIELDS = ['oauth', 'settings'] as const;
 
   static read(file: string): Record<string, McpServerEntry> {
-    if (!file || !fs.existsSync(file)) return {};
+    if (!file || !fs.existsSync(file)) {
+      return {};
+    }
 
     return (JSON.parse(fs.readFileSync(file, 'utf8')) as { mcpServers?: Record<string, McpServerEntry> }).mcpServers || {};
   }
@@ -24,7 +26,9 @@ export class McpConfig {
   static forAgent(entry: McpServerEntry): Record<string, unknown> {
     const out: Record<string, unknown> = { ...entry };
 
-    for (const f of McpConfig.HARNESS_FIELDS) delete out[f];
+    for (const f of McpConfig.HARNESS_FIELDS) {
+      delete out[f];
+    }
 
     return out;
   }

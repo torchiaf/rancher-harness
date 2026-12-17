@@ -14,10 +14,14 @@ export class ConfigBundle {
   static keyOf(rel: string): string {
     const parts = rel.split(/[\\/]/);
 
-    if (parts.some((p) => p.includes(ConfigBundle.SEPARATOR))) throw new Error(`"${ rel }": names may not contain "${ ConfigBundle.SEPARATOR }"`);
+    if (parts.some((p) => p.includes(ConfigBundle.SEPARATOR))) {
+      throw new Error(`"${ rel }": names may not contain "${ ConfigBundle.SEPARATOR }"`);
+    }
     const key = parts.join(ConfigBundle.SEPARATOR);
 
-    if (!ConfigBundle.KEY.test(key) || key.length > 253) throw new Error(`"${ rel }": use letters, digits, ".", "-" and "_" only (ConfigMap keys)`);
+    if (!ConfigBundle.KEY.test(key) || key.length > 253) {
+      throw new Error(`"${ rel }": use letters, digits, ".", "-" and "_" only (ConfigMap keys)`);
+    }
 
     return key;
   }
@@ -25,7 +29,9 @@ export class ConfigBundle {
   static pathOf(key: string): string {
     const parts = key.split(ConfigBundle.SEPARATOR);
 
-    if (!ConfigBundle.KEY.test(key) || parts.some((p) => !p || p === '.' || p === '..')) throw new Error(`invalid config bundle key "${ key }"`);
+    if (!ConfigBundle.KEY.test(key) || parts.some((p) => !p || p === '.' || p === '..')) {
+      throw new Error(`invalid config bundle key "${ key }"`);
+    }
 
     return parts.join('/');
   }
@@ -38,12 +44,16 @@ export class ConfigBundle {
   static files(dir: string, exclude: string[] = []): string[] {
     const configFile = path.join(dir, 'harness.config.json');
 
-    if (!fs.existsSync(configFile)) throw new Error(`${ dir } has no harness.config.json`);
+    if (!fs.existsSync(configFile)) {
+      throw new Error(`${ dir } has no harness.config.json`);
+    }
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8')) as { mcpConfig?: string; toolsDir?: string };
     const inside = (rel: string): string => {
       const clean = path.posix.normalize(rel.replace(/\\/g, '/'));
 
-      if (clean.startsWith('../') || path.isAbsolute(clean)) throw new Error(`"${ rel }" is outside ${ dir }: a bundle only holds the config folder`);
+      if (clean.startsWith('../') || path.isAbsolute(clean)) {
+        throw new Error(`"${ rel }" is outside ${ dir }: a bundle only holds the config folder`);
+      }
 
       return clean;
     };
@@ -74,7 +84,9 @@ export class ConfigBundle {
     for (const key of fs.readdirSync(bundleDir).filter((k) => !k.startsWith('..')).sort()) {
       const source = path.join(bundleDir, key);
 
-      if (!fs.statSync(source).isFile()) continue;
+      if (!fs.statSync(source).isFile()) {
+        continue;
+      }
       const file = path.join(dest, ConfigBundle.pathOf(key));
 
       fs.mkdirSync(path.dirname(file), { recursive: true });

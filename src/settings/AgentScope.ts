@@ -59,20 +59,43 @@ export class AgentScope {
   fields(): EnvField[] {
     const byKey = new Map<string, EnvField>();
     const add = (decl: SettingDecl, owner: { agent?: string; server?: string }) => {
-      const f = byKey.get(decl.key) || { key: decl.key, label: decl.label || decl.key, help: decl.help || '', secret: decl.secret ?? AgentScope.looksSecret(decl.key) };
+      const f = byKey.get(decl.key) || {
+        key:    decl.key,
+        label:  decl.label || decl.key,
+        help:   decl.help || '',
+        secret: decl.secret ?? AgentScope.looksSecret(decl.key)
+      };
 
-      if (decl.required) f.required = true;
-      if (decl.type) f.type = decl.type;
-      if (decl.default !== undefined) f.default = decl.default;
-      if (owner.agent) f.agents = [...new Set([...f.agents || [], owner.agent])];
-      if (owner.server) f.mcpServers = [...new Set([...f.mcpServers || [], owner.server])];
+      if (decl.required) {
+        f.required = true;
+      }
+      if (decl.type) {
+        f.type = decl.type;
+      }
+      if (decl.default !== undefined) {
+        f.default = decl.default;
+      }
+      if (owner.agent) {
+        f.agents = [...new Set([...f.agents || [], owner.agent])];
+      }
+      if (owner.server) {
+        f.mcpServers = [...new Set([...f.mcpServers || [], owner.server])];
+      }
       byKey.set(decl.key, f);
     };
 
-    for (const a of this.agents) for (const s of a.settings || []) add(s, { agent: a.name });
+    for (const a of this.agents) {
+      for (const s of a.settings || []) {
+        add(s, { agent: a.name });
+      }
+    }
     for (const [name, e] of Object.entries(this.servers)) {
       for (const key of McpConfig.variables(e)) {
-        add(e.settings?.find((s) => s.key === key) || { key, label: key, help: `Used by the ${ name } MCP server (mcp.json)` }, { server: name });
+        add(e.settings?.find((s) => s.key === key) || {
+          key,
+          label: key,
+          help:  `Used by the ${ name } MCP server (mcp.json)`
+        }, { server: name });
       }
     }
 

@@ -25,5 +25,8 @@ watchEffect(() => {
 export function useTheme() {
   const isDark = () => pref.value === 'dark' || (pref.value === 'auto' && systemDark.value);
 
-  return { pref, isDark };
+  return {
+    pref,
+    isDark
+  };
 }

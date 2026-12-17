@@ -11,7 +11,12 @@ const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 
   const value = props.run.inputs[d.key];
   const values = Array.isArray(value) ? value : value ? [value] : [];
 
-  return values.map((v, i) => ({ key: `${ d.key }-${ i }`, label: values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label, value: v, url: d.type === 'urls' || d.type === 'url' }));
+  return values.map((v, i) => ({
+    key:   `${ d.key }-${ i }`,
+    label: values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label,
+    value: v,
+    url:   d.type === 'urls' || d.type === 'url'
+  }));
 }));
 
 const now = useNow();
@@ -27,10 +32,23 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
   const n = i + 1;
   const { iteration, status } = props.run;
 
-  if (n < iteration) return { n, state: 'used' };
-  if (n > iteration) return { n, state: '' };
+  if (n < iteration) {
+    return {
+      n,
+      state: 'used'
+    };
+  }
+  if (n > iteration) {
+    return {
+      n,
+      state: ''
+    };
+  }
 
-  return { n, state: status === 'running' ? 'current' : status };
+  return {
+    n,
+    state: status === 'running' ? 'current' : status
+  };
 }));
 </script>
 

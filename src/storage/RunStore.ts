@@ -34,7 +34,8 @@ export class RunStore {
 
   /** `YYYYMMDD-HHMMSS-xxxx`: sortable and unique enough for concurrent runs. */
   static newId(): string {
-    const ts = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+    const ts = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '')
+      .replace('T', '-');
 
     return `${ ts }-${ crypto.randomBytes(2).toString('hex') }`;
   }
@@ -64,8 +65,12 @@ export class RunStore {
 
   /** Saves base64-encoded prompt attachments under `<runDir>/attachments/` with safe, collision-free filenames. */
   saveAttachments(files: AttachmentInput[]): RunAttachment[] {
-    if (!files.length) return [];
-    if (files.length > MAX_ATTACHMENTS) throw new Error(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+    if (!files.length) {
+      return [];
+    }
+    if (files.length > MAX_ATTACHMENTS) {
+      throw new Error(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+    }
     const dir = this.path('attachments');
 
     fs.mkdirSync(dir, { recursive: true });
@@ -76,14 +81,23 @@ export class RunStore {
       const base = rawName || 'attachment';
       const buf = Buffer.from(f.content, 'base64');
 
-      if (buf.length > MAX_ATTACHMENT_BYTES) throw new Error(`attachment "${ base }" exceeds the ${ Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) } MB limit`);
+      if (buf.length > MAX_ATTACHMENT_BYTES) {
+        throw new Error(`attachment "${ base }" exceeds the ${ Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) } MB limit`);
+      }
       const ext = path.extname(base);
       const stem = ext ? base.slice(0, -ext.length) : base;
       let file = base;
 
-      for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${ stem }-${ n }${ ext }`;
+      for (let n = 2; fs.existsSync(path.join(dir, file)); n++) {
+        file = `${ stem }-${ n }${ ext }`;
+      }
       fs.writeFileSync(path.join(dir, file), buf);
-      saved.push({ name: f.name.trim() || file, path: `attachments/${ file }`, size: buf.length, ...(f.type ? { type: f.type } : {}) });
+      saved.push({
+        name: f.name.trim() || file,
+        path: `attachments/${ file }`,
+        size: buf.length,
+        ...(f.type ? { type: f.type } : {})
+      });
     }
 
     return saved;

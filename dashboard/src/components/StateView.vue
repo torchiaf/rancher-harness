@@ -34,7 +34,9 @@ async function pick(e: Event): Promise<void> {
   const file = el.files?.[0];
 
   el.value = '';
-  if (!file) return;
+  if (!file) {
+    return;
+  }
   notice.value = '';
   error.value = '';
   let data: { documents?: unknown };
@@ -54,11 +56,17 @@ async function pick(e: Event): Promise<void> {
     return;
   }
   uploadError.value = '';
-  pending.value = { name: file.name, documents: docs as Record<string, string>, data };
+  pending.value = {
+    name:      file.name,
+    documents: docs as Record<string, string>,
+    data
+  };
 }
 
 async function confirmUpload(): Promise<void> {
-  if (!pending.value) return;
+  if (!pending.value) {
+    return;
+  }
   uploading.value = true;
   uploadError.value = '';
   try {

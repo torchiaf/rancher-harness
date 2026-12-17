@@ -43,7 +43,9 @@ export class StudioSessions {
         try {
           return await s.executeStep(step, state, signal);
         } catch (err) {
-          if (!step.optional && s.state.steps[step.id].status === 'failed') s.end(err);
+          if (!step.optional && s.state.steps[step.id].status === 'failed') {
+            s.end(err);
+          }
           throw err;
         }
       },
@@ -90,6 +92,9 @@ export class StudioSessions {
 const catalog = new AgentCatalog();
 const config = new ConfigLoader(catalog).load();
 const sessions = new StudioSessions(config, catalog, new SettingsService().load());
-const limits = { ...Orchestrator.DEFAULT_LIMITS, ...config.limits };
+const limits = {
+  ...Orchestrator.DEFAULT_LIMITS,
+  ...config.limits
+};
 
 export const graph = new HarnessGraphBuilder(config, limits).build((cfg) => sessions.hooks(cfg)).compile({ name: 'rancher-harness' });

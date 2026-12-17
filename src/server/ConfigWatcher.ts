@@ -30,14 +30,18 @@ export class ConfigWatcher {
         return;
       }
       if (stat.isDirectory()) {
-        for (const name of fs.readdirSync(p).filter((n) => !n.startsWith('..')).sort()) walk(path.join(p, name));
+        for (const name of fs.readdirSync(p).filter((n) => !n.startsWith('..')).sort()) {
+          walk(path.join(p, name));
+        }
       } else {
         h.update(`${ p }\n`);
         h.update(fs.readFileSync(p));
       }
     };
 
-    for (const p of this.paths) walk(p);
+    for (const p of this.paths) {
+      walk(p);
+    }
 
     return h.digest('hex');
   }
@@ -49,7 +53,9 @@ export class ConfigWatcher {
   /** Calls `onChange` once, the first time the content differs from the one loaded at start. */
   start(onChange: () => void, intervalMs = 10_000): void {
     this.#timer = setInterval(() => {
-      if (!this.changed()) return;
+      if (!this.changed()) {
+        return;
+      }
       this.stop();
       onChange();
     }, intervalMs);
@@ -57,7 +63,9 @@ export class ConfigWatcher {
   }
 
   stop(): void {
-    if (this.#timer) clearInterval(this.#timer);
+    if (this.#timer) {
+      clearInterval(this.#timer);
+    }
     this.#timer = null;
   }
 }

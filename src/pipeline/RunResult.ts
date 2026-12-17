@@ -57,8 +57,13 @@ export class RunResult {
       .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since)
       .sort((a, b) => a.finishedAt!.localeCompare(b.finishedAt!))
       .map((s) => ({
-        step: s.id, title: s.title, status: s.status, iteration: s.iteration, at: s.finishedAt!,
-        ...(s.summary ? { summary: s.summary } : {}), ...(s.error ? { error: s.error } : {})
+        step:      s.id,
+        title:     s.title,
+        status:    s.status,
+        iteration: s.iteration,
+        at:        s.finishedAt!,
+        ...(s.summary ? { summary: s.summary } : {}),
+        ...(s.error ? { error: s.error } : {})
       }));
 
     return {
@@ -92,7 +97,9 @@ export class RunResult {
     for (const step of Object.values(state.steps)) {
       const file = step.artifact ? repository.file(state.id, step.artifact) : null;
 
-      if (!file) continue;
+      if (!file) {
+        continue;
+      }
       try {
         outputs[step.id] = JSON.parse(fs.readFileSync(file, 'utf8')) as Artifact;
       } catch {
@@ -111,7 +118,10 @@ export class RunResult {
       finishedAt: state.finishedAt,
       iteration:  state.iteration,
       steps:      Object.fromEntries(Object.values(state.steps).map((s) => [s.id, {
-        status: s.status, iteration: s.iteration, ...(s.summary ? { summary: s.summary } : {}), ...(s.error ? { error: s.error } : {})
+        status:    s.status,
+        iteration: s.iteration,
+        ...(s.summary ? { summary: s.summary } : {}),
+        ...(s.error ? { error: s.error } : {})
       }])),
       outputs
     };

@@ -38,7 +38,9 @@ export interface Component {
 
 /** Storybook paths use the dashboard monorepo layout; extensions import them as @components/* and @shell/*. */
 export function toImportPath(componentPath?: string): string | null {
-  if (!componentPath) return null;
+  if (!componentPath) {
+    return null;
+  }
 
   return componentPath
     .replace(/^@\/pkg\/rancher-components\/src\/components\//, '@components/')
@@ -49,7 +51,9 @@ export function groupComponents(index: StorybookIndex, baseUrl: string = STORYBO
   const groups = new Map<string, Component>();
 
   for (const entry of Object.values(index.entries)) {
-    if (!entry.title?.startsWith('stories/') || entry.title.startsWith('stories/Example')) continue;
+    if (!entry.title?.startsWith('stories/') || entry.title.startsWith('stories/Example')) {
+      continue;
+    }
     let group = groups.get(entry.title);
 
     if (!group) {
@@ -72,7 +76,11 @@ export function groupComponents(index: StorybookIndex, baseUrl: string = STORYBO
         group.componentPath = entry.componentPath;
         group.import = toImportPath(entry.componentPath);
       }
-      group.stories.push({ id: entry.id, name: entry.name, url: `${ baseUrl }/?path=/story/${ entry.id }` });
+      group.stories.push({
+        id:   entry.id,
+        name: entry.name,
+        url:  `${ baseUrl }/?path=/story/${ entry.id }`
+      });
     }
   }
 
@@ -90,12 +98,19 @@ export function search(components: Component[], terms: string[]): (Component & {
       let score = 0;
 
       for (const n of needles) {
-        if (name === n) score += 10;
-        else if (name.includes(n)) score += 5;
-        else if (hay.includes(n)) score += 1;
+        if (name === n) {
+          score += 10;
+        } else if (name.includes(n)) {
+          score += 5;
+        } else if (hay.includes(n)) {
+          score += 1;
+        }
       }
 
-      return { ...c, score };
+      return {
+        ...c,
+        score
+      };
     })
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
@@ -104,17 +119,25 @@ export function search(components: Component[], terms: string[]): (Component & {
 export async function loadIndex(baseUrl: string = STORYBOOK_URL): Promise<StorybookIndex> {
   const res = await fetch(`${ baseUrl }/index.json`);
 
-  if (!res.ok) throw new Error(`Failed to fetch ${ baseUrl }/index.json: ${ res.status } ${ res.statusText }`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch ${ baseUrl }/index.json: ${ res.status } ${ res.statusText }`);
+  }
 
   return res.json() as Promise<StorybookIndex>;
 }
 
 function print(components: Component[], json: boolean): void {
-  if (json) return console.log(JSON.stringify(components, null, 2));
+  if (json) {
+    return console.log(JSON.stringify(components, null, 2));
+  }
   for (const c of components) {
     console.log(`${ c.name }  [${ c.category }]`);
-    if (c.import) console.log(`  import:  ${ c.import }`);
-    if (c.docs) console.log(`  docs:    ${ c.docs }`);
+    if (c.import) {
+      console.log(`  import:  ${ c.import }`);
+    }
+    if (c.docs) {
+      console.log(`  docs:    ${ c.docs }`);
+    }
     console.log(`  stories: ${ c.stories.map((s) => s.name).join(', ') || '-' }`);
   }
 }
@@ -134,11 +157,15 @@ async function main(argv: string[]): Promise<void> {
 
   const components = groupComponents(await loadIndex());
 
-  if (cmd === 'list') return print(components, json);
+  if (cmd === 'list') {
+    return print(components, json);
+  }
   if (cmd === 'search') {
     const found = search(components, args);
 
-    if (!found.length) console.error(`No component matches: ${ args.join(' ') }`);
+    if (!found.length) {
+      console.error(`No component matches: ${ args.join(' ') }`);
+    }
 
     return print(found, json);
   }
@@ -146,7 +173,9 @@ async function main(argv: string[]): Promise<void> {
   const component = components.find((c) => c.stories.some((s) => s.id === args[0]));
   const story = component?.stories.find((s) => s.id === args[0]);
 
-  if (!component || !story) throw new Error(`Unknown story id ${ args[0] }`);
+  if (!component || !story) {
+    throw new Error(`Unknown story id ${ args[0] }`);
+  }
   const out = {
     ...story,
     component: component.name,

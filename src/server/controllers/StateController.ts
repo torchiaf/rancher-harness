@@ -15,8 +15,13 @@ export class StateController {
     this.router.get('/', async(req, res) => {
       const state = await store.export();
 
-      if (req.query.download) res.attachment(`harness-state-${ state.exportedAt.slice(0, 10) }.json`);
-      res.json({ ...state, location: store.backend.location });
+      if (req.query.download) {
+        res.attachment(`harness-state-${ state.exportedAt.slice(0, 10) }.json`);
+      }
+      res.json({
+        ...state,
+        location: store.backend.location
+      });
     });
     this.router.put('/', async(req, res) => {
       try {

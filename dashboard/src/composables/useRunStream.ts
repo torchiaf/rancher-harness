@@ -23,7 +23,9 @@ export function useRunStream(runId: Ref<string | null>) {
     run.value = null;
     events.value = [];
     logs.value = new Map();
-    if (!id) return;
+    if (!id) {
+      return;
+    }
 
     source = new EventSource(api.eventsUrl(id));
     source.addEventListener('state', (e) => {
@@ -37,8 +39,11 @@ export function useRunStream(runId: Ref<string | null>) {
         const added = String(event.text).replace(/\n$/, '').split('\n');
         const lines = logs.value.get(key);
 
-        if (lines) lines.push(...added);
-        else logs.value.set(key, added);
+        if (lines) {
+          lines.push(...added);
+        } else {
+          logs.value.set(key, added);
+        }
       } else {
         events.value.push(event);
       }
@@ -47,5 +52,9 @@ export function useRunStream(runId: Ref<string | null>) {
 
   onScopeDispose(close);
 
-  return { run, events, logs };
+  return {
+    run,
+    events,
+    logs
+  };
 }

@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { useTextHighlight } from '../composables/useTextHighlight.ts';
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import {
+  computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch
+} from 'vue';
 import EnvInput from './EnvInput.vue';
-import { api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView } from '../api.ts';
+import {
+  api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView
+} from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 import { useRoute } from '../composables/useRoute.ts';
 
@@ -29,7 +33,9 @@ function alignRows(): void {
   const bodies = [...(grid.value?.querySelectorAll<HTMLElement>('.card-body') || [])];
   const rows = new Map<number, HTMLElement[]>();
 
-  for (const b of bodies) b.style.minHeight = '';
+  for (const b of bodies) {
+    b.style.minHeight = '';
+  }
   for (const b of bodies) {
     const top = (b.parentElement as HTMLElement).offsetTop;
 
@@ -38,7 +44,9 @@ function alignRows(): void {
   for (const row of rows.values()) {
     const h = Math.max(...row.map((b) => b.offsetHeight));
 
-    for (const b of row) b.style.minHeight = `${ h }px`;
+    for (const b of row) {
+      b.style.minHeight = `${ h }px`;
+    }
   }
 }
 const realign = () => void nextTick(alignRows);
@@ -68,7 +76,12 @@ watch(agents, realign);
 const { agentName } = useRoute();
 
 function reveal(): void {
-  if (agentName.value) grid.value?.querySelector(`[data-agent="${ agentName.value }"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (agentName.value) {
+    grid.value?.querySelector(`[data-agent="${ agentName.value }"]`)?.scrollIntoView({
+      behavior: 'smooth',
+      block:    'center'
+    });
+  }
 }
 watch([agentName, () => props.config.agents], () => void nextTick(reveal));
 
@@ -89,13 +102,19 @@ const setCount = (a: AgentInfo) => fieldsOf(a).filter((f) => f.set || f.default 
 const dirty = (a: AgentInfo) => fieldsOf(a).some((f) => env[f.key] !== undefined);
 
 function discard(a: AgentInfo): void {
-  for (const f of fieldsOf(a)) delete env[f.key];
+  for (const f of fieldsOf(a)) {
+    delete env[f.key];
+  }
 }
 
 async function save(a: AgentInfo): Promise<void> {
   const update: Record<string, string | null> = {};
 
-  for (const f of fieldsOf(a)) if (env[f.key] !== undefined) update[f.key] = env[f.key] as string | null;
+  for (const f of fieldsOf(a)) {
+    if (env[f.key] !== undefined) {
+      update[f.key] = env[f.key] as string | null;
+    }
+  }
   saving.value = a.name;
   delete errors[a.name];
   try {
@@ -123,7 +142,9 @@ const onFocus = () => void api.mcpServers().then((m) => (mcp.value = m), () => u
 onMounted(() => {
   window.addEventListener('focus', onFocus);
   observer = new ResizeObserver(realign);
-  if (grid.value) observer.observe(grid.value);
+  if (grid.value) {
+    observer.observe(grid.value);
+  }
   void load().then(realign).then(reveal);
 });
 onBeforeUnmount(() => {
@@ -179,7 +200,9 @@ onBeforeUnmount(() => {
               class="card-icon"
               :class="`icon-${ h.rancherIcon || 'gear' }`"
             />
-            <h3 data-match>{{ h.title }}</h3>
+            <h3 data-match>
+              {{ h.title }}
+            </h3>
             <code
               class="text-muted"
               data-match

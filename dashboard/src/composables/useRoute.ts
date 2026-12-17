@@ -11,10 +11,18 @@ window.addEventListener('hashchange', () => {
 /** Minimal hash router: `#/runs/<id>`, `#/pipeline`, `#/agents[/<name>]`, `#/state` and `#/settings` (`#/harnesses` still opens agents). */
 export function useRoute() {
   const view = computed<View>(() => {
-    if (hash.value.startsWith('#/agents') || hash.value.startsWith('#/harnesses')) return 'agents';
-    if (hash.value.startsWith('#/state')) return 'state';
-    if (hash.value.startsWith('#/settings')) return 'settings';
-    if (hash.value.startsWith('#/pipeline')) return 'pipeline';
+    if (hash.value.startsWith('#/agents') || hash.value.startsWith('#/harnesses')) {
+      return 'agents';
+    }
+    if (hash.value.startsWith('#/state')) {
+      return 'state';
+    }
+    if (hash.value.startsWith('#/settings')) {
+      return 'settings';
+    }
+    if (hash.value.startsWith('#/pipeline')) {
+      return 'pipeline';
+    }
 
     return 'runs';
   });
@@ -26,8 +34,11 @@ export function useRoute() {
     runId,
     agentName,
     openRun:       (id: string, { replace = false } = {}) => {
-      if (replace) location.replace(`#/runs/${ id }`);
-      else location.hash = `#/runs/${ id }`;
+      if (replace) {
+        location.replace(`#/runs/${ id }`);
+      } else {
+        location.hash = `#/runs/${ id }`;
+      }
     },
     openPipeline:  () => (location.hash = '#/pipeline'),
     openAgents:    () => (location.hash = '#/agents'),

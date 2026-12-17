@@ -18,10 +18,14 @@ export function useServerStatus({ pollMs = 2000, waitMs = 2000 } = {}) {
     try {
       const res = await fetch('api/status', { cache: 'no-store' });
 
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) {
+        throw new Error(String(res.status));
+      }
       const status = await res.json() as { bootId: string; restart: RestartInfo | null };
 
-      if (bootId && status.bootId !== bootId) return location.reload();
+      if (bootId && status.bootId !== bootId) {
+        return location.reload();
+      }
       bootId = status.bootId;
       restart.value = status.restart;
       timer = setTimeout(poll, pollMs);
@@ -37,7 +41,9 @@ export function useServerStatus({ pollMs = 2000, waitMs = 2000 } = {}) {
       const res = await fetch('healthz', { cache: 'no-store' });
       const health = res.ok ? await res.json() as { bootId?: string } : null;
 
-      if (health?.bootId && health.bootId !== bootId) return location.reload();
+      if (health?.bootId && health.bootId !== bootId) {
+        return location.reload();
+      }
       if (health) {
         // Same process (a network blip): carry on.
         down.value = null;
@@ -54,5 +60,8 @@ export function useServerStatus({ pollMs = 2000, waitMs = 2000 } = {}) {
   onMounted(() => void poll());
   onBeforeUnmount(() => clearTimeout(timer));
 
-  return { restart, down };
+  return {
+    restart,
+    down
+  };
 }

@@ -29,7 +29,17 @@ export class ConfigController {
   summary() {
     const { agents, workspaces: _w, ...rest } = this.describe();
 
-    return { ...rest, agents: agents.map(({ name, title, description, builtin }) => ({ name, title, description, ...(builtin ? { builtin } : {}) })) };
+    return {
+      ...rest,
+      agents: agents.map(({
+        name, title, description, builtin
+      }) => ({
+        name,
+        title,
+        description,
+        ...(builtin ? { builtin } : {})
+      }))
+    };
   }
 
   describe() {
@@ -39,22 +49,41 @@ export class ConfigController {
     const defaults = SettingsService.effectiveDefaults(config, saved);
 
     return {
-      name:      config.name,
-      target:    { ...config.target, path: defaults.target },
-      runner:    defaults.runner,
-      runners:   Object.keys(config.runners),
-      limits:    { ...config.limits, maxIterations: defaults.maxIterations },
-      steps:     config.steps,
-      loop:      config.loop,
-      inputs:    config.inputs || [],
+      name:       config.name,
+      target:     {
+        ...config.target,
+        path: defaults.target
+      },
+      runner:     defaults.runner,
+      runners:    Object.keys(config.runners),
+      limits:     {
+        ...config.limits,
+        maxIterations: defaults.maxIterations
+      },
+      steps:      config.steps,
+      loop:       config.loop,
+      inputs:     config.inputs || [],
       // Whether each step – the configuration's and the built-in ones – runs by default; a run overrides it with `enabled`.
-      enabled:   StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
+      enabled:    StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
       // Each run gets its own checkout (no target path to choose).
       workspaces: !!Workspaces.fromEnv(),
       // The engine's built-in steps (builtins/), run by every pipeline; their agents are in `agents`, flagged `builtin`.
-      builtins:  this.#builtins.steps,
-      agents:    [...this.#catalog.list(), ...this.#builtins.agents()].map(({ name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, builtin }) => ({
-        name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, ...(builtin ? { builtin } : {})
+      builtins:   this.#builtins.steps,
+      agents:     [...this.#catalog.list(), ...this.#builtins.agents()].map(({
+        name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, builtin
+      }) => ({
+        name,
+        title,
+        icon,
+        rancherIcon,
+        description,
+        args,
+        settings,
+        mcp,
+        tools,
+        output,
+        skill,
+        ...(builtin ? { builtin } : {})
       }))
     };
   }

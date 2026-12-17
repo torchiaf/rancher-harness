@@ -1,9 +1,13 @@
 import fs from 'node:fs';
-import type { Artifact, LoopConfig, RunnerConfig, Runner, RunnerContext } from '../types.ts';
+import type {
+  Artifact, LoopConfig, RunnerConfig, Runner, RunnerContext
+} from '../types.ts';
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
+    if (signal.aborted) {
+      return reject(signal.reason);
+    }
     const t = setTimeout(resolve, ms);
 
     signal.addEventListener('abort', () => {
@@ -42,11 +46,20 @@ export class SimulateRunner implements Runner {
 
   result(ctx: RunnerContext): { logs: string[]; artifact: Artifact } {
     const { required, nonEmptyUnless = {} } = ctx.agent.output;
-    const artifact: Artifact = { status: 'done', summary: `${ ctx.agent.title } (simulated)` };
+    const artifact: Artifact = {
+      status:  'done',
+      summary: `${ ctx.agent.title } (simulated)`
+    };
     const logs = [`Reading ${ ctx.context.length } upstream artifact(s)`, `Writing ${ required.join(', ') }`];
 
-    for (const f of required) if (!(f in artifact)) artifact[f] = [];
-    for (const reason of Object.values(nonEmptyUnless)) artifact[reason] = 'simulated run';
+    for (const f of required) {
+      if (!(f in artifact)) {
+        artifact[f] = [];
+      }
+    }
+    for (const reason of Object.values(nonEmptyUnless)) {
+      artifact[reason] = 'simulated run';
+    }
 
     const loop = this.#loop;
 
@@ -55,11 +68,18 @@ export class SimulateRunner implements Runner {
 
       artifact[loop.until.field] = failing ? 'fail' : loop.until.equals;
       artifact.summary = failing ? `simulated failure (iteration ${ ctx.iteration })` : 'simulated pass';
-      if (loop.feedbackField) artifact[loop.feedbackField] = failing ? [{ message: `simulated failure ${ ctx.iteration }` }] : [];
+      if (loop.feedbackField) {
+        artifact[loop.feedbackField] = failing ? [{ message: `simulated failure ${ ctx.iteration }` }] : [];
+      }
       logs.push(failing ? '✖ simulated failure' : '✔ simulated pass');
     }
-    if (ctx.feedback) logs.unshift(`Addressing ${ (ctx.feedback.items as unknown[] | undefined)?.length ?? 0 } item(s) of feedback`);
+    if (ctx.feedback) {
+      logs.unshift(`Addressing ${ (ctx.feedback.items as unknown[] | undefined)?.length ?? 0 } item(s) of feedback`);
+    }
 
-    return { logs, artifact };
+    return {
+      logs,
+      artifact
+    };
   }
 }

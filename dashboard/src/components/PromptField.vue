@@ -17,7 +17,11 @@ const props = withDefaults(defineProps<{
   rows?: number;
   placeholder?: string;
   testid?: string;
-}>(), { rows: 2, placeholder: '', testid: undefined });
+}>(), {
+  rows:        2,
+  placeholder: '',
+  testid:      undefined
+});
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
@@ -58,14 +62,18 @@ async function onPick(e: Event): Promise<void> {
 async function onPaste(e: ClipboardEvent): Promise<void> {
   const files = Array.from(e.clipboardData?.files || []);
 
-  if (!files.length) return;
+  if (!files.length) {
+    return;
+  }
   e.preventDefault();
   const now = new Date();
   const stamp = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join('');
 
   // Browsers name every pasted screenshot "image.png": give each a distinct name.
   await addFiles(files.map((f, i) => {
-    if (f.name && !/^image\.\w+$/i.test(f.name)) return f;
+    if (f.name && !/^image\.\w+$/i.test(f.name)) {
+      return f;
+    }
     const ext = f.type.split('/')[1]?.replace('jpeg', 'jpg') || 'bin';
 
     return new File([f], `pasted-${ stamp }${ files.length > 1 ? `-${ i + 1 }` : '' }.${ ext }`, { type: f.type });
@@ -73,7 +81,9 @@ async function onPaste(e: ClipboardEvent): Promise<void> {
 }
 
 async function addFiles(picked: File[]): Promise<void> {
-  if (!picked.length) return;
+  if (!picked.length) {
+    return;
+  }
   fileError.value = '';
 
   const next = [...props.attachments];
@@ -90,7 +100,12 @@ async function addFiles(picked: File[]): Promise<void> {
     try {
       const content = await readBase64(file);
 
-      next.push({ name: file.name, type: file.type || undefined, content, size: file.size });
+      next.push({
+        name: file.name,
+        type: file.type || undefined,
+        content,
+        size: file.size
+      });
     } catch (err) {
       fileError.value = (err as Error).message;
     }

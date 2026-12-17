@@ -24,12 +24,25 @@ export class ConnectionTester {
   async test(name: string, settings: Settings, { live = false } = {}): Promise<ConnectionResult> {
     const opts = this.config.runners[name];
 
-    if (!opts) throw new Error(`Unknown runner "${ name }"`);
+    if (!opts) {
+      throw new Error(`Unknown runner "${ name }"`);
+    }
     if (name === 'simulate' || !opts.command) {
-      return { runner: name, ok: true, checks: [{ name: 'runner', ok: true, detail: 'built-in offline simulator, no LLM needed' }] };
+      return {
+        runner: name,
+        ok:     true,
+        checks: [{
+          name:   'runner',
+          ok:     true,
+          detail: 'built-in offline simulator, no LLM needed'
+        }]
+      };
     }
 
-    const env = { ...opts.env, ...SettingsService.agentEnv(settings) };
+    const env = {
+      ...opts.env,
+      ...SettingsService.agentEnv(settings)
+    };
     const [bin] = opts.command;
     const checks: ConnectionCheck[] = [];
     const version = await ConnectionTester.capture(bin, ['--version'], env, 20_000);
@@ -43,9 +56,17 @@ export class ConnectionTester {
     for (const f of SettingsService.runnerFields(this.config).filter((x) => x.runner === name && x.secret)) {
       const source = process.env[f.key] !== undefined ? 'set in the environment' : settings.env?.[f.key] ? 'set in settings' : 'not set – relies on the CLI login';
 
-      checks.push({ name: f.key, ok: true, detail: source });
+      checks.push({
+        name:   f.key,
+        ok:     true,
+        detail: source
+      });
     }
-    checks.push({ name: 'model', ok: true, detail: settings.runners?.[name]?.model || 'CLI default' });
+    checks.push({
+      name:   'model',
+      ok:     true,
+      detail: settings.runners?.[name]?.model || 'CLI default'
+    });
 
     let output: string | undefined;
 
@@ -63,21 +84,41 @@ export class ConnectionTester {
       const ok = res.ok && res.output.includes(LIVE_TOKEN);
 
       output = res.output.replace(/^\$.*\n/, '').slice(-2000);
-      checks.push({ name: 'prompt', ok, detail: ok ? 'model answered' : 'no valid answer – see output' });
+      checks.push({
+        name:   'prompt',
+        ok,
+        detail: ok ? 'model answered' : 'no valid answer – see output'
+      });
     }
 
-    return { runner: name, ok: checks.every((c) => c.ok), checks, output };
+    return {
+      runner: name,
+      ok:     checks.every((c) => c.ok),
+      checks,
+      output
+    };
   }
 
   static async capture(bin: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<{ ok: boolean; output: string }> {
     let output = '';
 
     try {
-      await CommandRunner.spawn(bin, args, { cwd: os.tmpdir(), env, signal: AbortSignal.timeout(timeoutMs), log: (t) => (output += t) });
+      await CommandRunner.spawn(bin, args, {
+        cwd:    os.tmpdir(),
+        env,
+        signal: AbortSignal.timeout(timeoutMs),
+        log:    (t) => (output += t)
+      });
 
-      return { ok: true, output };
+      return {
+        ok: true,
+        output
+      };
     } catch (e) {
-      return { ok: false, output: `${ output }\n${ (e as Error).message }`.trim() };
+      return {
+        ok:     false,
+        output: `${ output }\n${ (e as Error).message }`.trim()
+      };
     }
   }
 }

@@ -35,7 +35,9 @@ export class SettingsController {
       const settings = this.#settings.load();
       const runner = String(req.body?.runner || SettingsService.effectiveDefaults(this.#config, settings).runner);
 
-      if (!this.#config.runners[runner]) throw HttpError.badRequest(`unknown runner "${ runner }"`);
+      if (!this.#config.runners[runner]) {
+        throw HttpError.badRequest(`unknown runner "${ runner }"`);
+      }
       res.json(await this.#connections.test(runner, settings, { live: req.body?.live === true }));
     });
   }

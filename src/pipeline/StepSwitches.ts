@@ -27,9 +27,15 @@ export class StepSwitches {
 
   /** `true`/`false` (also 1/0, yes/no, on/off); undefined when empty or unknown. */
   static parse(value: string | undefined): boolean | undefined {
-    if (value === undefined) return undefined;
-    if (/^(true|1|yes|on)$/i.test(value.trim())) return true;
-    if (/^(false|0|no|off)$/i.test(value.trim())) return false;
+    if (value === undefined) {
+      return undefined;
+    }
+    if (/^(true|1|yes|on)$/i.test(value.trim())) {
+      return true;
+    }
+    if (/^(false|0|no|off)$/i.test(value.trim())) {
+      return false;
+    }
 
     return undefined;
   }
@@ -53,13 +59,21 @@ export class StepSwitches {
 
   /** Checks a run's overrides (`{ <step id>: boolean }`); throws on unknown steps or non-boolean values. */
   static check(config: HarnessConfig, overrides: unknown, builtins: Builtins = Builtins.default): Record<string, boolean> {
-    if (overrides === undefined || overrides === null) return {};
-    if (typeof overrides !== 'object' || Array.isArray(overrides)) throw new Error('"enabled" must be an object: { "<step id>": true | false }');
+    if (overrides === undefined || overrides === null) {
+      return {};
+    }
+    if (typeof overrides !== 'object' || Array.isArray(overrides)) {
+      throw new Error('"enabled" must be an object: { "<step id>": true | false }');
+    }
     const ids = StepSwitches.steps(config, builtins).map((s) => s.id);
 
     for (const [id, value] of Object.entries(overrides)) {
-      if (!ids.includes(id)) throw new Error(`"enabled": unknown step "${ id }" (steps: ${ ids.join(', ') })`);
-      if (typeof value !== 'boolean') throw new Error(`"enabled.${ id }" must be true or false`);
+      if (!ids.includes(id)) {
+        throw new Error(`"enabled": unknown step "${ id }" (steps: ${ ids.join(', ') })`);
+      }
+      if (typeof value !== 'boolean') {
+        throw new Error(`"enabled.${ id }" must be true or false`);
+      }
     }
 
     return overrides as Record<string, boolean>;
@@ -67,7 +81,10 @@ export class StepSwitches {
 
   /** The steps disabled in a run: the defaults with the run's overrides, plus the steps that require a disabled one. */
   static disabled(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>, overrides: Record<string, boolean> = {}, builtins: Builtins = Builtins.default): string[] {
-    const enabled = { ...StepSwitches.defaults(config, catalog, env, builtins), ...StepSwitches.check(config, overrides, builtins) };
+    const enabled = {
+      ...StepSwitches.defaults(config, catalog, env, builtins),
+      ...StepSwitches.check(config, overrides, builtins)
+    };
     const steps = StepSwitches.steps(config, builtins);
 
     return StepSwitches.withRequirements(steps, steps.map((s) => s.id).filter((id) => !enabled[id]));

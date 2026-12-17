@@ -41,7 +41,9 @@ export class RunRepository {
   get(id: string): RunState | null {
     const dir = this.runDir(id);
 
-    if (!dir) return null;
+    if (!dir) {
+      return null;
+    }
     try {
       return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as RunState;
     } catch {
@@ -51,7 +53,9 @@ export class RunRepository {
 
   /** Newest first. */
   list(): RunState[] {
-    if (!fs.existsSync(this.dir)) return [];
+    if (!fs.existsSync(this.dir)) {
+      return [];
+    }
 
     return fs.readdirSync(this.dir)
       .map((id) => this.get(id))
@@ -63,7 +67,9 @@ export class RunRepository {
   requestCancel(id: string): boolean {
     const dir = this.runDir(id);
 
-    if (!dir || !fs.existsSync(dir)) return false;
+    if (!dir || !fs.existsSync(dir)) {
+      return false;
+    }
     fs.writeFileSync(path.join(dir, 'CANCEL'), new Date().toISOString());
 
     return true;
@@ -73,10 +79,14 @@ export class RunRepository {
   file(id: string, rel: string): string | null {
     const dir = this.runDir(id);
 
-    if (!dir) return null;
+    if (!dir) {
+      return null;
+    }
     const full = path.resolve(dir, rel);
 
-    if (!full.startsWith(dir + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+    if (!full.startsWith(dir + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      return null;
+    }
 
     return full;
   }
@@ -88,11 +98,18 @@ export class RunRepository {
   delete(id: string, { force = false } = {}): DeleteResult {
     const dir = this.runDir(id);
 
-    if (!dir || path.dirname(dir) !== this.dir || !fs.existsSync(dir)) return 'not-found';
+    if (!dir || path.dirname(dir) !== this.dir || !fs.existsSync(dir)) {
+      return 'not-found';
+    }
     const status = this.get(id)?.status;
 
-    if (!force && (status === 'running' || status === 'pending')) return 'running';
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (!force && (status === 'running' || status === 'pending')) {
+      return 'running';
+    }
+    fs.rmSync(dir, {
+      recursive: true,
+      force:     true
+    });
 
     return 'deleted';
   }

@@ -16,7 +16,6 @@ export class OAuthError extends Error {
   override name = 'OAuthError';
 }
 
-
 interface AuthServerMetadata {
   issuer?: string;
   authorization_endpoint: string;
@@ -37,7 +36,6 @@ interface StoredServer {
 
 interface PendingFlow { server: string; verifier: string; redirectUri: string; createdAt: number }
 
-
 type Fetch = typeof fetch;
 
 export class McpOAuth {
@@ -51,8 +49,12 @@ export class McpOAuth {
   readonly #pending = new Map<string, PendingFlow>();
 
   /** `store` (e.g. a Kubernetes Secret) or `file` (a local JSON file, mode 600) keeps the tokens. */
-  constructor({ file, store, mcpConfigFile, fetch: fetchImpl = globalThis.fetch }: { file?: string; store?: JsonStore<Record<string, StoredServer>>; mcpConfigFile: string; fetch?: Fetch }) {
-    if (!store && !file) throw new Error('McpOAuth needs a token store or file');
+  constructor({
+    file, store, mcpConfigFile, fetch: fetchImpl = globalThis.fetch
+  }: { file?: string; store?: JsonStore<Record<string, StoredServer>>; mcpConfigFile: string; fetch?: Fetch }) {
+    if (!store && !file) {
+      throw new Error('McpOAuth needs a token store or file');
+    }
     this.store = store || new FileJsonStore<Record<string, StoredServer>>(file as string);
     this.mcpConfigFile = mcpConfigFile;
     this.#fetch = fetchImpl;
@@ -94,12 +96,22 @@ export class McpOAuth {
   async begin(server: string, redirectUri: string, env: Record<string, string | undefined> = process.env): Promise<string> {
     const entry = this.#entry(server);
     const store = this.#load();
-    const saved: StoredServer = store[server]?.url === entry.url ? store[server] : { url: entry.url!, ...await this.discover(entry.url!) };
+    const saved: StoredServer = store[server]?.url === entry.url ? store[server] : {
+      url: entry.url!,
+      ...await this.discover(entry.url!)
+    };
     const pre = entry.oauth?.clientId ? McpOAuth.expandEnv(entry.oauth, env) : null;
 
     if (pre?.clientId) {
-      saved.client = { clientId: pre.clientId, clientSecret: pre.clientSecret || undefined, redirectUri, registered: false };
-      if (pre.scope) saved.scope = pre.scope;
+      saved.client = {
+        clientId:     pre.clientId,
+        clientSecret: pre.clientSecret || undefined,
+        redirectUri,
+        registered:   false
+      };
+      if (pre.scope) {
+        saved.scope = pre.scope;
+      }
     } else if (!saved.client || saved.client.redirectUri !== redirectUri) {
       saved.client = await this.register(saved.metadata, redirectUri, server);
     }
@@ -110,7 +122,12 @@ export class McpOAuth {
     const state = crypto.randomBytes(24).toString('base64url');
 
     this.#prune();
-    this.#pending.set(state, { server, verifier, redirectUri, createdAt: Date.now() });
+    this.#pending.set(state, {
+      server,
+      verifier,
+      redirectUri,
+      createdAt: Date.now()
+    });
     const url = new URL(saved.metadata.authorization_endpoint);
 
     url.search = new URLSearchParams({
@@ -132,12 +149,16 @@ export class McpOAuth {
     this.#prune();
     const flow = this.#pending.get(state);
 
-    if (!flow) throw new OAuthError('unknown or expired sign-in request – start it again');
+    if (!flow) {
+      throw new OAuthError('unknown or expired sign-in request – start it again');
+    }
     this.#pending.delete(state);
     const store = this.#load();
     const saved = store[flow.server];
 
-    if (!saved?.client) throw new OAuthError(`no OAuth client registered for "${ flow.server }"`);
+    if (!saved?.client) {
+      throw new OAuthError(`no OAuth client registered for "${ flow.server }"`);
+    }
     saved.tokens = await this.#token(saved, {
       grant_type:    'authorization_code',
       code,
@@ -157,15 +178,28 @@ export class McpOAuth {
     const saved = store[server];
     const entry = this.entries()[server];
 
-    if (!saved?.tokens || !entry || saved.url !== entry.url) return null;
+    if (!saved?.tokens || !entry || saved.url !== entry.url) {
+      return null;
+    }
     const { tokens } = saved;
 
-    if (!tokens.expiresAt || tokens.expiresAt - McpOAuth.REFRESH_SKEW_MS > Date.now()) return tokens.accessToken;
-    if (!tokens.refreshToken || !saved.client) return null;
+    if (!tokens.expiresAt || tokens.expiresAt - McpOAuth.REFRESH_SKEW_MS > Date.now()) {
+      return tokens.accessToken;
+    }
+    if (!tokens.refreshToken || !saved.client) {
+      return null;
+    }
     try {
-      const next = await this.#token(saved, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken, resource: saved.resource });
+      const next = await this.#token(saved, {
+        grant_type:    'refresh_token',
+        refresh_token: tokens.refreshToken,
+        resource:      saved.resource
+      });
 
-      saved.tokens = { ...next, refreshToken: next.refreshToken || tokens.refreshToken };
+      saved.tokens = {
+        ...next,
+        refreshToken: next.refreshToken || tokens.refreshToken
+      };
       await this.#save(store);
 
       return saved.tokens.accessToken;
@@ -199,9 +233,13 @@ export class McpOAuth {
 
     for (const url of [...new Set(prmUrls)]) {
       prm = await this.#json(url);
-      if (prm?.authorization_servers?.length) break;
+      if (prm?.authorization_servers?.length) {
+        break;
+      }
     }
-    if (!prm?.authorization_servers?.length) throw new OAuthError(`${ mcpUrl } does not advertise an OAuth authorization server (no protected-resource metadata)`);
+    if (!prm?.authorization_servers?.length) {
+      throw new OAuthError(`${ mcpUrl } does not advertise an OAuth authorization server (no protected-resource metadata)`);
+    }
     const metadata = await this.#authServerMetadata(prm.authorization_servers[0]);
 
     return {
@@ -222,7 +260,10 @@ export class McpOAuth {
     }
     const res = await this.#fetch(metadata.registration_endpoint, {
       method:  'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        accept:         'application/json'
+      },
       body:    JSON.stringify({
         client_name:                'Rancher Harness',
         redirect_uris:              [redirectUri],
@@ -239,20 +280,44 @@ export class McpOAuth {
     }
     const reg = JSON.parse(body) as { client_id?: string; client_secret?: string };
 
-    if (!reg.client_id) throw new OAuthError(`"${ server }" registration returned no client_id`);
+    if (!reg.client_id) {
+      throw new OAuthError(`"${ server }" registration returned no client_id`);
+    }
 
-    return { clientId: reg.client_id, clientSecret: reg.client_secret, redirectUri, registered: true };
+    return {
+      clientId:     reg.client_id,
+      clientSecret: reg.client_secret,
+      redirectUri,
+      registered:   true
+    };
   }
 
   async #challenge(mcpUrl: string): Promise<string | null> {
     try {
       const res = await this.#fetch(mcpUrl, {
         method:  'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body:    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rancher-harness', version: '1' } } })
+        headers: {
+          'content-type': 'application/json',
+          accept:         'application/json, text/event-stream'
+        },
+        body:    JSON.stringify({
+          jsonrpc: '2.0',
+          id:      1,
+          method:  'initialize',
+          params:  {
+            protocolVersion: '2025-06-18',
+            capabilities:    {},
+            clientInfo:      {
+              name:    'rancher-harness',
+              version: '1'
+            }
+          }
+        })
       });
 
-      if (res.status !== 401) return null;
+      if (res.status !== 401) {
+        return null;
+      }
 
       return res.headers.get('www-authenticate')?.match(/resource_metadata="([^"]+)"/)?.[1] || null;
     } catch {
@@ -272,7 +337,9 @@ export class McpOAuth {
     for (const url of urls) {
       const m = await this.#json<AuthServerMetadata>(url);
 
-      if (m?.authorization_endpoint && m.token_endpoint) return m;
+      if (m?.authorization_endpoint && m.token_endpoint) {
+        return m;
+      }
     }
     throw new OAuthError(`no authorization server metadata for ${ issuer } (tried ${ urls.join(', ') })`);
   }
@@ -291,15 +358,26 @@ export class McpOAuth {
     const client = saved.client!;
     const res = await this.#fetch(saved.metadata.token_endpoint, {
       method:  'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body:    new URLSearchParams({ ...params, client_id: client.clientId, ...(client.clientSecret ? { client_secret: client.clientSecret } : {}) })
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        accept:         'application/json'
+      },
+      body:    new URLSearchParams({
+        ...params,
+        client_id: client.clientId,
+        ...(client.clientSecret ? { client_secret: client.clientSecret } : {})
+      })
     });
     const text = await res.text();
 
-    if (!res.ok) throw new OAuthError(`token request failed (HTTP ${ res.status }): ${ text.slice(0, 200) }`);
+    if (!res.ok) {
+      throw new OAuthError(`token request failed (HTTP ${ res.status }): ${ text.slice(0, 200) }`);
+    }
     const t = JSON.parse(text) as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string };
 
-    if (!t.access_token) throw new OAuthError('token response has no access_token');
+    if (!t.access_token) {
+      throw new OAuthError('token response has no access_token');
+    }
 
     return {
       accessToken:  t.access_token,
@@ -314,8 +392,12 @@ export class McpOAuth {
   #entry(server: string): McpServerEntry {
     const entry = this.entries()[server];
 
-    if (!entry) throw new OAuthError(`unknown MCP server "${ server }"`);
-    if (!McpOAuth.isRemote(entry)) throw new OAuthError(`"${ server }" is a local server and needs no sign-in`);
+    if (!entry) {
+      throw new OAuthError(`unknown MCP server "${ server }"`);
+    }
+    if (!McpOAuth.isRemote(entry)) {
+      throw new OAuthError(`"${ server }" is a local server and needs no sign-in`);
+    }
 
     return entry;
   }
@@ -344,7 +426,11 @@ export class McpOAuth {
   #prune(): void {
     const now = Date.now();
 
-    for (const [k, v] of this.#pending) if (now - v.createdAt > McpOAuth.STATE_TTL_MS) this.#pending.delete(k);
+    for (const [k, v] of this.#pending) {
+      if (now - v.createdAt > McpOAuth.STATE_TTL_MS) {
+        this.#pending.delete(k);
+      }
+    }
   }
 
   static expandEnv<T extends Record<string, unknown>>(obj: T, env: Record<string, string | undefined>): T {

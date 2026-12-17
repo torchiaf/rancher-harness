@@ -3,7 +3,9 @@ import { stdin, stdout } from 'node:process';
 import type { Command } from 'commander';
 import { ConnectionTester } from '../runners/ConnectionTester.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
-import type { ConnectionResult, EnvField, HarnessConfig, Settings, SettingsUpdate } from '../types.ts';
+import type {
+  ConnectionResult, EnvField, HarnessConfig, Settings, SettingsUpdate
+} from '../types.ts';
 
 /** `rancher-harness settings …`: show, interactive setup, set/unset and connection test. */
 export class SettingsCommand {
@@ -87,7 +89,9 @@ Keys for "set" / "unset":
     const settings = this.#settings.load();
     const runner = runnerName || SettingsService.effectiveDefaults(this.#config, settings).runner;
 
-    if (live) console.log(`Sending a test prompt through ${ runner }…`);
+    if (live) {
+      console.log(`Sending a test prompt through ${ runner }…`);
+    }
     const result = await new ConnectionTester(this.#config).test(runner, settings, { live });
 
     SettingsCommand.printConnection(result);
@@ -97,9 +101,16 @@ Keys for "set" / "unset":
   async init(): Promise<void> {
     const config = this.#config;
     const current = this.#settings.load();
-    const rl = readline.createInterface({ input: stdin, output: stdout, terminal: true });
+    const rl = readline.createInterface({
+      input:    stdin,
+      output:   stdout,
+      terminal: true
+    });
     const ask = async(q: string, def = '') => (await rl.question(`${ q }${ def ? ` [${ def }]` : '' }: `)).trim() || def;
-    const change: SettingsUpdate = { runners: {}, env: {} };
+    const change: SettingsUpdate = {
+      runners: {},
+      env:     {}
+    };
     const runners = Object.keys(config.runners);
 
     try {
@@ -108,7 +119,9 @@ Keys for "set" / "unset":
 
       let runner = '';
 
-      while (!config.runners[runner]) runner = await ask(`Default runner (${ runners.join(' / ') })`, current.defaultRunner || config.runner);
+      while (!config.runners[runner]) {
+        runner = await ask(`Default runner (${ runners.join(' / ') })`, current.defaultRunner || config.runner);
+      }
       change.defaultRunner = runner;
 
       if (runner !== 'simulate') {
@@ -123,11 +136,11 @@ Keys for "set" / "unset":
 
           console.log(`\n${ f.label } (${ f.key })${ owners.length ? ` – for ${ owners.join(', ') }` : '' }${ f.help ? `\n  ${ f.help }` : '' }`);
           const saved = current.env?.[f.key];
-          const value = f.secret ?
-            await SettingsCommand.askSecret(rl, `${ f.key }${ saved ? ' [saved]' : '' }: `) :
-            await ask(f.key, saved || '');
+          const value = f.secret ? await SettingsCommand.askSecret(rl, `${ f.key }${ saved ? ' [saved]' : '' }: `) : await ask(f.key, saved || '');
 
-          if (value) change.env![f.key] = value;
+          if (value) {
+ change.env![f.key] = value;
+          }
         }
       }
 
@@ -145,8 +158,12 @@ Keys for "set" / "unset":
   }
 
   #parseSet(key: string, value: string): SettingsUpdate {
-    if (key === 'defaultRunner' || key === 'target') return { [key]: value };
-    if (key === 'maxIterations') return { maxIterations: Number(value) };
+    if (key === 'defaultRunner' || key === 'target') {
+      return { [key]: value };
+    }
+    if (key === 'maxIterations') {
+      return { maxIterations: Number(value) };
+    }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 
     if (runner) {
@@ -154,24 +171,36 @@ Keys for "set" / "unset":
     }
     const env = key.match(/^env\.(\w+)$/);
 
-    if (env) return { env: { [env[1]]: value } };
+    if (env) {
+      return { env: { [env[1]]: value } };
+    }
     throw new Error(`unknown setting "${ key }" (see "settings --help" for the keys)`);
   }
 
   #parseUnset(key: string): SettingsUpdate {
-    if (['defaultRunner', 'target', 'maxIterations'].includes(key)) return { [key]: null };
+    if (['defaultRunner', 'target', 'maxIterations'].includes(key)) {
+      return { [key]: null };
+    }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 
-    if (runner) return { runners: { [runner[1]]: runner[2] === 'model' ? { model: '' } : { extraArgs: [] } } };
+    if (runner) {
+      return { runners: { [runner[1]]: runner[2] === 'model' ? { model: '' } : { extraArgs: [] } } };
+    }
     const env = key.match(/^env\.(\w+)$/);
 
-    if (env) return { env: { [env[1]]: null } };
+    if (env) {
+      return { env: { [env[1]]: null } };
+    }
     throw new Error(`unknown setting "${ key }"`);
   }
 
   static printConnection(result: ConnectionResult): void {
-    for (const c of result.checks) console.log(`${ c.ok ? '✔' : '✖' } ${ c.name.padEnd(18) } ${ c.detail }`);
-    if (result.output) console.log(`\n--- model output ---\n${ result.output.trim() }\n---`);
+    for (const c of result.checks) {
+      console.log(`${ c.ok ? '✔' : '✖' } ${ c.name.padEnd(18) } ${ c.detail }`);
+    }
+    if (result.output) {
+      console.log(`\n--- model output ---\n${ result.output.trim() }\n---`);
+    }
     console.log(result.ok ? `\n✔ ${ result.runner } is ready` : `\n✖ ${ result.runner } is not ready`);
   }
 

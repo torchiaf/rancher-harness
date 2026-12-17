@@ -39,8 +39,12 @@ export class CommandRunner implements Runner {
   readonly #tokenFor?: (server: string) => Promise<string | null>;
   readonly #scope?: AgentScope;
 
-  constructor({ command, extraArgs = [], env = {}, mcpConfig = '', tokenFor, scope }: CommandRunnerOptions) {
-    if (!command.length) throw new Error('command runner needs a non-empty "command" array');
+  constructor({
+    command, extraArgs = [], env = {}, mcpConfig = '', tokenFor, scope
+  }: CommandRunnerOptions) {
+    if (!command.length) {
+      throw new Error('command runner needs a non-empty "command" array');
+    }
     this.command = command;
     this.extraArgs = extraArgs;
     this.env = env;
@@ -54,28 +58,52 @@ export class CommandRunner implements Runner {
       throw new Error(`target repository not found at "${ ctx.cwd }" – clone it or pass --target <path>`);
     }
 
-    const { env, drop } = this.#scope ? this.#scope.envFor(ctx.agent, this.env) : { env: this.env, drop: [] };
+    const { env, drop } = this.#scope ? this.#scope.envFor(ctx.agent, this.env) : {
+      env:  this.env,
+      drop: []
+    };
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !drop.includes(k)));
     const missing = (ctx.agent.settings || []).filter((s) => s.required && !(env[s.key] || inherited[s.key]));
 
     if (missing.length) {
       throw new AgentFailure('blocked', `${ ctx.agent.title } needs ${ missing.map((s) => `${ s.label } (${ s.key })`).join(', ') } – set ${ missing.length > 1 ? 'them' : 'it' } in the agent's settings (Agents page) or with \`npm run settings -- set env.<KEY> <value>\``);
     }
-    const mcpConfig = this.mcpConfig ?
-      await CommandRunner.resolveMcpConfig(this.mcpConfig, { ...inherited, ...env }, ctx.runDir, {
-        log: ctx.log, tokenFor: this.#tokenFor, servers: this.#scope?.serversFor(ctx.agent)
-      }) :
-      '';
+    const mcpConfig = this.mcpConfig ? await CommandRunner.resolveMcpConfig(this.mcpConfig, {
+      ...inherited,
+      ...env
+    }, ctx.runDir, {
+      log:      ctx.log,
+      tokenFor: this.#tokenFor,
+      servers:  this.#scope?.serversFor(ctx.agent)
+    }) : '';
     const [bin, ...args] = CommandRunner.expand([...this.command, ...this.extraArgs], {
-      prompt: ctx.prompt, promptFile: ctx.promptFile, artifact: ctx.artifactPath, markdown: ctx.markdownPath,
-      cwd: ctx.cwd, runDir: ctx.runDir, agentDir: ctx.agent.dir, toolsDir: ctx.toolsDir, mcpConfig
+      prompt:     ctx.prompt,
+      promptFile: ctx.promptFile,
+      artifact:   ctx.artifactPath,
+      markdown:   ctx.markdownPath,
+      cwd:        ctx.cwd,
+      runDir:     ctx.runDir,
+      agentDir:   ctx.agent.dir,
+      toolsDir:   ctx.toolsDir,
+      mcpConfig
     });
 
     try {
-      await CommandRunner.spawn(bin, args, { cwd: ctx.cwd, env: { ...env, RANCHER_HARNESS_ARTIFACT: ctx.artifactPath }, dropEnv: drop, signal: ctx.signal, log: ctx.log });
+      await CommandRunner.spawn(bin, args, {
+        cwd: ctx.cwd,
+        env: {
+          ...env,
+          RANCHER_HARNESS_ARTIFACT: ctx.artifactPath
+        },
+        dropEnv: drop,
+        signal:  ctx.signal,
+        log:     ctx.log
+      });
     } finally {
       // It may hold OAuth access tokens: do not leave it in the run folder.
-      if (mcpConfig) fs.rmSync(mcpConfig, { force: true });
+      if (mcpConfig) {
+        fs.rmSync(mcpConfig, { force: true });
+      }
     }
   }
 
@@ -98,33 +126,54 @@ export class CommandRunner implements Runner {
     const oauth: string[] = [];
 
     for (const [name, entry] of Object.entries(config.mcpServers || {})) {
-      if (only && !only.includes(name)) continue;
+      if (only && !only.includes(name)) {
+        continue;
+      }
       const server = CommandRunner.withDefaults(McpConfig.forAgent(entry), env);
       const token = server.url && tokenFor ? await tokenFor(name) : null;
 
       if (token) {
-        server.headers = { ...server.headers as Record<string, string>, Authorization: `Bearer ${ token }` };
+        server.headers = {
+          ...server.headers as Record<string, string>,
+          Authorization: `Bearer ${ token }`
+        };
         oauth.push(name);
       }
       const missing = [...JSON.stringify(server).matchAll(/\$\{(\w+)\}/g)].map((m) => m[1]).filter((v) => !env[v]);
 
-      if (missing.length) skipped.push(`${ name } (${ [...new Set(missing)].join(', ') } not set)`);
-      else servers[name] = server;
+      if (missing.length) {
+        skipped.push(`${ name } (${ [...new Set(missing)].join(', ') } not set)`);
+      } else {
+        servers[name] = server;
+      }
     }
-    if (oauth.length) log(`MCP servers signed in with OAuth: ${ oauth.join(', ') }`);
-    if (skipped.length) log(`MCP servers skipped: ${ skipped.join('; ') }`);
+    if (oauth.length) {
+      log(`MCP servers signed in with OAuth: ${ oauth.join(', ') }`);
+    }
+    if (skipped.length) {
+      log(`MCP servers skipped: ${ skipped.join('; ') }`);
+    }
     const out = path.join(runDir, `mcp-${ process.pid }-${ Date.now() }.json`);
 
-    fs.writeFileSync(out, `${ JSON.stringify({ ...config, mcpServers: servers }, null, 2) }\n`, { mode: 0o600 });
+    fs.writeFileSync(out, `${ JSON.stringify({
+      ...config,
+      mcpServers: servers
+    }, null, 2) }\n`, { mode: 0o600 });
 
     return out;
   }
 
   /** `${VAR:-default}` → the variable's value, else the default, in every string of an MCP server entry. */
   static withDefaults<T>(value: T, env: Record<string, string | undefined>): T {
-    if (typeof value === 'string') return value.replace(/\$\{(\w+):-([^}]*)\}/g, (_m, k: string, d: string) => env[k] || d) as T;
-    if (Array.isArray(value)) return value.map((v) => CommandRunner.withDefaults(v, env)) as T;
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, CommandRunner.withDefaults(v, env)])) as T;
+    if (typeof value === 'string') {
+      return value.replace(/\$\{(\w+):-([^}]*)\}/g, (_m, k: string, d: string) => env[k] || d) as T;
+    }
+    if (Array.isArray(value)) {
+      return value.map((v) => CommandRunner.withDefaults(v, env)) as T;
+    }
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, CommandRunner.withDefaults(v, env)])) as T;
+    }
 
     return value;
   }
@@ -135,18 +184,29 @@ export class CommandRunner implements Runner {
   }
 
   /** Spawns the agent without a shell (argv array), so prompt content cannot inject commands. */
-  static spawn(bin: string, args: string[], { cwd, env = {}, dropEnv = [], signal, log }: SpawnOptions): Promise<void> {
+  static spawn(bin: string, args: string[], {
+    cwd, env = {}, dropEnv = [], signal, log
+  }: SpawnOptions): Promise<void> {
     log(`$ ${ bin } ${ args.map((a) => (a.length > 80 ? `${ a.slice(0, 77) }...` : a)).join(' ') }`);
 
     return new Promise<void>((resolve, reject) => {
       const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !dropEnv.includes(k)));
-      const child = spawn(bin, args, { cwd, env: { ...inherited, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(bin, args, {
+        cwd,
+        env: {
+          ...inherited,
+          ...env
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
       const kill = () => {
         child.kill('SIGTERM');
         setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 5000).unref();
       };
 
-      if (signal.aborted) kill();
+      if (signal.aborted) {
+        kill();
+      }
       signal.addEventListener('abort', kill, { once: true });
       const stdout = CommandRunner.lineLogger(log);
       const stderr = CommandRunner.lineLogger(log);
@@ -161,8 +221,12 @@ export class CommandRunner implements Runner {
         stdout.flush();
         stderr.flush();
         signal.removeEventListener('abort', kill);
-        if (signal.aborted) return reject(signal.reason);
-        if (code !== 0) return reject(new Error(`${ bin } exited with ${ code ?? sig }`));
+        if (signal.aborted) {
+          return reject(signal.reason);
+        }
+        if (code !== 0) {
+          return reject(new Error(`${ bin } exited with ${ code ?? sig }`));
+        }
         resolve();
       });
     });
@@ -180,12 +244,16 @@ export class CommandRunner implements Runner {
         pending += chunk;
         const end = pending.lastIndexOf('\n');
 
-        if (end < 0) return;
+        if (end < 0) {
+          return;
+        }
         log(pending.slice(0, end + 1));
         pending = pending.slice(end + 1);
       },
       flush: () => {
-        if (pending) log(pending);
+        if (pending) {
+          log(pending);
+        }
         pending = '';
       }
     };

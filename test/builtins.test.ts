@@ -7,26 +7,47 @@ import { Builtins } from '../src/config/Builtins.ts';
 import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
 import { ConfigLoader } from '../src/config/ConfigLoader.ts';
 import { KubernetesClient } from '../src/kubernetes/KubernetesClient.ts';
-import { catalog, config, runManager, startServer, tmpDir } from './helpers.ts';
+import {
+  catalog, config, runManager, startServer, tmpDir
+} from './helpers.ts';
 import type { Runner, RunnerContext } from '../src/types.ts';
 
 const issue = 'https://github.com/example/repo/issues/1';
-const pipelineArtifact = (ctx: RunnerContext) => (ctx.step.id === 'check' ?
-  (ctx.iteration === 1 ? { status: 'fail', summary: 'red', failures: [{ message: 'selector lost after navigation' }] } : { status: 'pass', summary: 'green', failures: [] }) :
-  { status: 'done', summary: 'ok', items: [], changes: [], checksAdded: ['a'] });
+const pipelineArtifact = (ctx: RunnerContext) => (ctx.step.id === 'check' ? (ctx.iteration === 1 ? {
+  status:   'fail',
+  summary:  'red',
+  failures: [{ message: 'selector lost after navigation' }]
+} : {
+  status:   'pass',
+  summary:  'green',
+  failures: []
+}) : {
+  status:      'done',
+  summary:     'ok',
+  items:       [],
+  changes:     [],
+  checksAdded: ['a']
+});
 
 /** A runner whose `memory` agent runs `edit` on its state document. */
 function fakeRunner(edit: (doc: string, ctx: RunnerContext) => string | null, seen: RunnerContext[] = []): Runner {
   return {
     async execute(ctx: RunnerContext) {
       seen.push(ctx);
-      if (ctx.step.id !== 'memory') return fs.writeFileSync(ctx.artifactPath, JSON.stringify(pipelineArtifact(ctx)));
+      if (ctx.step.id !== 'memory') {
+        return fs.writeFileSync(ctx.artifactPath, JSON.stringify(pipelineArtifact(ctx)));
+      }
       const file = path.join(ctx.runDir, 'builtins', 'memory', 'MEMORY.md');
       const next = edit(fs.readFileSync(file, 'utf8'), ctx);
 
-      if (next === null) throw new Error('LLM unavailable');
+      if (next === null) {
+        throw new Error('LLM unavailable');
+      }
       fs.writeFileSync(file, next);
-      fs.writeFileSync(ctx.artifactPath, JSON.stringify({ status: 'done', summary: '1 lesson added' }));
+      fs.writeFileSync(ctx.artifactPath, JSON.stringify({
+        status:  'done',
+        summary: '1 lesson added'
+      }));
     }
   };
 }
@@ -40,7 +61,12 @@ test('StateStore keeps documents by step and file, the previous version as .prev
   await store.write('memory', 'MEMORY.md', 'v2');
   assert.equal(await store.read('memory', 'MEMORY.md'), 'v2');
   assert.equal(fs.readFileSync(path.join(dir, 'memory__MEMORY.md.prev'), 'utf8'), 'v1');
-  assert.deepEqual(await store.list(), [{ step: 'memory', file: 'MEMORY.md', bytes: 2, where: path.join(dir, 'memory__MEMORY.md') }]);
+  assert.deepEqual(await store.list(), [{
+    step:  'memory',
+    file:  'MEMORY.md',
+    bytes: 2,
+    where: path.join(dir, 'memory__MEMORY.md')
+  }]);
   await assert.rejects(store.write('memory', 'MEMORY.md', '  '), /empties/);
   await assert.rejects(store.write('memory', 'MEMORY.md', 'x'.repeat(MAX_STATE_BYTES + 1)), /over the 64 KB limit/);
   assert.equal(await store.read('memory', 'MEMORY.md'), 'v2');
@@ -60,7 +86,9 @@ test('KubernetesStateBackend reads and patches the keys of the ConfigMap', async
       const method = init?.method || 'GET';
 
       calls.push(`${ method } ${ String(url) }`);
-      if (method === 'PATCH') Object.assign(data, (JSON.parse(String(init?.body)) as { data: Record<string, string> }).data);
+      if (method === 'PATCH') {
+        Object.assign(data, (JSON.parse(String(init?.body)) as { data: Record<string, string> }).data);
+      }
 
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch
@@ -77,7 +105,14 @@ test('a built-in with `state` edits its document after the run; with `shares: st
   const manager = runManager({ runner: fakeRunner((doc) => `${ doc }## Fixes\n- Read the tools ConfigMap reactively.\n`, seen) });
 
   await manager.settings.update({ env: { REPORT_URL: 'https://r' } }, manager.config);
-  const first = await manager.start({ inputs: { issue, notes: 'No watchers' }, runnerName: 'cli-a', limits: { retries: 0 } }).done;
+  const first = await manager.start({
+    inputs: {
+      issue,
+      notes: 'No watchers'
+    },
+    runnerName: 'cli-a',
+    limits:     { retries: 0 }
+  }).done;
   const curator = seen.find((c) => c.step.id === 'memory')!;
 
   assert.match(curator.prompt, /Initial prompt: No watchers/);
@@ -90,7 +125,11 @@ test('a built-in with `state` edits its document after the run; with `shares: st
   assert.ok(seen.filter((c) => c.step.id !== 'memory').every((c) => !c.prompt.includes('Read the tools ConfigMap')), 'nothing to share yet');
 
   seen.length = 0;
-  await manager.start({ inputs: { issue }, runnerName: 'cli-a', limits: { retries: 0 } }).done;
+  await manager.start({
+    inputs:     { issue },
+    runnerName: 'cli-a',
+    limits:     { retries: 0 }
+  }).done;
   for (const c of seen.filter((c) => c.step.id !== 'memory')) {
     assert.match(c.prompt, /## Memory \(`MEMORY.md`, shared by the built-in `memory` step\)\n\nLessons kept from earlier runs/, 'below its shareNote');
     assert.match(c.prompt, /\n### Fixes\n- Read the tools ConfigMap reactively\./, 'its headings nested in the section');
@@ -103,10 +142,17 @@ test('a failed built-in or a refused update leaves the document untouched and th
 
   await store.write('memory', 'MEMORY.md', '- Keep me');
   for (const [edit, error] of [[() => null, /LLM unavailable/], [() => '', /empties/]] as const) {
-    const manager = runManager({ runner: fakeRunner(edit), stateStore: store });
+    const manager = runManager({
+      runner:     fakeRunner(edit),
+      stateStore: store
+    });
 
     await manager.settings.update({ env: { REPORT_URL: 'https://r' } }, manager.config);
-    const state = await manager.start({ inputs: { issue }, runnerName: 'cli-a', limits: { retries: 0 } }).done;
+    const state = await manager.start({
+      inputs:     { issue },
+      runnerName: 'cli-a',
+      limits:     { retries: 0 }
+    }).done;
 
     assert.equal(state.status, 'passed');
     assert.equal(state.builtins!.memory.status, 'failed');
@@ -121,7 +167,12 @@ test('built-ins are switched like any agent: off (setting or run), they neither 
 
   await manager.settings.update({ env: { REPORT_URL: 'https://r' } }, manager.config);
   await manager.stateStore.write('memory', 'MEMORY.md', '- Prefer RcButton\n');
-  const off = await manager.start({ inputs: { issue }, runnerName: 'cli-a', enabled: { memory: false }, limits: { retries: 0 } }).done;
+  const off = await manager.start({
+    inputs:     { issue },
+    runnerName: 'cli-a',
+    enabled:    { memory: false },
+    limits:     { retries: 0 }
+  }).done;
 
   assert.equal(off.builtins!.memory.status, 'skipped');
   assert.ok(!seen.some((c) => c.step.id === 'memory'), 'its agent did not start');
@@ -136,7 +187,14 @@ test('with the simulate runner the built-in step plays like a simulated agent an
   const manager = runManager();
 
   await manager.stateStore.write('memory', 'MEMORY.md', '- Prefer composables\n');
-  const state = await manager.start({ inputs: { issue, notes: 'x' }, runnerName: 'simulate', limits: { retries: 0 } }).done;
+  const state = await manager.start({
+    inputs: {
+      issue,
+      notes: 'x'
+    },
+    runnerName: 'simulate',
+    limits:     { retries: 0 }
+  }).done;
   const card = state.builtins!.memory;
 
   assert.equal(card.status, 'done');
@@ -151,7 +209,13 @@ test('the built-ins are a config-shaped folder of the harness: memory runs after
   const { shareNote, ...memory } = builtins.steps[0];
 
   assert.equal(builtins.steps.length, 1);
-  assert.deepEqual(memory, { id: 'memory', agent: 'memory', phase: 'after', state: 'MEMORY.md', shares: 'steps' });
+  assert.deepEqual(memory, {
+    id:     'memory',
+    agent:  'memory',
+    phase:  'after',
+    state:  'MEMORY.md',
+    shares: 'steps'
+  });
   assert.match(shareNote!, /applies only to that issue/);
   const agent = builtins.catalog.get('memory');
 
@@ -161,9 +225,15 @@ test('the built-ins are a config-shaped folder of the harness: memory runs after
 });
 
 test('a configuration may not reuse the step ids or agent names of the built-ins', () => {
-  const steps = [...config.steps, { id: 'memory', agent: 'intake' }];
+  const steps = [...config.steps, {
+    id:    'memory',
+    agent: 'intake'
+  }];
 
-  assert.throws(() => new ConfigLoader(catalog).validate({ ...config, steps }), /step id "memory" is used by a built-in step/);
+  assert.throws(() => new ConfigLoader(catalog).validate({
+    ...config,
+    steps
+  }), /step id "memory" is used by a built-in step/);
 });
 
 test('a shared document is nested in its prompt section: headings one level down, code fences untouched', () => {
@@ -171,7 +241,13 @@ test('a shared document is nested in its prompt section: headings one level down
 });
 
 test('a state downloaded from one harness uploads to another: listed documents replaced, others kept, nothing written when the file is wrong', async() => {
-  const declared = [{ step: 'memory', file: 'MEMORY.md' }, { step: 'notes', file: 'NOTES.md' }];
+  const declared = [{
+    step: 'memory',
+    file: 'MEMORY.md'
+  }, {
+    step: 'notes',
+    file: 'NOTES.md'
+  }];
   const from = new StateStore(new FileStateBackend(tmpDir()));
   const dir = tmpDir();
   const to = new StateStore(new FileStateBackend(dir));
@@ -189,9 +265,24 @@ test('a state downloaded from one harness uploads to another: listed documents r
 
   for (const [data, error] of [
     [{ documents: {} }, /not a harness state file/],
-    [{ version: 1, documents: {} }, /no documents/],
-    [{ version: 1, documents: { 'memory/MEMORY.md': 'new', 'other/X.md': 'x' } }, /"other\/X.md" is not a state document of this harness/],
-    [{ version: 1, documents: { 'memory/MEMORY.md': 'new', 'notes/NOTES.md': '' } }, /"notes\/NOTES.md": the update empties/]
+    [{
+      version:   1,
+      documents: {}
+    }, /no documents/],
+    [{
+      version:   1,
+      documents: {
+        'memory/MEMORY.md': 'new',
+        'other/X.md':       'x'
+      }
+    }, /"other\/X.md" is not a state document of this harness/],
+    [{
+      version:   1,
+      documents: {
+        'memory/MEMORY.md': 'new',
+        'notes/NOTES.md':   ''
+      }
+    }, /"notes\/NOTES.md": the update empties/]
   ] as const) {
     await assert.rejects(to.import(data, declared), error);
   }
@@ -208,11 +299,21 @@ test('the dashboard downloads the state as a file and uploads one', async(t) => 
   const state = await download.json() as { documents: Record<string, string> };
 
   assert.deepEqual(state.documents, { 'memory/MEMORY.md': '- a\n' });
-  const put = (body: unknown) => fetch(`${ base }/api/state`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const put = (body: unknown) => fetch(`${ base }/api/state`, {
+    method:  'PUT',
+    headers: { 'content-type': 'application/json' },
+    body:    JSON.stringify(body)
+  });
 
-  assert.deepEqual(await (await put({ ...state, documents: { 'memory/MEMORY.md': '- b\n' } })).json(), { imported: ['memory/MEMORY.md'] });
+  assert.deepEqual(await (await put({
+    ...state,
+    documents: { 'memory/MEMORY.md': '- b\n' }
+  })).json(), { imported: ['memory/MEMORY.md'] });
   assert.equal(await runs.stateStore.read('memory', 'MEMORY.md'), '- b\n');
-  const bad = await put({ version: 1, documents: { 'x/Y.md': 'y' } });
+  const bad = await put({
+    version:   1,
+    documents: { 'x/Y.md': 'y' }
+  });
 
   assert.equal(bad.status, 400);
   assert.match((await bad.json() as { error: string }).error, /not a state document/);

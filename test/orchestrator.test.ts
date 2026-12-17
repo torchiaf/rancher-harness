@@ -7,15 +7,25 @@ import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
 import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
 import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
-import { catalog, config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
+import {
+  catalog, config, fixtureAgents, runManager, tmpDir
+} from './helpers.ts';
 import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
 
 /** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. Records the pipeline's steps (not the built-ins). */
 function fakeRunner(behaviour: Record<string, (ctx: RunnerContext) => Artifact | Promise<Artifact>>, calls: string[] = []): Runner {
   return {
     async execute(ctx) {
-      if (!ctx.agent.builtin) calls.push(`${ ctx.step.id}#${ ctx.iteration }.${ ctx.attempt }`);
-      const fn = behaviour[ctx.step.id] || (() => ({ status: 'done', summary: 'ok', items: [], changes: [], checksAdded: ['a'] }));
+      if (!ctx.agent.builtin) {
+        calls.push(`${ ctx.step.id }#${ ctx.iteration }.${ ctx.attempt }`);
+      }
+      const fn = behaviour[ctx.step.id] || (() => ({
+        status:      'done',
+        summary:     'ok',
+        items:       [],
+        changes:     [],
+        checksAdded: ['a']
+      }));
       const artifact = await fn(ctx);
 
       fs.writeFileSync(ctx.artifactPath, JSON.stringify(artifact));
@@ -24,22 +34,44 @@ function fakeRunner(behaviour: Record<string, (ctx: RunnerContext) => Artifact |
 }
 
 /** The loop source: reports `fail` (with feedback) until the given iteration, then `pass`. */
-const checker = (passOnIteration: number) => (ctx: RunnerContext): Artifact => (ctx.iteration >= passOnIteration ?
-  { status: 'pass', summary: 'green', failures: [] } :
-  { status: 'fail', summary: 'red', failures: [{ message: `bug ${ ctx.iteration }` }] });
+const checker = (passOnIteration: number) => (ctx: RunnerContext): Artifact => (ctx.iteration >= passOnIteration ? {
+  status:   'pass',
+  summary:  'green',
+  failures: []
+} : {
+  status:   'fail',
+  summary:  'red',
+  failures: [{ message: `bug ${ ctx.iteration }` }]
+});
 
 function run(runner: Runner, limits = {}, cfg = config) {
-  return runManager({ runner, cfg }).start({ inputs: { issue: 'https://github.com/example/repo/issues/1' }, limits: { retries: 0, ...limits } });
+  return runManager({
+    runner,
+    cfg
+  }).start({
+    inputs: { issue: 'https://github.com/example/repo/issues/1' },
+    limits: {
+      retries: 0,
+      ...limits
+    }
+  });
 }
 
 const inputs = { issue: 'https://github.com/example/repo/issues/1' };
-const made = { status: 'done', summary: 'made', changes: [], checksAdded: ['a'] };
+const made = {
+  status:      'done',
+  summary:     'made',
+  changes:     [],
+  checksAdded: ['a']
+};
 /** A step that blocks until its run is interrupted (rerun or cancel). */
 const blockUntilAborted = (ctx: RunnerContext) => new Promise<Artifact>((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason)));
 /** Calls without the steps that run after the loop (checked by their own tests). */
 const beforeEnd = (calls: string[]) => calls.filter((c) => !/^(ship|report)#/.test(c));
 const waitFor = async(cond: () => boolean) => {
-  while (!cond()) await new Promise((r) => setTimeout(r, 5));
+  while (!cond()) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
 };
 
 test('loops back to the loop target with the loop source feedback until it passes', async() => {
@@ -63,8 +95,18 @@ test('loops back to the loop target with the loop source feedback until it passe
 test('a step that runs in parallel with the loop target and feeds the loop source does not block a loop retry', async() => {
   const calls: string[] = [];
   // `env` (e.g. a test environment) starts with the loop target and is needed by the loop source, but is not in the loop.
-  const steps = config.steps.map((s) => (s.id === 'check' ? { ...s, dependsOn: [...(s.dependsOn || []), 'env'] } : s));
-  const cfg = { ...config, steps: [...steps, { id: 'env', agent: 'prep', dependsOn: ['start'] }] };
+  const steps = config.steps.map((s) => (s.id === 'check' ? {
+    ...s,
+    dependsOn: [...(s.dependsOn || []), 'env']
+  } : s));
+  const cfg = {
+    ...config,
+    steps: [...steps, {
+      id:        'env',
+      agent:     'prep',
+      dependsOn: ['start']
+    }]
+  };
   const state = await run(fakeRunner({ check: checker(2) }, calls), {}, cfg).done;
 
   assert.equal(state.status, 'passed', state.error);
@@ -86,7 +128,14 @@ test('retries a step whose artifact is missing a required field (LangGraph retry
   const calls: string[] = [];
   const state = await run(fakeRunner({
     check: checker(1),
-    prep:  (ctx) => (ctx.attempt === 1 ? { status: 'done', summary: 'missing items field' } : { status: 'done', summary: 'ok', items: [] })
+    prep:  (ctx) => (ctx.attempt === 1 ? {
+      status:  'done',
+      summary: 'missing items field'
+    } : {
+      status:  'done',
+      summary: 'ok',
+      items:   []
+    })
   }, calls), { retries: 1 }).done;
 
   assert.equal(state.status, 'passed');
@@ -98,9 +147,18 @@ test('output.nonEmptyUnless rejects an empty array unless the reason field expla
   const calls: string[] = [];
   const state = await run(fakeRunner({
     check: checker(1),
-    make:  (ctx) => (ctx.attempt === 1 ?
-      { status: 'done', summary: 'no checks', changes: ['a'], checksAdded: [] } :
-      { status: 'done', summary: 'trivial', changes: ['a'], checksAdded: [], skipReason: 'nothing to check' })
+    make:  (ctx) => (ctx.attempt === 1 ? {
+      status:      'done',
+      summary:     'no checks',
+      changes:     ['a'],
+      checksAdded: []
+    } : {
+      status:      'done',
+      summary:     'trivial',
+      changes:     ['a'],
+      checksAdded: [],
+      skipReason:  'nothing to check'
+    })
   }, calls), { retries: 1 }).done;
 
   assert.deepEqual(calls.filter((c) => c.startsWith('make')), ['make#1.1', 'make#1.2']);
@@ -130,9 +188,13 @@ test('an optional step whose agent reports "blocked" fails the run without retri
   const calls: string[] = [];
   const state = await run(fakeRunner({
     check: checker(1),
-    side:  () => ({ status: 'blocked', summary: 'Could not read the source', reason: 'credentials missing' }),
+    side:  () => ({
+      status:  'blocked',
+      summary: 'Could not read the source',
+      reason:  'credentials missing'
+    }),
     // Runs in parallel with side and is stopped when side fails the run.
-    prep:  (ctx) => blockUntilAborted(ctx)
+    prep: (ctx) => blockUntilAborted(ctx)
   }, calls), { retries: 1 }).done;
 
   assert.equal(state.status, 'failed');
@@ -174,8 +236,16 @@ test('a cancelled run can be rerun: the cancellation request does not stop the r
     setTimeout(() => resolve(made), 700);
     ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason));
   });
-  const manager = runManager({ runner: fakeRunner({ check: checker(1), make: (ctx) => (blocked ? blockUntilAborted(ctx) : slow(ctx)) }) });
-  const { orchestrator, done } = manager.start({ inputs, limits: { retries: 0 } });
+  const manager = runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      make:  (ctx) => (blocked ? blockUntilAborted(ctx) : slow(ctx))
+    })
+  });
+  const { orchestrator, done } = manager.start({
+    inputs,
+    limits: { retries: 0 }
+  });
 
   await waitFor(() => orchestrator.state.steps.make.status === 'running');
   manager.cancel(orchestrator.state.id);
@@ -197,9 +267,7 @@ test('a run exceeding runTimeoutSec is stopped and fails', async() => {
 });
 
 test('a step exceeding stepTimeoutSec is aborted', async() => {
-  const state = await run(fakeRunner({
-    start: (ctx) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(new Error('killed'))))
-  }), { stepTimeoutSec: 0.05 }).done;
+  const state = await run(fakeRunner({ start: (ctx) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(new Error('killed')))) }), { stepTimeoutSec: 0.05 }).done;
 
   assert.equal(state.status, 'failed');
   assert.equal(state.steps.start.status, 'failed');
@@ -208,15 +276,23 @@ test('a step exceeding stepTimeoutSec is aborted', async() => {
 test('rerun of a finished run restarts from a step in the same run, keeping earlier results; its prompt replaces the run prompt', async() => {
   const calls: string[] = [];
   const prompts: string[] = [];
-  const manager = runManager({ runner: fakeRunner({
-    check: checker(1),
-    make:  (ctx) => {
-      prompts.push(ctx.prompt);
+  const manager = runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      make:  (ctx) => {
+        prompts.push(ctx.prompt);
 
-      return made;
-    }
-  }, calls) });
-  const first = await manager.start({ inputs: { ...inputs, notes: 'Make it yellow' }, limits: { retries: 0 } }).done;
+        return made;
+      }
+    }, calls)
+  });
+  const first = await manager.start({
+    inputs: {
+      ...inputs,
+      notes: 'Make it yellow'
+    },
+    limits: { retries: 0 }
+  }).done;
 
   calls.length = 0;
   const again = await manager.rerun(first.id, 'make', 'Use plan B');
@@ -242,11 +318,24 @@ test('rerun of a finished run restarts from a step in the same run, keeping earl
 test('rerun from after the loop target still re-runs the loop target when the loop retries', async() => {
   const calls: string[] = [];
   let checks = 0;
-  const manager = runManager({ runner: fakeRunner({
+  const manager = runManager({
+    runner: fakeRunner({
     // Passes in the first run, fails the first attempt of the rerun, then passes.
-    check: () => (++checks === 2 ? { status: 'fail', summary: 'red', failures: [{ message: 'bug' }] } : { status: 'pass', summary: 'green', failures: [] })
-  }, calls) });
-  const first = await manager.start({ inputs, limits: { retries: 0 } }).done;
+      check: () => (++checks === 2 ? {
+        status:   'fail',
+        summary:  'red',
+        failures: [{ message: 'bug' }]
+      } : {
+        status:   'pass',
+        summary:  'green',
+        failures: []
+      })
+    }, calls)
+  });
+  const first = await manager.start({
+    inputs,
+    limits: { retries: 0 }
+  }).done;
 
   calls.length = 0;
   const again = await manager.rerun(first.id, 'check');
@@ -262,23 +351,28 @@ test('rerun from after the loop target still re-runs the loop target when the lo
 test('an interrupted agent that exits late does not overwrite the state of its restarted step', async() => {
   let makeCalls = 0;
   let firstExited = false;
-  const manager = runManager({ runner: fakeRunner({
-    check: checker(1),
-    make:  async(ctx) => {
-      if (++makeCalls === 1) {
+  const manager = runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      make:  async(ctx) => {
+        if (++makeCalls === 1) {
         // Like a CLI agent that needs a moment to exit after SIGTERM.
-        await new Promise((resolve) => ctx.signal.addEventListener('abort', resolve));
-        await new Promise((r) => setTimeout(r, 100));
-        firstExited = true;
-        throw ctx.signal.reason;
-      }
-      await waitFor(() => firstExited);
-      await new Promise((r) => setTimeout(r, 50));
+          await new Promise((resolve) => ctx.signal.addEventListener('abort', resolve));
+          await new Promise((r) => setTimeout(r, 100));
+          firstExited = true;
+          throw ctx.signal.reason;
+        }
+        await waitFor(() => firstExited);
+        await new Promise((r) => setTimeout(r, 50));
 
-      return made;
-    }
-  }) });
-  const { orchestrator, done } = manager.start({ inputs, limits: { retries: 0 } });
+        return made;
+      }
+    })
+  });
+  const { orchestrator, done } = manager.start({
+    inputs,
+    limits: { retries: 0 }
+  });
 
   await waitFor(() => orchestrator.state.steps.make.status === 'running');
   await manager.rerun(orchestrator.state.id, 'make');
@@ -291,16 +385,23 @@ test('an interrupted agent that exits late does not overwrite the state of its r
 test('rerun while running interrupts the current pass and restarts from the step', async() => {
   const calls: string[] = [];
   let firstMake = true;
-  const manager = runManager({ runner: fakeRunner({
-    check: checker(1),
-    make:  (ctx) => {
-      if (!firstMake) return made;
-      firstMake = false;
+  const manager = runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      make:  (ctx) => {
+        if (!firstMake) {
+          return made;
+        }
+        firstMake = false;
 
-      return blockUntilAborted(ctx);
-    }
-  }, calls) });
-  const { orchestrator, done } = manager.start({ inputs, limits: { retries: 0 } });
+        return blockUntilAborted(ctx);
+      }
+    }, calls)
+  });
+  const { orchestrator, done } = manager.start({
+    inputs,
+    limits: { retries: 0 }
+  });
 
   await waitFor(() => orchestrator.state.steps.make.status === 'running');
   assert.equal(await manager.rerun(orchestrator.state.id, 'prep'), 'restarted');
@@ -317,8 +418,17 @@ test('args.rerunEnabled: false blocks reruns from the step and reruns that would
   const agents = fixtureAgents();
 
   agents.get('maker').args = { rerunEnabled: false };
-  const manager = runManager({ agents, runner: fakeRunner({ check: checker(1), make: (ctx) => (ctx.signal.aborted ? made : blockUntilAborted(ctx)) }) });
-  const { orchestrator, done } = manager.start({ inputs, limits: { retries: 0 } });
+  const manager = runManager({
+    agents,
+    runner: fakeRunner({
+      check: checker(1),
+      make:  (ctx) => (ctx.signal.aborted ? made : blockUntilAborted(ctx))
+    })
+  });
+  const { orchestrator, done } = manager.start({
+    inputs,
+    limits: { retries: 0 }
+  });
 
   await waitFor(() => orchestrator.state.steps.make.status === 'running');
   await assert.rejects(manager.rerun(orchestrator.state.id, 'prep'), (e) => e instanceof RerunRejected && /cannot be interrupted/.test(e.message));
@@ -339,7 +449,12 @@ test('fan-in joins only keep direct dependencies', () => {
 test('a step reporting done while saying it could not read a source gets access warnings', async() => {
   const state = await run(fakeRunner({
     check: checker(1),
-    prep:  () => ({ status: 'done', summary: 'ok', items: [], gaps: ['The source returned HTTP 403, so the list is a guess'] })
+    prep:  () => ({
+      status:  'done',
+      summary: 'ok',
+      items:   [],
+      gaps:    ['The source returned HTTP 403, so the list is a guess']
+    })
   })).done;
 
   assert.equal(state.status, 'passed', 'a warning does not fail the run');
@@ -350,29 +465,54 @@ test('a step reporting done while saying it could not read a source gets access 
 });
 
 test('an issue or PR numbered 401/403 is not an access warning', () => {
-  const artifact = { status: 'done', summary: 'Issue #403 – Missing UI tools', issue: { url: 'https://github.com/rancher/rancher-ai-ui/issues/403', number: 403 } };
+  const artifact = {
+    status:  'done',
+    summary: 'Issue #403 – Missing UI tools',
+    issue:   {
+      url:    'https://github.com/rancher/rancher-ai-ui/issues/403',
+      number: 403
+    }
+  };
 
   assert.deepEqual(Orchestrator.accessWarnings(artifact, '# Issue #403 – Missing UI tools (bug)\nSee PR 401.'), []);
-  assert.deepEqual(Orchestrator.accessWarnings({ status: 'done', notes: ['GitHub returned 403'] }), ['GitHub returned 403']);
+  assert.deepEqual(Orchestrator.accessWarnings({
+    status: 'done',
+    notes:  ['GitHub returned 403']
+  }), ['GitHub returned 403']);
 });
 
 test('inputs declared in the config are listed in every prompt', async() => {
   const prompts: string[] = [];
-  const state = await runManager({ runner: fakeRunner({
-    check: checker(1),
-    start: (ctx) => {
-      prompts.push(ctx.prompt);
+  const state = await runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      start: (ctx) => {
+        prompts.push(ctx.prompt);
 
-      return { status: 'done', summary: 'ok' };
-    }
-  }) }).start({ inputs: { ...inputs, links: ['https://example.com/a'] }, limits: { retries: 0 } }).done;
+        return {
+          status:  'done',
+          summary: 'ok'
+        };
+      }
+    })
+  }).start({
+    inputs: {
+      ...inputs,
+      links: ['https://example.com/a']
+    },
+    limits: { retries: 0 }
+  }).done;
 
   assert.equal(state.status, 'passed');
   assert.match(prompts[0], /## Run input: Links \(`links`\)\n\n- https:\/\/example\.com\/a/);
 });
 
 test('the simulate runner plays an agent\'s simulate.ts, or a generic result that meets its output contract', async() => {
-  const state = await runManager().start({ inputs, runnerName: 'simulate', limits: { retries: 0 } }).done;
+  const state = await runManager().start({
+    inputs,
+    runnerName: 'simulate',
+    limits:     { retries: 0 }
+  }).done;
 
   assert.equal(state.status, 'passed', state.error);
   assert.equal(state.iteration, 2, 'the checker\'s simulate.ts fails its first iteration (failFirst: 1)');
@@ -386,7 +526,10 @@ test('the prompt lists the bundled tools of the agent (the config\'s, then the h
     start: (ctx) => {
       prompts.push(ctx.prompt);
 
-      return { status: 'done', summary: 'ok' };
+      return {
+        status:  'done',
+        summary: 'ok'
+      };
     }
   })).done;
 
@@ -407,9 +550,16 @@ test('steps that depend on the loop source run once, in parallel, after the loop
     overlap ||= running.size === 2;
     running.delete(ctx.step.id);
 
-    return { status: 'done', summary: ctx.step.id };
+    return {
+      status:  'done',
+      summary: ctx.step.id
+    };
   };
-  const state = await run(fakeRunner({ check: checker(2), ship: parallel, report: parallel }, calls)).done;
+  const state = await run(fakeRunner({
+    check:  checker(2),
+    ship:   parallel,
+    report: parallel
+  }, calls)).done;
 
   assert.equal(state.status, 'passed');
   assert.deepEqual(calls.slice(-2).sort(), ['report#2.1', 'ship#2.1'], 'not after the failing iteration 1');
@@ -430,7 +580,10 @@ test('steps after the loop do not run when the loop is exhausted', async() => {
 test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up with target.setup, removed once it passed', async(t) => {
   const dir = tmpDir();
   const base = path.join(dir, 'checkout');
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: base, stdio: 'pipe' }).toString().trim();
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+    cwd:   base,
+    stdio: 'pipe'
+  }).toString().trim();
 
   fs.mkdirSync(base);
   fs.writeFileSync(path.join(base, 'package.json'), '{}');
@@ -439,15 +592,41 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
   git('commit', '-qm', 'init');
   process.env.RANCHER_HARNESS_WORKSPACES = path.join(dir, 'workspaces');
   t.after(() => delete process.env.RANCHER_HARNESS_WORKSPACES);
-  const cfg = (setup: string[]) => ({ ...config, target: { ...config.target, path: base, setup } });
+  const cfg = (setup: string[]) => ({
+    ...config,
+    target: {
+      ...config.target,
+      path: base,
+      setup
+    }
+  });
   const seen: { cwd: string; head: string; setUp: boolean }[] = [];
-  const runner = (fail: boolean): Runner => ({ async execute(ctx: RunnerContext) {
-    seen.push({ cwd: ctx.cwd, head: execFileSync('git', ['-C', ctx.cwd, 'rev-parse', 'HEAD']).toString().trim(), setUp: fs.existsSync(path.join(ctx.cwd, 'installed')) });
-    fs.writeFileSync(ctx.artifactPath, JSON.stringify(fail ? { summary: 'no status' } : { status: 'pass', summary: 'ok', items: [], changes: [], checksAdded: ['a'], failures: [] }));
-  } });
+  const runner = (fail: boolean): Runner => ({
+    async execute(ctx: RunnerContext) {
+      seen.push({
+        cwd:   ctx.cwd,
+        head:  execFileSync('git', ['-C', ctx.cwd, 'rev-parse', 'HEAD']).toString().trim(),
+        setUp: fs.existsSync(path.join(ctx.cwd, 'installed'))
+      });
+      fs.writeFileSync(ctx.artifactPath, JSON.stringify(fail ? { summary: 'no status' } : {
+        status:      'pass',
+        summary:     'ok',
+        items:       [],
+        changes:     [],
+        checksAdded: ['a'],
+        failures:    []
+      }));
+    }
+  });
   const install = ['sh', '-c', 'touch installed'];
 
-  const passed = await runManager({ runner: runner(false), cfg: cfg(install) }).start({ inputs, limits: { retries: 0 } }).done;
+  const passed = await runManager({
+    runner: runner(false),
+    cfg:    cfg(install)
+  }).start({
+    inputs,
+    limits: { retries: 0 }
+  }).done;
   const workspace = path.join(dir, 'workspaces', passed.id);
 
   assert.equal(passed.status, 'passed');
@@ -455,12 +634,21 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
   assert.ok(!fs.existsSync(workspace), 'a passed run\'s workspace is removed');
   assert.ok(!git('worktree', 'list').includes(passed.id));
 
-  const failed = await runManager({ runner: runner(true), cfg: cfg(install) }).start({ inputs, limits: { retries: 0 } }).done;
+  const failed = await runManager({
+    runner: runner(true),
+    cfg:    cfg(install)
+  }).start({
+    inputs,
+    limits: { retries: 0 }
+  }).done;
 
   assert.equal(failed.status, 'failed');
   assert.ok(fs.existsSync(path.join(dir, 'workspaces', failed.id, '.git')), 'a failed run keeps its workspace, for a rerun');
 
-  const broken = await runManager({ runner: runner(false), cfg: cfg(['sh', '-c', 'echo no registry >&2; exit 1']) }).start({ inputs }).done;
+  const broken = await runManager({
+    runner: runner(false),
+    cfg:    cfg(['sh', '-c', 'echo no registry >&2; exit 1'])
+  }).start({ inputs }).done;
 
   assert.equal(broken.status, 'failed');
   assert.match(broken.error || '', /failed in the run's workspace: no registry/);
@@ -470,14 +658,24 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
 test('a step turned off is skipped without running its agent; a disabled loop source ends the loop as passed', async() => {
   const calls: string[] = [];
   const manager = runManager({ runner: fakeRunner({ check: checker(9) }, calls) });
-  const state = await manager.start({ inputs, limits: { retries: 0 }, enabled: { side: false, check: false } }).done;
+  const state = await manager.start({
+    inputs,
+    limits:  { retries: 0 },
+    enabled: {
+      side:  false,
+      check: false
+    }
+  }).done;
 
   assert.equal(state.status, 'passed', 'the loop does not retry a disabled checker');
   assert.ok(!calls.some((c) => /^(side|check)#/.test(c)), 'their agents never ran');
   assert.equal(state.steps.side.status, 'skipped');
   assert.equal(state.steps.check.summary, `${ state.steps.check.title } is disabled for this run`);
   assert.ok(calls.some((c) => c.startsWith('make#1')), 'steps after a disabled one still run');
-  assert.throws(() => manager.start({ inputs, enabled: { nope: false } }), /unknown step "nope"/);
+  assert.throws(() => manager.start({
+    inputs,
+    enabled: { nope: false }
+  }), /unknown step "nope"/);
 });
 
 test('a step runs by default unless its agent\'s <AGENT>_ENABLED setting (or agent.json args.enabled) turns it off', async() => {
@@ -489,11 +687,20 @@ test('a step runs by default unless its agent\'s <AGENT>_ENABLED setting (or age
   assert.equal(manager.enabledSteps().side, true);
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { SIDE_ENABLED: 'false' } }));
   assert.equal(manager.enabledSteps().side, false);
-  assert.equal(StepSwitches.defaults(config, { has: () => true, get: () => ({ args: { enabled: false } }) } as never, {}).side, false, 'args.enabled is the default');
+  assert.equal(StepSwitches.defaults(config, {
+    has: () => true,
+    get: () => ({ args: { enabled: false } })
+  } as never, {}).side, false, 'args.enabled is the default');
 });
 
 test('turning a step off also turns off the steps that require it (step `requires`, transitively)', () => {
-  const steps = [{ id: 'a' }, { id: 'b', requires: ['a'] }, { id: 'c', requires: ['b'] }, { id: 'd' }];
+  const steps = [{ id: 'a' }, {
+    id:       'b',
+    requires: ['a']
+  }, {
+    id:       'c',
+    requires: ['b']
+  }, { id: 'd' }];
 
   assert.deepEqual(StepSwitches.withRequirements(steps, ['a']), ['a', 'b', 'c']);
   assert.deepEqual(StepSwitches.withRequirements(steps, ['c']), ['c'], 'required steps stay on');

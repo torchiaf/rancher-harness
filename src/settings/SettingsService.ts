@@ -2,7 +2,9 @@ import path from 'node:path';
 import { SettingsError } from '../errors.ts';
 import { DEFAULT_SETTINGS_FILE } from '../paths.ts';
 import { FileJsonStore, KubernetesBackend, KubernetesSettingsStore, type JsonStore } from './SettingsStore.ts';
-import type { EnvField, EnvView, HarnessConfig, RunnerSettings, Settings, SettingsUpdate, SettingsView } from '../types.ts';
+import type {
+  EnvField, EnvView, HarnessConfig, RunnerSettings, Settings, SettingsUpdate, SettingsView
+} from '../types.ts';
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]*$/;
 // Variables that would change how the agent binary itself is loaded or executed.
@@ -27,7 +29,13 @@ export class SettingsService {
   /** The settings each runner declares in harness.config.json (`runners.<name>.settings`), e.g. its login token. */
   static runnerFields(config: HarnessConfig): EnvField[] {
     return Object.entries(config.runners).flatMap(([runner, r]) => (r.settings || [])
-      .map((d) => ({ key: d.key, label: d.label, help: d.help || '', secret: !!d.secret, runner })));
+      .map((d) => ({
+        key:    d.key,
+        label:  d.label,
+        help:   d.help || '',
+        secret: !!d.secret,
+        runner
+      })));
   }
 
   readonly store: JsonStore<Settings>;
@@ -97,9 +105,18 @@ export class SettingsService {
     const env = settings.env || {};
     const known = [...SettingsService.runnerFields(config), ...declared];
     const fields: EnvView[] = [
-      ...known.map((f) => ({ ...f, custom: false })),
+      ...known.map((f) => ({
+        ...f,
+        custom: false
+      })),
       ...Object.keys(env).filter((k) => !known.some((f) => f.key === k))
-        .map((k) => ({ key: k, label: k, help: 'Custom variable', secret: SettingsService.isSecret(k), custom: true }))
+        .map((k) => ({
+          key:    k,
+          label:  k,
+          help:   'Custom variable',
+          secret: SettingsService.isSecret(k),
+          custom: true
+        }))
     ].map((f) => {
       const value = env[f.key];
 
@@ -119,7 +136,12 @@ export class SettingsService {
       exists:         this.exists(),
       defaults:       SettingsService.effectiveDefaults(config, settings),
       pipelineRunner: config.runner,
-      settings:       { defaultRunner: settings.defaultRunner, target: settings.target, maxIterations: settings.maxIterations, runners: settings.runners || {} },
+      settings:       {
+        defaultRunner: settings.defaultRunner,
+        target:        settings.target,
+        maxIterations: settings.maxIterations,
+        runners:       settings.runners || {}
+      },
       env:            fields,
       runners:        Object.entries(config.runners).map(([name, r]) => ({
         name,
@@ -146,31 +168,55 @@ export class SettingsService {
   static apply(current: Settings, update: SettingsUpdate): Settings {
     const next: Settings = structuredClone(current);
     const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations'>(key: K) => {
-      if (!(key in update)) return;
+      if (!(key in update)) {
+        return;
+      }
       const v = update[key];
 
-      if (v === null || v === '') delete next[key];
-      else next[key] = v as Settings[K];
+      if (v === null || v === '') {
+        delete next[key];
+      } else {
+        next[key] = v as Settings[K];
+      }
     };
 
     scalar('defaultRunner');
     scalar('target');
     scalar('maxIterations');
     for (const [name, r] of Object.entries(update.runners || {})) {
-      const merged: RunnerSettings = { ...next.runners?.[name], ...r };
+      const merged: RunnerSettings = {
+        ...next.runners?.[name],
+        ...r
+      };
 
-      if (!merged.model) delete merged.model;
-      if (!merged.extraArgs?.length) delete merged.extraArgs;
-      next.runners = { ...next.runners, [name]: merged };
-      if (!Object.keys(merged).length) delete next.runners[name];
+      if (!merged.model) {
+        delete merged.model;
+      }
+      if (!merged.extraArgs?.length) {
+        delete merged.extraArgs;
+      }
+      next.runners = {
+        ...next.runners,
+        [name]: merged
+      };
+      if (!Object.keys(merged).length) {
+        delete next.runners[name];
+      }
     }
-    if (next.runners && !Object.keys(next.runners).length) delete next.runners;
+    if (next.runners && !Object.keys(next.runners).length) {
+      delete next.runners;
+    }
     for (const [key, value] of Object.entries(update.env || {})) {
       next.env ||= {};
-      if (value === null || value === '') delete next.env[key];
-      else next.env[key] = value;
+      if (value === null || value === '') {
+        delete next.env[key];
+      } else {
+        next.env[key] = value;
+      }
     }
-    if (next.env && !Object.keys(next.env).length) delete next.env;
+    if (next.env && !Object.keys(next.env).length) {
+      delete next.env;
+    }
 
     return next;
   }
@@ -179,22 +225,39 @@ export class SettingsService {
   static validate(settings: Settings, config: HarnessConfig): Settings {
     const errors: string[] = [];
 
-    if (settings.defaultRunner && !config.runners[settings.defaultRunner]) errors.push(`unknown runner "${ settings.defaultRunner }"`);
+    if (settings.defaultRunner && !config.runners[settings.defaultRunner]) {
+      errors.push(`unknown runner "${ settings.defaultRunner }"`);
+    }
     if (settings.maxIterations !== undefined && !(Number.isInteger(settings.maxIterations) && settings.maxIterations >= 1 && settings.maxIterations <= 10)) {
       errors.push('maxIterations must be an integer between 1 and 10');
     }
-    if (settings.target !== undefined && typeof settings.target !== 'string') errors.push('target must be a string');
+    if (settings.target !== undefined && typeof settings.target !== 'string') {
+      errors.push('target must be a string');
+    }
     for (const [name, r] of Object.entries(settings.runners || {})) {
-      if (!config.runners[name]) errors.push(`unknown runner "${ name }"`);
-      if (r.model && !MODEL.test(r.model)) errors.push(`invalid model name for ${ name }`);
-      if (r.extraArgs && !(Array.isArray(r.extraArgs) && r.extraArgs.every((a) => typeof a === 'string'))) errors.push(`extraArgs for ${ name } must be strings`);
+      if (!config.runners[name]) {
+        errors.push(`unknown runner "${ name }"`);
+      }
+      if (r.model && !MODEL.test(r.model)) {
+        errors.push(`invalid model name for ${ name }`);
+      }
+      if (r.extraArgs && !(Array.isArray(r.extraArgs) && r.extraArgs.every((a) => typeof a === 'string'))) {
+        errors.push(`extraArgs for ${ name } must be strings`);
+      }
     }
     for (const [key, value] of Object.entries(settings.env || {})) {
-      if (!ENV_KEY.test(key)) errors.push(`invalid variable name "${ key }"`);
-      else if (DENIED_ENV.test(key)) errors.push(`variable "${ key }" cannot be set from settings`);
-      if (typeof value !== 'string' || value.length > 8192) errors.push(`invalid value for ${ key }`);
+      if (!ENV_KEY.test(key)) {
+        errors.push(`invalid variable name "${ key }"`);
+      } else if (DENIED_ENV.test(key)) {
+        errors.push(`variable "${ key }" cannot be set from settings`);
+      }
+      if (typeof value !== 'string' || value.length > 8192) {
+        errors.push(`invalid value for ${ key }`);
+      }
     }
-    if (errors.length) throw new SettingsError(`Invalid settings: ${ errors.join('; ') }`);
+    if (errors.length) {
+      throw new SettingsError(`Invalid settings: ${ errors.join('; ') }`);
+    }
 
     return settings;
   }

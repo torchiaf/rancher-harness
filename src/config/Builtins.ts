@@ -48,17 +48,34 @@ export class Builtins {
     const ids = new Set<string>();
 
     for (const s of this.steps) {
-      if (!s.id || !s.agent) errors.push(`built-in step ${ JSON.stringify(s) } needs "id" and "agent"`);
-      else if (!this.catalog.has(s.agent)) errors.push(`built-in step "${ s.id }" uses unknown agent "${ s.agent }"`);
-      if (!Builtins.PHASES.includes(s.phase)) errors.push(`built-in step "${ s.id }" has unknown phase "${ s.phase }" (${ Builtins.PHASES.join(', ') })`);
-      if (s.state !== undefined && (!Builtins.FILE.test(s.state) || s.state.startsWith('.'))) errors.push(`built-in step "${ s.id }": "state" must be a file name, e.g. "NOTES.md"`);
-      if (s.shares !== undefined && !Builtins.SHARES.includes(s.shares)) errors.push(`built-in step "${ s.id }" shares with unknown "${ s.shares }" (${ Builtins.SHARES.join(', ') })`);
-      if (s.shares && !s.state) errors.push(`built-in step "${ s.id }" shares its state, but has no "state"`);
-      if (s.shareNote !== undefined && (typeof s.shareNote !== 'string' || !s.shares)) errors.push(`built-in step "${ s.id }": "shareNote" must be a string, and needs "shares"`);
-      if (ids.has(s.id)) errors.push(`duplicate built-in step id "${ s.id }"`);
+      if (!s.id || !s.agent) {
+        errors.push(`built-in step ${ JSON.stringify(s) } needs "id" and "agent"`);
+      } else if (!this.catalog.has(s.agent)) {
+        errors.push(`built-in step "${ s.id }" uses unknown agent "${ s.agent }"`);
+      }
+      if (!Builtins.PHASES.includes(s.phase)) {
+        errors.push(`built-in step "${ s.id }" has unknown phase "${ s.phase }" (${ Builtins.PHASES.join(', ') })`);
+      }
+      if (s.state !== undefined && (!Builtins.FILE.test(s.state) || s.state.startsWith('.'))) {
+        errors.push(`built-in step "${ s.id }": "state" must be a file name, e.g. "NOTES.md"`);
+      }
+      if (s.shares !== undefined && !Builtins.SHARES.includes(s.shares)) {
+        errors.push(`built-in step "${ s.id }" shares with unknown "${ s.shares }" (${ Builtins.SHARES.join(', ') })`);
+      }
+      if (s.shares && !s.state) {
+        errors.push(`built-in step "${ s.id }" shares its state, but has no "state"`);
+      }
+      if (s.shareNote !== undefined && (typeof s.shareNote !== 'string' || !s.shares)) {
+        errors.push(`built-in step "${ s.id }": "shareNote" must be a string, and needs "shares"`);
+      }
+      if (ids.has(s.id)) {
+        errors.push(`duplicate built-in step id "${ s.id }"`);
+      }
       ids.add(s.id);
     }
-    if (errors.length) throw new ConfigError(`Invalid built-ins (${ file }):\n  - ${ errors.join('\n  - ') }`);
+    if (errors.length) {
+      throw new ConfigError(`Invalid built-ins (${ file }):\n  - ${ errors.join('\n  - ') }`);
+    }
   }
 
   /** The harness's own built-ins (loaded once). */
@@ -75,11 +92,17 @@ export class Builtins {
 
   /** The state documents the built-in steps keep (`state`), as `{ step, file }`. */
   stateDocuments(): { step: string; file: string }[] {
-    return this.steps.flatMap((s) => (s.state ? [{ step: s.id, file: s.state }] : []));
+    return this.steps.flatMap((s) => (s.state ? [{
+      step: s.id,
+      file: s.state
+    }] : []));
   }
 
   /** Step ids and agent names a configuration may not use (they would collide with the built-ins). */
   reserved(): { steps: Set<string>; agents: Set<string> } {
-    return { steps: new Set(this.steps.map((s) => s.id)), agents: new Set(this.steps.map((s) => s.agent)) };
+    return {
+      steps:  new Set(this.steps.map((s) => s.id)),
+      agents: new Set(this.steps.map((s) => s.agent))
+    };
   }
 }

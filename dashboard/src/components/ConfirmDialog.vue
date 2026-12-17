@@ -7,6 +7,7 @@ const props = defineProps<{
   tone?: 'danger' | 'primary';
   busy?: boolean; error?: string;
 }>();
+
 defineEmits<{ confirm: []; cancel: [] }>();
 
 const dialog = ref<HTMLDialogElement | null>(null);

@@ -1,6 +1,10 @@
-import type { Agent, AttachmentInput, HarnessConfig, RunState, StepConfig, StepState } from '../../src/types.ts';
+import type {
+  Agent, AttachmentInput, HarnessConfig, RunState, StepConfig, StepState
+} from '../../src/types.ts';
 
-export type { AttachmentInput, ConnectionResult, EnvView, RunAttachment, RunEvent, RunState, SettingsUpdate, SettingsView, StepConfig, StepState } from '../../src/types.ts';
+export type {
+  AttachmentInput, ConnectionResult, EnvView, RunAttachment, RunEvent, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
+} from '../../src/types.ts';
 import type { ConnectionResult, McpServerView, SettingsUpdate, SettingsView } from '../../src/types.ts';
 
 export type { McpServerView } from '../../src/types.ts';
@@ -33,13 +37,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const isJson = res.headers.get('content-type')?.includes('json');
   const body = isJson ? await res.json() : await res.text();
 
-  if (!res.ok) throw new Error(isJson && body?.error ? body.error : `${ res.status } ${ res.statusText }`);
+  if (!res.ok) {
+    throw new Error(isJson && body?.error ? body.error : `${ res.status } ${ res.statusText }`);
+  }
 
   return body as T;
 }
 
 // POST/PUT bodies must be JSON: the server rejects other content types (CSRF guard).
-const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<T>(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<T>(url, {
+  method,
+  headers: { 'content-type': 'application/json' },
+  body:    JSON.stringify(body)
+});
 const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
 
 /** The documents the built-in steps keep across runs, by `<step>/<file>`. */
@@ -51,22 +61,29 @@ export interface HarnessState {
 }
 
 export const api = {
-  config:    () => request<DashboardConfig>('api/config?view=full'),
-  runs:      () => request<RunState[]>('api/runs?view=full'),
-  startRun:  (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
-  cancelRun: (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
-  rerunRun:  (id: string, step: string, prompt: string, { attachments }: { attachments?: AttachmentInput[] } = {}) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, { step, prompt, ...(attachments?.length ? { attachments } : {}) }),
-  deleteRun: (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
-  eventsUrl: (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
-  settings:       () => request<SettingsView>('api/settings'),
-  saveSettings:   (update: SettingsUpdate) => send<SettingsView>('PUT', 'api/settings', update),
-  testConnection: (runner: string, live: boolean) => post<ConnectionResult>('api/settings/test', { runner, live }),
-  mcpServers:     () => request<McpServerView[]>('api/mcp'),
-  mcpConnect:     (name: string) => post<{ url: string }>(`api/mcp/${ encodeURIComponent(name) }/connect`, {}),
-  mcpDisconnect:  (name: string) => request<{ ok: boolean }>(`api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
-  state:          () => request<HarnessState>('api/state'),
+  config:           () => request<DashboardConfig>('api/config?view=full'),
+  runs:             () => request<RunState[]>('api/runs?view=full'),
+  startRun:         (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
+  cancelRun:        (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
+  rerunRun:         (id: string, step: string, prompt: string, { attachments }: { attachments?: AttachmentInput[] } = {}) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, {
+    step,
+    prompt,
+    ...(attachments?.length ? { attachments } : {})
+  }),
+  deleteRun:        (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
+  eventsUrl:        (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
+  settings:         () => request<SettingsView>('api/settings'),
+  saveSettings:     (update: SettingsUpdate) => send<SettingsView>('PUT', 'api/settings', update),
+  testConnection:   (runner: string, live: boolean) => post<ConnectionResult>('api/settings/test', {
+    runner,
+    live
+  }),
+  mcpServers:       () => request<McpServerView[]>('api/mcp'),
+  mcpConnect:       (name: string) => post<{ url: string }>(`api/mcp/${ encodeURIComponent(name) }/connect`, {}),
+  mcpDisconnect:    (name: string) => request<{ ok: boolean }>(`api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
+  state:            () => request<HarnessState>('api/state'),
   stateDownloadUrl: 'api/state?download=1',
-  uploadState:    (file: unknown) => send<{ imported: string[] }>('PUT', 'api/state', file),
+  uploadState:      (file: unknown) => send<{ imported: string[] }>('PUT', 'api/state', file),
   async file(id: string, file: string): Promise<string | null> {
     const res = await fetch(`api/runs/${ encodeURIComponent(id) }/files/${ file }`);
 
@@ -83,13 +100,23 @@ export function fileBase(step: string, pass: number | undefined, iteration: numb
 export function rerunBlocker(run: RunState, stepId: string): string | null {
   const st = run.steps[stepId];
 
-  if (!st) return 'unknown step';
-  if (st.rerunEnabled === false) return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
-  if (st.disabled) return `${ st.title } is disabled for this run`;
+  if (!st) {
+    return 'unknown step';
+  }
+  if (st.rerunEnabled === false) {
+    return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
+  }
+  if (st.disabled) {
+    return `${ st.title } is disabled for this run`;
+  }
   const busy = Object.values(run.steps).find((s) => s.status === 'running' && s.rerunEnabled === false);
 
-  if (busy) return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
-  if (run.status === 'pending') return 'the run has not started yet';
+  if (busy) {
+    return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
+  }
+  if (run.status === 'pending') {
+    return 'the run has not started yet';
+  }
 
   return null;
 }
@@ -101,17 +128,25 @@ export function rerunSteps(run: RunState, steps: StepConfig[], stepId: string): 
   for (let grew = true; grew;) {
     grew = false;
     for (const s of steps) {
-      if (!out.has(s.id) && (s.dependsOn || []).some((d) => out.has(d))) grew = out.add(s.id).size > 0;
+      if (!out.has(s.id) && (s.dependsOn || []).some((d) => out.has(d))) {
+        grew = out.add(s.id).size > 0;
+      }
     }
   }
-  for (const s of steps) if (!['done', 'skipped'].includes(run.steps[s.id]?.status)) out.add(s.id);
+  for (const s of steps) {
+    if (!['done', 'skipped'].includes(run.steps[s.id]?.status)) {
+      out.add(s.id);
+    }
+  }
 
   return steps.map((s) => s.id).filter((id) => out.has(id));
 }
 
 /** Elapsed time `m:ss` / `h:mm:ss`; pass the reactive clock as `nowMs` for live values. */
 export function duration(from?: string, to?: string, nowMs = Date.now()): string {
-  if (!from) return '';
+  if (!from) {
+    return '';
+  }
   const s = Math.max(0, Math.round(((to ? Date.parse(to) : nowMs) - Date.parse(from)) / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -122,9 +157,15 @@ export function duration(from?: string, to?: string, nowMs = Date.now()): string
 export function ago(iso: string, nowMs = Date.now()): string {
   const s = (nowMs - Date.parse(iso)) / 1000;
 
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${ Math.floor(s / 60) }m ago`;
-  if (s < 86400) return `${ Math.floor(s / 3600) }h ago`;
+  if (s < 60) {
+    return 'just now';
+  }
+  if (s < 3600) {
+    return `${ Math.floor(s / 60) }m ago`;
+  }
+  if (s < 86400) {
+    return `${ Math.floor(s / 3600) }h ago`;
+  }
 
   return new Date(iso).toLocaleDateString();
 }
@@ -144,7 +185,11 @@ export function runLabel(run: { id: string; inputs: { issue?: string; title?: st
 export function directDeps(steps: StepConfig[], step: StepConfig): string[] {
   const byId = new Map(steps.map((s) => [s.id, s]));
   const ancestors = (id: string, seen = new Set<string>()): Set<string> => {
-    for (const d of byId.get(id)?.dependsOn || []) if (!seen.has(d)) ancestors(d, seen.add(d));
+    for (const d of byId.get(id)?.dependsOn || []) {
+      if (!seen.has(d)) {
+        ancestors(d, seen.add(d));
+      }
+    }
 
     return seen;
   };
@@ -162,7 +207,9 @@ export function levels(steps: StepConfig[]): StepConfig[][] {
   const level = new Map<string, number>();
   const byId = new Map(steps.map((s) => [s.id, s]));
   const of = (id: string): number => {
-    if (!level.has(id)) level.set(id, Math.max(-1, ...(byId.get(id)?.dependsOn || []).map(of)) + 1);
+    if (!level.has(id)) {
+      level.set(id, Math.max(-1, ...(byId.get(id)?.dependsOn || []).map(of)) + 1);
+    }
 
     return level.get(id) as number;
   };
@@ -172,17 +219,27 @@ export function levels(steps: StepConfig[]): StepConfig[][] {
   for (const s of [...steps].sort((a, b) => of(b.id) - of(a.id))) {
     const next = steps.filter((d) => d.dependsOn?.includes(s.id)).map((d) => level.get(d.id) as number);
 
-    if (next.length) level.set(s.id, Math.max(level.get(s.id) as number, Math.min(...next) - 1));
+    if (next.length) {
+      level.set(s.id, Math.max(level.get(s.id) as number, Math.min(...next) - 1));
+    }
   }
   const cols: StepConfig[][] = [];
 
-  for (const s of steps) (cols[level.get(s.id) as number] ||= []).push(s);
+  for (const s of steps) {
+    (cols[level.get(s.id) as number] ||= []).push(s);
+  }
 
   return cols.filter(Boolean);
 }
 
 export function escapeHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c] as string));
 }
 
 /** Tiny markdown renderer for SUMMARY.md (headings, bold, code, lists, tables). Input is HTML-escaped first. */
@@ -191,20 +248,28 @@ export function markdown(md: string): string {
   const out: string[] = [];
   let table: string[][] = [];
   const flush = () => {
-    if (!table.length) return;
+    if (!table.length) {
+      return;
+    }
     out.push(`<table>${ table.map((r, i) => `<tr>${ r.map((c) => (i ? `<td>${ inline(c) }</td>` : `<th>${ inline(c) }</th>`)).join('') }</tr>`).join('') }</table>`);
     table = [];
   };
 
   for (const line of md.split('\n')) {
     if (line.startsWith('|')) {
-      if (!/^\|[-| ]+\|$/.test(line)) table.push(line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')));
+      if (!/^\|[-| ]+\|$/.test(line)) {
+        table.push(line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')));
+      }
       continue;
     }
     flush();
-    if (line.startsWith('# ')) out.push(`<h2>${ inline(line.slice(2)) }</h2>`);
-    else if (line.startsWith('- ')) out.push(`<div>• ${ inline(line.slice(2)) }</div>`);
-    else if (line.trim()) out.push(`<p>${ inline(line) }</p>`);
+    if (line.startsWith('# ')) {
+      out.push(`<h2>${ inline(line.slice(2)) }</h2>`);
+    } else if (line.startsWith('- ')) {
+      out.push(`<div>• ${ inline(line.slice(2)) }</div>`);
+    } else if (line.trim()) {
+      out.push(`<p>${ inline(line) }</p>`);
+    }
   }
   flush();
 

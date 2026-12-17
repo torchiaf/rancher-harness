@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed, onBeforeUnmount, onMounted, ref, watch
+} from 'vue';
 import AppHeader from './components/AppHeader.vue';
 import RunList from './components/RunList.vue';
 import RunHeader from './components/RunHeader.vue';
@@ -12,13 +14,17 @@ import SettingsView from './components/SettingsView.vue';
 import StateView from './components/StateView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
-import { agentOf, api, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState } from './api.ts';
+import {
+  agentOf, api, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState
+} from './api.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
 import { useServerStatus } from './composables/useServerStatus.ts';
 
 const { restart: pendingRestart, down } = useServerStatus();
-const { view, runId, openRun, openRuns, openPipeline, openAgents, openState, openSettings } = useRoute();
+const {
+  view, runId, openRun, openRuns, openPipeline, openAgents, openState, openSettings
+} = useRoute();
 const { run, events, logs } = useRunStream(runId);
 
 const config = ref<DashboardConfig | null>(null);
@@ -57,8 +63,12 @@ const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.tar
 const activeStep = computed(() => {
   const r = run.value;
 
-  if (!r) return '';
-  if (selectedStep.value && stepOf(r, selectedStep.value)) return selectedStep.value;
+  if (!r) {
+    return '';
+  }
+  if (selectedStep.value && stepOf(r, selectedStep.value)) {
+    return selectedStep.value;
+  }
 
   return [...Object.values(r.steps), ...Object.values(r.builtins || {})].find((s) => s.status === 'running')?.id || Object.keys(r.steps)[0];
 });
@@ -81,17 +91,23 @@ watch(runId, () => (selectedStep.value = null));
 // The Runs view always shows a run: a bare `#/runs` opens the most recent one (runs are sorted newest first).
 // `replace` keeps the bare URL out of the history, so Back does not bounce here again.
 watch([view, runId, () => runs.value[0]?.id], ([v, id, newest]) => {
-  if (v === 'runs' && !id && newest) openRun(newest, { replace: true });
+  if (v === 'runs' && !id && newest) {
+    openRun(newest, { replace: true });
+  }
 });
 // Keep the sidebar entry of the open run in sync with the live stream.
 // Nothing left to cancel once the run ends (or another run is opened) while the dialog is open.
 watch(run, (r) => {
-  if (toCancel.value && !cancelling.value && (r?.id !== toCancel.value.id || !isLive(r))) toCancel.value = null;
+  if (toCancel.value && !cancelling.value && (r?.id !== toCancel.value.id || !isLive(r))) {
+    toCancel.value = null;
+  }
 });
 watch(run, (r) => {
   const i = r ? runs.value.findIndex((x) => x.id === r.id) : -1;
 
-  if (r && i >= 0) runs.value[i] = r;
+  if (r && i >= 0) {
+    runs.value[i] = r;
+  }
 });
 
 let poll: ReturnType<typeof setInterval> | undefined;
@@ -108,7 +124,9 @@ onMounted(async() => {
 onBeforeUnmount(() => clearInterval(poll));
 
 function askDelete(list: RunState[]): void {
-  if (!list.length) return;
+  if (!list.length) {
+    return;
+  }
   deleteError.value = '';
   toDelete.value = list;
 }
@@ -119,7 +137,9 @@ async function confirmDelete(): Promise<void> {
   deleting.value = true;
   deleteError.value = '';
   try {
-    for (const r of list) await api.deleteRun(r.id, isLive(r));
+    for (const r of list) {
+      await api.deleteRun(r.id, isLive(r));
+    }
   } catch (e) {
     deleteError.value = (e as Error).message;
   } finally {
@@ -130,10 +150,15 @@ async function confirmDelete(): Promise<void> {
 
   await refreshRuns();
   if (currentRemoved && !runs.value.some((r) => r.id === runId.value)) {
-    if (runs.value[0]) openRun(runs.value[0].id);
-    else openRuns();
+    if (runs.value[0]) {
+      openRun(runs.value[0].id);
+    } else {
+      openRuns();
+    }
   }
-  if (!deleteError.value) toDelete.value = null;
+  if (!deleteError.value) {
+    toDelete.value = null;
+  }
 }
 
 function askRerun(stepId: string): void {
@@ -146,7 +171,9 @@ function askRerun(stepId: string): void {
 async function confirmRerun(): Promise<void> {
   const r = run.value;
 
-  if (!r || !rerunFrom.value) return;
+  if (!r || !rerunFrom.value) {
+    return;
+  }
   const blocker = rerunBlocker(r, rerunFrom.value);
 
   if (blocker) {
@@ -157,7 +184,11 @@ async function confirmRerun(): Promise<void> {
   rerunning.value = true;
   rerunError.value = '';
   try {
-    const files = rerunAttachments.value.length ? rerunAttachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined;
+    const files = rerunAttachments.value.length ? rerunAttachments.value.map(({ name, type, content }) => ({
+      name,
+      type,
+      content
+    })) : undefined;
 
     await api.rerunRun(r.id, rerunFrom.value, rerunPrompt.value, { attachments: files });
     selectedStep.value = null;
@@ -176,7 +207,9 @@ function askCancel(r: RunState): void {
 }
 
 async function confirmCancel(): Promise<void> {
-  if (!toCancel.value) return;
+  if (!toCancel.value) {
+    return;
+  }
   cancelling.value = true;
   cancelError.value = '';
   try {
@@ -197,7 +230,10 @@ async function onCreated(id: string): Promise<void> {
 
 // The graph and the step details each scroll inside the page: clicking one brings it to the middle of the window.
 function centerPanel(e: MouseEvent): void {
-  (e.currentTarget as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' });
+  (e.currentTarget as HTMLElement).scrollIntoView({
+    block:    'center',
+    behavior: 'smooth'
+  });
 }
 </script>
 

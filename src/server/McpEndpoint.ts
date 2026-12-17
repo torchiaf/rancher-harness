@@ -25,7 +25,13 @@ export function loadOpenApiSpec(file = path.join(HARNESS_HOME, 'openapi.yaml')):
   const spec = parse(fs.readFileSync(file, 'utf8')) as OpenApiSpec;
   const { version } = JSON.parse(fs.readFileSync(path.join(HARNESS_HOME, 'package.json'), 'utf8')) as { version: string };
 
-  return { ...spec, info: { ...spec.info, version } };
+  return {
+    ...spec,
+    info: {
+      ...spec.info,
+      version
+    }
+  };
 }
 
 /** The spec with the `inputs` of StartRun set to the run inputs the pipeline declares (`schema`), so REST and MCP describe them. */
@@ -38,7 +44,17 @@ export function withRunInputs(spec: OpenApiSpec, schema: Schema): OpenApiSpec {
     ...spec,
     components: {
       ...spec.components,
-      schemas: { ...schemas, StartRun: { ...startRun, properties: { ...startRun.properties, inputs: schema }, required } }
+      schemas: {
+        ...schemas,
+        StartRun: {
+          ...startRun,
+          properties: {
+            ...startRun.properties,
+            inputs: schema
+          },
+          required
+        }
+      }
     }
   };
 }
@@ -66,11 +82,18 @@ export class McpEndpoint {
       for (const [method, value] of Object.entries(item)) {
         const operation = value as Operation;
 
-        if (method === 'parameters' || !operation['x-mcp-tool']) continue;
+        if (method === 'parameters' || !operation['x-mcp-tool']) {
+          continue;
+        }
         // Headers (e.g. Idempotency-Key) are for HTTP clients: a tool call has none.
         const parameters = [...shared, ...operation.parameters || []].map((p) => this.#resolve(p as Schema) as unknown as Parameter).filter((p) => p.in !== 'header');
 
-        this.#routes.set(operation.operationId, { method: method.toUpperCase(), path: route, operation, parameters });
+        this.#routes.set(operation.operationId, {
+          method: method.toUpperCase(),
+          path:   route,
+          operation,
+          parameters
+        });
         this.tools.push({
           name:        operation.operationId,
           description: [operation.summary, operation.description].filter(Boolean).join('. '),
@@ -82,8 +105,14 @@ export class McpEndpoint {
 
   /** POST /mcp: one MCP request (JSON-RPC), answered as JSON. */
   async handle(req: Request, res: Response): Promise<void> {
-    const server = new Server({ name: 'rancher-harness', version: String(this.#spec.info.version) }, { capabilities: { tools: {} } });
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    const server = new Server({
+      name:    'rancher-harness',
+      version: String(this.#spec.info.version)
+    }, { capabilities: { tools: {} } });
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true
+    });
 
     server.setRequestHandler(ListToolsRequestSchema, async() => ({ tools: this.tools }));
     server.setRequestHandler(CallToolRequestSchema, async(request) => this.call(request.params.name, request.params.arguments || {}));
@@ -99,7 +128,15 @@ export class McpEndpoint {
   async call(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
     const route = this.#routes.get(name);
 
-    if (!route) return { isError: true, content: [{ type: 'text', text: `unknown tool "${ name }"` }] };
+    if (!route) {
+      return {
+        isError: true,
+        content: [{
+          type: 'text',
+          text: `unknown tool "${ name }"`
+        }]
+      };
+    }
     const params = route.parameters;
     const pathPart = route.path.replace(/\{(\w+)\}/g, (_m, key: string) => encodeURI(String(args[key] ?? '')));
     const query = new URLSearchParams(params.filter((p) => p.in === 'query' && args[p.name] !== undefined).map((p) => [p.name, String(args[p.name])]));
@@ -111,7 +148,13 @@ export class McpEndpoint {
     });
     const text = await res.text();
 
-    return { isError: !res.ok, content: [{ type: 'text', text: res.ok ? text : `HTTP ${ res.status }: ${ text }` }] };
+    return {
+      isError: !res.ok,
+      content: [{
+        type: 'text',
+        text: res.ok ? text : `HTTP ${ res.status }: ${ text }`
+      }]
+    };
   }
 
   #inputSchema(operation: Operation, params: Parameter[]): Tool['inputSchema'] {
@@ -120,7 +163,10 @@ export class McpEndpoint {
     return {
       type:       'object',
       properties: {
-        ...Object.fromEntries(params.map((p) => [p.name, { ...p.schema, ...(p.description ? { description: p.description } : {}) }])),
+        ...Object.fromEntries(params.map((p) => [p.name, {
+          ...p.schema,
+          ...(p.description ? { description: p.description } : {})
+        }])),
         ...body?.properties
       },
       required: [...params.filter((p) => p.required).map((p) => p.name), ...(body?.required || [])]
@@ -129,7 +175,9 @@ export class McpEndpoint {
 
   /** Follows a local `$ref` (#/components/…). */
   #resolve(value: Schema | undefined): Schema | undefined {
-    if (typeof value?.$ref !== 'string') return value;
+    if (typeof value?.$ref !== 'string') {
+      return value;
+    }
 
     return value.$ref.replace(/^#\//, '').split('/').reduce<unknown>((node, key) => (node as Schema)?.[key], this.#spec) as Schema;
   }

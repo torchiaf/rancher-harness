@@ -16,19 +16,33 @@ const LOCAL_ONLY = /^(PATH|HOME|NODE_OPTIONS|LD_.*|PWD|OLDPWD|SHLVL|_)$/;
 export function sidecarUrl(env: NodeJS.ProcessEnv = process.env): string {
   const url = env.BROWSER_SIDECAR_URL;
 
-  if (!url) throw new Error('BROWSER_SIDECAR_URL is not set: there is no browser sidecar here, run the command directly');
+  if (!url) {
+    throw new Error('BROWSER_SIDECAR_URL is not set: there is no browser sidecar here, run the command directly');
+  }
 
   return url.replace(/\/$/, '');
 }
 
 /** Runs argv in the sidecar, writing its output to `out`; resolves with the command's exit code. */
-export async function runInSidecar(argv: string[], { cwd = process.cwd(), env = process.env, out = (t: string) => void process.stdout.write(t), url = sidecarUrl(env) }: {
+export async function runInSidecar(argv: string[], {
+  cwd = process.cwd(), env = process.env, out = (t: string) => void process.stdout.write(t), url = sidecarUrl(env)
+}: {
   cwd?: string; env?: NodeJS.ProcessEnv; out?: (text: string) => void; url?: string;
 } = {}): Promise<number> {
   const passed = Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === 'string' && !LOCAL_ONLY.test(k)));
-  const res = await fetch(`${ url }/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, argv, env: passed }) });
+  const res = await fetch(`${ url }/run`, {
+    method:  'POST',
+    headers: { 'content-type': 'application/json' },
+    body:    JSON.stringify({
+      cwd,
+      argv,
+      env: passed
+    })
+  });
 
-  if (!res.ok || !res.body) throw new Error(`browser sidecar: HTTP ${ res.status } ${ await res.text() }`);
+  if (!res.ok || !res.body) {
+    throw new Error(`browser sidecar: HTTP ${ res.status } ${ await res.text() }`);
+  }
   const decoder = new TextDecoder();
   let pending = '';
   let code = 1;
@@ -50,7 +64,9 @@ export async function runInSidecar(argv: string[], { cwd = process.cwd(), env = 
 
 function stripExit(text: string, onCode: (code: number) => void): string {
   return text.split('\n').filter((line) => {
-    if (!line.startsWith(EXIT_MARK)) return true;
+    if (!line.startsWith(EXIT_MARK)) {
+      return true;
+    }
     onCode(Number(line.slice(EXIT_MARK.length)) || 0);
 
     return false;
@@ -73,7 +89,9 @@ async function main(args: string[]): Promise<number> {
     const argv = sep >= 0 ? rest.slice(sep + 1) : rest;
     const cwdAt = opts.indexOf('--cwd');
 
-    if (!argv.length) throw new Error('usage: browser-sidecar.ts run [--cwd <dir>] -- <command> [args…]');
+    if (!argv.length) {
+      throw new Error('usage: browser-sidecar.ts run [--cwd <dir>] -- <command> [args…]');
+    }
 
     return runInSidecar(argv, { cwd: cwdAt >= 0 ? opts[cwdAt + 1] : process.cwd() });
   }

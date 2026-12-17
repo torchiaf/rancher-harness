@@ -15,7 +15,9 @@ export class KubernetesClient {
   readonly #token: () => string;
   readonly #fetch: typeof fetch;
 
-  constructor({ namespace, base, token, fetch: fetchImpl = globalThis.fetch }: { namespace?: string; base?: string; token?: () => string; fetch?: typeof fetch } = {}) {
+  constructor({
+    namespace, base, token, fetch: fetchImpl = globalThis.fetch
+  }: { namespace?: string; base?: string; token?: () => string; fetch?: typeof fetch } = {}) {
     this.namespace = namespace || process.env.RANCHER_HARNESS_NAMESPACE || KubernetesClient.#read(`${ SA_DIR }/namespace`);
     this.#base = base || `https://${ process.env.KUBERNETES_SERVICE_HOST }:${ process.env.KUBERNETES_SERVICE_PORT || 443 }`;
     // Re-read on every call: kubelet rotates projected ServiceAccount tokens.
@@ -27,7 +29,9 @@ export class KubernetesClient {
   async getData(kind: Kind, name: string): Promise<Record<string, string> | null> {
     const res = await this.#request('GET', kind, name);
 
-    if (res.status === 404) return null;
+    if (res.status === 404) {
+      return null;
+    }
     const body = await KubernetesClient.#json(res, kind, name);
     const data = (body.data || {}) as Record<string, string>;
 
@@ -36,9 +40,7 @@ export class KubernetesClient {
 
   /** JSON merge patch of the object's data: a `null` value removes the key. */
   async patchData(kind: Kind, name: string, data: Record<string, string | null>): Promise<void> {
-    const encoded = kind === 'secrets' ?
-      Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === null ? null : Buffer.from(v, 'utf8').toString('base64')])) :
-      data;
+    const encoded = kind === 'secrets' ? Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === null ? null : Buffer.from(v, 'utf8').toString('base64')])) : data;
     const res = await this.#request('PATCH', kind, name, JSON.stringify({ data: encoded }), 'application/merge-patch+json');
 
     await KubernetesClient.#json(res, kind, name);
@@ -47,7 +49,14 @@ export class KubernetesClient {
   /** Creates the ConfigMap, or replaces its data and labels when it exists. */
   async applyConfigMap(name: string, data: Record<string, string>, labels: Record<string, string> = {}): Promise<'created' | 'replaced'> {
     const body = (resourceVersion?: string) => JSON.stringify({
-      apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, labels, ...(resourceVersion ? { resourceVersion } : {}) }, data
+      apiVersion: 'v1',
+      kind:       'ConfigMap',
+      metadata:   {
+        name,
+        labels,
+        ...(resourceVersion ? { resourceVersion } : {})
+      },
+      data
     });
     const current = await this.#request('GET', 'configmaps', name);
 
@@ -67,7 +76,11 @@ export class KubernetesClient {
     return this.#fetch(`${ this.#base }/api/v1/namespaces/${ encodeURIComponent(this.namespace) }/${ kind }${ name ? `/${ encodeURIComponent(name) }` : '' }`, {
       method,
       body,
-      headers: { authorization: `Bearer ${ this.#token() }`, accept: 'application/json', ...(type ? { 'content-type': type } : {}) },
+      headers: {
+        authorization: `Bearer ${ this.#token() }`,
+        accept:        'application/json',
+        ...(type ? { 'content-type': type } : {})
+      },
       signal: AbortSignal.timeout(15_000)
     });
   }
@@ -75,7 +88,9 @@ export class KubernetesClient {
   static async #json(res: Response, kind: Kind, name: string): Promise<Record<string, unknown>> {
     const body = await res.json().catch(() => ({})) as Record<string, unknown>;
 
-    if (!res.ok) throw new Error(`Kubernetes ${ kind }/${ name }: HTTP ${ res.status } ${ (body.message as string) || res.statusText }`);
+    if (!res.ok) {
+      throw new Error(`Kubernetes ${ kind }/${ name }: HTTP ${ res.status } ${ (body.message as string) || res.statusText }`);
+    }
 
     return body;
   }

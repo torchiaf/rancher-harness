@@ -41,20 +41,30 @@ export class RunnerFactory {
   create(name: string, settings: Settings = {}): Runner {
     const opts = this.config.runners[name];
 
-    if (!opts) throw new Error(`Unknown runner "${ name }". Configured: ${ this.names.join(', ') }`);
+    if (!opts) {
+      throw new Error(`Unknown runner "${ name }". Configured: ${ this.names.join(', ') }`);
+    }
 
     if (name === 'simulate') {
       const speed = process.env.RANCHER_HARNESS_SIM_SPEED;
 
-      return new SimulateRunner({ ...opts, ...(speed ? { speed: Number(speed) } : {}) }, this.config.loop);
+      return new SimulateRunner({
+        ...opts,
+        ...(speed ? { speed: Number(speed) } : {})
+      }, this.config.loop);
     }
 
-    if (!opts.command) throw new Error(`runner "${ name }" needs a "command" array`);
+    if (!opts.command) {
+      throw new Error(`runner "${ name }" needs a "command" array`);
+    }
 
     return new CommandRunner({
       command:   opts.command,
       extraArgs: SettingsService.runnerArgs(this.config, name, settings),
-      env:       { ...opts.env, ...SettingsService.agentEnv(settings) },
+      env:       {
+        ...opts.env,
+        ...SettingsService.agentEnv(settings)
+      },
       mcpConfig: this.mcpConfigPath,
       tokenFor:  this.oauth ? (server) => this.oauth!.accessToken(server) : undefined,
       scope:     this.scope()

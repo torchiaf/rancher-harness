@@ -104,7 +104,9 @@ export class StateStore {
 
   /** The ConfigMap of the Helm chart (RANCHER_HARNESS_STATE_CONFIGMAP), else a folder (RANCHER_HARNESS_STATE_DIR, or `harness.state/` in `fallbackDir`). */
   static fromEnv(fallbackDir: string = path.dirname(DEFAULT_SETTINGS_FILE), env: NodeJS.ProcessEnv = process.env): StateStore {
-    if (env.RANCHER_HARNESS_STATE_CONFIGMAP) return new StateStore(new KubernetesStateBackend(env.RANCHER_HARNESS_STATE_CONFIGMAP));
+    if (env.RANCHER_HARNESS_STATE_CONFIGMAP) {
+      return new StateStore(new KubernetesStateBackend(env.RANCHER_HARNESS_STATE_CONFIGMAP));
+    }
 
     return new StateStore(new FileStateBackend(env.RANCHER_HARNESS_STATE_DIR || path.join(fallbackDir, 'harness.state')));
   }
@@ -112,7 +114,9 @@ export class StateStore {
   static key(step: string, file: string): string {
     const key = `${ step }__${ file }`;
 
-    if (!StateStore.KEY.test(key)) throw new Error(`invalid state "${ step }/${ file }": use letters, digits, ".", "-" and "_"`);
+    if (!StateStore.KEY.test(key)) {
+      throw new Error(`invalid state "${ step }/${ file }": use letters, digits, ".", "-" and "_"`);
+    }
 
     return key;
   }
@@ -128,7 +132,9 @@ export class StateStore {
     const previous = await this.backend.get(key) ?? '';
 
     StateStore.check(previous, content);
-    if (previous) await this.backend.set(`${ key }.prev`, previous);
+    if (previous) {
+      await this.backend.set(`${ key }.prev`, previous);
+    }
     await this.backend.set(key, content);
   }
 
@@ -136,7 +142,9 @@ export class StateStore {
   async clear(step?: string): Promise<string[]> {
     const keys = (await this.backend.keys()).filter((k) => !step || k.startsWith(`${ step }__`));
 
-    for (const k of keys) await this.backend.set(k, null);
+    for (const k of keys) {
+      await this.backend.set(k, null);
+    }
 
     return keys;
   }
@@ -148,7 +156,12 @@ export class StateStore {
     return Promise.all(keys.map(async(k) => {
       const [step, file] = [k.slice(0, k.indexOf('__')), k.slice(k.indexOf('__') + 2)];
 
-      return { step, file, bytes: Buffer.byteLength(await this.backend.get(k) ?? ''), where: this.backend.where(k) };
+      return {
+        step,
+        file,
+        bytes: Buffer.byteLength(await this.backend.get(k) ?? ''),
+        where: this.backend.where(k)
+      };
     }));
   }
 
@@ -156,9 +169,15 @@ export class StateStore {
   async export(): Promise<StateExport> {
     const documents: Record<string, string> = {};
 
-    for (const d of await this.list()) documents[`${ d.step }/${ d.file }`] = await this.read(d.step, d.file);
+    for (const d of await this.list()) {
+      documents[`${ d.step }/${ d.file }`] = await this.read(d.step, d.file);
+    }
 
-    return { version: 1, exportedAt: new Date().toISOString(), documents };
+    return {
+      version:    1,
+      exportedAt: new Date().toISOString(),
+      documents
+    };
   }
 
   /**
@@ -173,13 +192,19 @@ export class StateStore {
     }
     const entries = Object.entries(docs);
 
-    if (!entries.length) throw new Error('the state file has no documents');
+    if (!entries.length) {
+      throw new Error('the state file has no documents');
+    }
     const known = new Set(declared.map((d) => `${ d.step }/${ d.file }`));
     const writes: { step: string; file: string; content: string; previous: string }[] = [];
 
     for (const [name, content] of entries) {
-      if (!known.has(name)) throw new Error(`"${ name }" is not a state document of this harness (${ [...known].join(', ') || 'none' })`);
-      if (typeof content !== 'string') throw new Error(`"${ name }" must be text`);
+      if (!known.has(name)) {
+        throw new Error(`"${ name }" is not a state document of this harness (${ [...known].join(', ') || 'none' })`);
+      }
+      if (typeof content !== 'string') {
+        throw new Error(`"${ name }" must be text`);
+      }
       const [step, file] = name.split('/');
       const previous = await this.read(step, file);
 
@@ -188,16 +213,27 @@ export class StateStore {
       } catch (e) {
         throw new Error(`"${ name }": ${ (e as Error).message.replace(/ – kept the previous version$/, '') }`);
       }
-      writes.push({ step, file, content, previous });
+      writes.push({
+        step,
+        file,
+        content,
+        previous
+      });
     }
-    for (const w of writes) if (w.content !== w.previous) await this.write(w.step, w.file, w.content);
+    for (const w of writes) {
+      if (w.content !== w.previous) {
+        await this.write(w.step, w.file, w.content);
+      }
+    }
 
     return writes.map((w) => `${ w.step }/${ w.file }`);
   }
 
   /** Safeguards against a bad update: an existing document is never emptied, and none may exceed MAX_STATE_BYTES. */
   static check(previous: string, next: string): void {
-    if (previous.trim() && !next.trim()) throw new Error('the update empties the state document – kept the previous version');
+    if (previous.trim() && !next.trim()) {
+      throw new Error('the update empties the state document – kept the previous version');
+    }
     if (Buffer.byteLength(next) > MAX_STATE_BYTES) {
       throw new Error(`the state document is ${ Math.round(Buffer.byteLength(next) / 1024) } KB, over the ${ MAX_STATE_BYTES / 1024 } KB limit – kept the previous version`);
     }

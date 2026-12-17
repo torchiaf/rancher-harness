@@ -28,7 +28,15 @@ interface RunOptions {
   maxIterations?: number; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
-const COLORS: Record<string, number> = { running: 36, done: 32, passed: 32, skipped: 90, failed: 31, cancelled: 33, loop: 35 };
+const COLORS: Record<string, number> = {
+  running:   36,
+  done:      32,
+  passed:    32,
+  skipped:   90,
+  failed:    31,
+  cancelled: 33,
+  loop:      35
+};
 
 /**
  * The `rancher-harness` command line, built on Commander: each subcommand declares its arguments and options
@@ -151,7 +159,9 @@ export class HarnessCli {
       .option('--force', 'also delete runs still marked running (e.g. left by a crashed process)')
       .option('--finished', 'delete every passed/failed/cancelled run')
       .action((ids: string[], opts: { force?: boolean; finished?: boolean }, cmd: Command) => {
-        if (!ids.length && !opts.finished) cmd.error('error: pass <run-id>... or --finished');
+        if (!ids.length && !opts.finished) {
+          cmd.error('error: pass <run-id>... or --finished');
+        }
         this.delete(ids, opts);
       });
 
@@ -170,19 +180,27 @@ export class HarnessCli {
     state.command('list').description('list the kept documents').action(async() => {
       const docs = await this.runs.stateStore.list();
 
-      if (!docs.length) return console.log(`No state yet (${ this.runs.stateStore.backend.location }).`);
-      for (const d of docs) console.log(`${ d.step.padEnd(16) } ${ d.file.padEnd(20) } ${ `${ d.bytes } bytes`.padEnd(12) } ${ d.where }`);
+      if (!docs.length) {
+        return console.log(`No state yet (${ this.runs.stateStore.backend.location }).`);
+      }
+      for (const d of docs) {
+        console.log(`${ d.step.padEnd(16) } ${ d.file.padEnd(20) } ${ `${ d.bytes } bytes`.padEnd(12) } ${ d.where }`);
+      }
     });
     state.command('show').description('print the document of a built-in step').argument('<step>').action(async(step: string) => {
       const s = Builtins.default.steps.find((b) => b.id === step);
 
-      if (!s?.state) throw new Error(`built-in step "${ step }" keeps no state (see builtins/builtins.json)`);
+      if (!s?.state) {
+        throw new Error(`built-in step "${ step }" keeps no state (see builtins/builtins.json)`);
+      }
       console.log(await this.runs.stateStore.read(step, s.state) || `(${ s.state } is empty)`);
     });
     state.command('export').description('download every document, as one JSON file (to upload to another harness)').argument('[file]', 'default: print it').action(async(file?: string) => {
       const json = `${ JSON.stringify(await this.runs.stateStore.export(), null, 2) }\n`;
 
-      if (!file) return void process.stdout.write(json);
+      if (!file) {
+        return void process.stdout.write(json);
+      }
       fs.writeFileSync(file, json);
       console.log(`✔ wrote ${ file }`);
     });
@@ -232,7 +250,9 @@ export class HarnessCli {
     return (value: string): number => {
       const n = Number(value);
 
-      if (!Number.isInteger(n) || n < min) throw new InvalidArgumentError(`${ name } must be an integer ≥ ${ min }`);
+      if (!Number.isInteger(n) || n < min) {
+        throw new InvalidArgumentError(`${ name } must be an integer ≥ ${ min }`);
+      }
 
       return n;
     };
@@ -241,23 +261,41 @@ export class HarnessCli {
   async run(opts: RunOptions): Promise<void> {
     const demo = opts.demo ? this.config.demo : undefined;
 
-    if (opts.demo && !demo) throw new Error('--demo needs a `demo` block in the config');
+    if (opts.demo && !demo) {
+      throw new Error('--demo needs a `demo` block in the config');
+    }
     const inputs: RunInputs = {};
     const title = opts.title || demo?.title;
 
-    if (opts.notes) inputs.notes = opts.notes;
-    if (title) inputs.title = title;
-    new RunInputParser(this.config).apply(inputs, { ...demo?.inputs, ...(opts.issue ? { issue: opts.issue } : {}), ...RunInputParser.pairs(opts.input) });
+    if (opts.notes) {
+      inputs.notes = opts.notes;
+    }
+    if (title) {
+      inputs.title = title;
+    }
+    new RunInputParser(this.config).apply(inputs, {
+      ...demo?.inputs,
+      ...(opts.issue ? { issue: opts.issue } : {}),
+      ...RunInputParser.pairs(opts.input)
+    });
 
     const limits = opts.maxIterations ? { maxIterations: opts.maxIterations } : {};
     const server = opts.dashboard ? await this.#startDashboard(opts.port) : null;
     const enabled = StepSwitches.check(this.config, Object.fromEntries([...(opts.enable || []).map((s) => [s, true]), ...(opts.disable || []).map((s) => [s, false])]));
-    const { orchestrator, store, done } = this.runs.start({ inputs, runnerName: opts.runner, targetPath: opts.target, limits, enabled });
+    const { orchestrator, store, done } = this.runs.start({
+      inputs,
+      runnerName: opts.runner,
+      targetPath: opts.target,
+      limits,
+      enabled
+    });
     const { runner, model } = orchestrator.state;
 
     console.log(`▶ run ${ store.runId } (runner: ${ runner }${ model ? `, model: ${ model }` : '' }, max ${ orchestrator.limits.maxIterations } iterations)`);
     console.log(`  target: ${ orchestrator.state.target.path }`);
-    if (server) console.log(`  live: http://localhost:${ server.port }/#/runs/${ store.runId }`);
+    if (server) {
+      console.log(`  live: http://localhost:${ server.port }/#/runs/${ store.runId }`);
+    }
     process.once('SIGINT', () => {
       console.log('\n⏹ cancelling…');
       orchestrator.cancel('cancelled (SIGINT)');
@@ -268,15 +306,22 @@ export class HarnessCli {
 
     console.log(`\n${ HarnessCli.paint(state.status, `■ ${ state.status.toUpperCase() }`) }${ state.error ? ` – ${ state.error }` : '' }`);
     console.log(`  summary: ${ store.path('SUMMARY.md') }`);
-    if (server) console.log('  dashboard still running – Ctrl+C to exit');
-    else process.exitCode = state.status === 'passed' ? 0 : 1;
+    if (server) {
+      console.log('  dashboard still running – Ctrl+C to exit');
+    } else {
+      process.exitCode = state.status === 'passed' ? 0 : 1;
+    }
   }
 
   async rerun(id: string, opts: { from: string; prompt?: string; verbose?: boolean }): Promise<void> {
     const started = await this.runs.rerun(id, opts.from, opts.prompt);
 
-    if (!started) throw new Error(`run ${ id } not found`);
-    if (started === 'restarted') return;
+    if (!started) {
+      throw new Error(`run ${ id } not found`);
+    }
+    if (started === 'restarted') {
+      return;
+    }
     const { orchestrator, store, done } = started;
 
     console.log(`↺ rerun ${ id } from ${ opts.from } (runner: ${ orchestrator.state.runner })`);
@@ -300,16 +345,18 @@ export class HarnessCli {
   }
 
   delete(runIds: string[], { force = false, finished = false } = {}): void {
-    const ids = finished ?
-      this.runs.repository.list().filter((r) => r.status !== 'running' && r.status !== 'pending').map((r) => r.id) :
-      runIds;
+    const ids = finished ? this.runs.repository.list().filter((r) => r.status !== 'running' && r.status !== 'pending').map((r) => r.id) : runIds;
 
-    if (!ids.length) console.log('no finished runs to delete');
+    if (!ids.length) {
+      console.log('no finished runs to delete');
+    }
     for (const id of ids) {
       const result = this.runs.delete(id, { force });
 
       console.log(result === 'deleted' ? `✔ deleted ${ id }` : result === 'not-found' ? `✖ ${ id } not found` : `✖ ${ id } is marked running – cancel it first or use --force`);
-      if (result !== 'deleted') process.exitCode = 1;
+      if (result !== 'deleted') {
+        process.exitCode = 1;
+      }
     }
   }
 
@@ -329,13 +376,17 @@ export class HarnessCli {
     const server = http.createServer(async(req, res) => {
       const url = new URL(req.url || '/', 'http://localhost');
 
-      if (url.pathname !== McpController.CALLBACK_PATH) return void res.writeHead(404).end();
+      if (url.pathname !== McpController.CALLBACK_PATH) {
+        return void res.writeHead(404).end();
+      }
       const { code, state, error } = Object.fromEntries(url.searchParams);
       let ok = false;
       let message: string;
 
       try {
-        if (error || !code || !state) throw new Error(error || 'missing code or state');
+        if (error || !code || !state) {
+          throw new Error(error || 'missing code or state');
+        }
         message = `Connected to ${ await oauth.complete(state, code) }.`;
         ok = true;
       } catch (e) {
@@ -351,7 +402,10 @@ export class HarnessCli {
       const url = await oauth.begin(name, `http://localhost:${ (server.address() as AddressInfo).port }${ McpController.CALLBACK_PATH }`);
 
       console.log(`Opening the browser to sign in to ${ name }. If it does not open, visit:\n\n  ${ url }\n`);
-      spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+      spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], {
+        stdio:    'ignore',
+        detached: true
+      }).on('error', () => {}).unref();
       const timeout = setTimeout(() => finish(false), 10 * 60 * 1000);
 
       process.exitCode = await done ? 0 : 1;
@@ -365,7 +419,9 @@ export class HarnessCli {
   #expandBundle(): void {
     const bundle = process.env.RANCHER_HARNESS_CONFIG_BUNDLE;
 
-    if (!bundle || this.#bundleConfigFile || this.program.opts<GlobalOptions>().config) return;
+    if (!bundle || this.#bundleConfigFile || this.program.opts<GlobalOptions>().config) {
+      return;
+    }
     this.#bundleConfigFile = path.join(ConfigBundle.expand(bundle), 'harness.config.json');
   }
 
@@ -373,47 +429,76 @@ export class HarnessCli {
     const target = path.resolve(this.config.dir || '.', SettingsService.effectiveDefaults(this.config, this.settings.load()).target);
     const repo = this.config.target?.repo;
 
-    if (fs.existsSync(path.join(target, '.git'))) return console.log(`✔ ${ target } is already a checkout`);
-    if (!repo) throw new Error(`${ target } is missing and the config has no \`target.repo\` to clone`);
+    if (fs.existsSync(path.join(target, '.git'))) {
+      return console.log(`✔ ${ target } is already a checkout`);
+    }
+    if (!repo) {
+      throw new Error(`${ target } is missing and the config has no \`target.repo\` to clone`);
+    }
     // `owner/name` is a GitHub repository; anything else (https://…, git@…, a path) is used as is.
     const url = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${ repo }.git` : repo;
 
     console.log(`cloning ${ repo } into ${ target }…`);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (spawnSync('git', ['clone', url, target], { stdio: 'inherit' }).status !== 0) throw new Error(`git clone of ${ repo } failed`);
+    if (spawnSync('git', ['clone', url, target], { stdio: 'inherit' }).status !== 0) {
+      throw new Error(`git clone of ${ repo } failed`);
+    }
     const setup = this.config.target?.setup;
 
     // With one workspace per run, each run's workspace is set up instead (see Workspaces).
     if (setup && !process.env.RANCHER_HARNESS_WORKSPACES) {
       console.log(`setting up the checkout: ${ setup.join(' ') }`);
-      if (spawnSync(setup[0], setup.slice(1), { cwd: target, stdio: 'inherit' }).status !== 0) {
-        fs.rmSync(target, { recursive: true, force: true });
+      if (spawnSync(setup[0], setup.slice(1), {
+        cwd:   target,
+        stdio: 'inherit'
+      }).status !== 0) {
+        fs.rmSync(target, {
+          recursive: true,
+          force:     true
+        });
         throw new Error(`\`${ setup.join(' ') }\` failed in the fresh checkout of ${ repo } (removed, so the next start tries again)`);
       }
     }
   }
 
-  async bundle(dir: string | undefined, { configmap, exclude = [], apply = false, settings, out: outFile }: {
+  async bundle(dir: string | undefined, {
+    configmap, exclude = [], apply = false, settings, out: outFile
+  }: {
     configmap?: string; exclude?: string[]; apply?: boolean; settings?: string; out?: string;
   }): Promise<void> {
     const folder = path.resolve(dir || path.dirname(this.configFile));
     const data = ConfigBundle.pack(folder, exclude);
 
     if (apply) {
-      if (!configmap) throw new Error('--apply needs --configmap <name>');
+      if (!configmap) {
+        throw new Error('--apply needs --configmap <name>');
+      }
       const client = new KubernetesClient();
-      const result = await client.applyConfigMap(configmap, data, { 'app.kubernetes.io/component': 'config', 'app.kubernetes.io/managed-by': 'rancher-harness' });
+      const result = await client.applyConfigMap(configmap, data, {
+        'app.kubernetes.io/component':  'config',
+        'app.kubernetes.io/managed-by': 'rancher-harness'
+      });
 
       return console.log(`✔ ConfigMap ${ client.namespace }/${ configmap } ${ result } (${ Object.keys(data).length } files)`);
     }
-    if (settings && configmap) throw new Error('--settings goes with Helm values, not with --configmap');
+    if (settings && configmap) {
+      throw new Error('--settings goes with Helm values, not with --configmap');
+    }
     const settingsFile = settings && fs.existsSync(settings) ? fs.readFileSync(settings, 'utf8') : '';
-    const out = configmap ?
-      { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: configmap }, data } :
-      { config: { files: data }, ...(settingsFile ? { settingsFile } : {}) };
+    const out = configmap ? {
+      apiVersion: 'v1',
+      kind:       'ConfigMap',
+      metadata:   { name: configmap },
+      data
+    } : {
+      config: { files: data },
+      ...(settingsFile ? { settingsFile } : {})
+    };
     const json = `${ JSON.stringify(out, null, 2) }\n`;
 
-    if (!outFile) return void process.stdout.write(json);
+    if (!outFile) {
+      return void process.stdout.write(json);
+    }
     fs.writeFileSync(outFile, json, { mode: 0o600 });
     fs.chmodSync(outFile, 0o600);
     console.log(`✔ ${ outFile }: ${ Object.keys(data).length } config files from ${ folder }${ settingsFile ? `, settings from ${ settings }` : settings ? ` (no ${ settings }: no settings)` : '' }`);
@@ -430,7 +515,9 @@ export class HarnessCli {
   install({ target: targetPath, force = false }: { target: string; force?: boolean }): void {
     const target = path.resolve(targetPath);
 
-    if (!fs.existsSync(target)) throw new Error(`target ${ target } does not exist`);
+    if (!fs.existsSync(target)) {
+      throw new Error(`target ${ target } does not exist`);
+    }
     const report: string[] = [];
     const copy = (src: string, dest: string) => {
       if (fs.existsSync(dest) && !force) {
@@ -445,28 +532,42 @@ export class HarnessCli {
 
     const install = this.config.install;
 
-    if (!install) throw new Error('the config has no `install` block');
+    if (!install) {
+      throw new Error('the config has no `install` block');
+    }
     // A skill folder gets the agent's SKILL.md and the bundled tools it lists, so `node <tool>` works next to it.
     for (const a of this.catalog.list()) {
       const skillName = a.skillMeta.name || a.name;
-      const files = [{ name: 'SKILL.md', path: path.join(a.dir, 'SKILL.md') }, ...Orchestrator.bundledTools(this.config, a.tools)];
+      const files = [{
+        name: 'SKILL.md',
+        path: path.join(a.dir, 'SKILL.md')
+      }, ...Orchestrator.bundledTools(this.config, a.tools)];
 
       for (const root of install.skills || []) {
-        for (const f of files) copy(f.path, path.join(target, root, skillName, f.name));
+        for (const f of files) {
+          copy(f.path, path.join(target, root, skillName, f.name));
+        }
       }
     }
     if (install.orchestrator) {
       const agent = path.resolve(this.config.dir || HARNESS_HOME, install.orchestrator.source);
 
-      for (const dest of install.orchestrator.targets) copy(agent, path.join(target, dest));
+      for (const dest of install.orchestrator.targets) {
+        copy(agent, path.join(target, dest));
+      }
     }
-    if (install.mcp && this.config.mcpConfig) copy(path.resolve(this.config.dir || HARNESS_HOME, this.config.mcpConfig), path.join(target, install.mcp));
+    if (install.mcp && this.config.mcpConfig) {
+      copy(path.resolve(this.config.dir || HARNESS_HOME, this.config.mcpConfig), path.join(target, install.mcp));
+    }
     console.log(report.join('\n'));
     console.log(`\nDone.${ install.hint ? ` ${ install.hint }` : '' }`);
   }
 
   async #startDashboard(requestedPort: number, host?: string): Promise<DashboardServer> {
-    const server = new DashboardServer({ runs: this.runs, catalog: this.catalog });
+    const server = new DashboardServer({
+      runs:    this.runs,
+      catalog: this.catalog
+    });
     const { port } = await server.listen(requestedPort, host);
 
     console.log(`🐮 Rancher Harness dashboard → http://localhost:${ port }`);

@@ -22,13 +22,19 @@ export class McpController {
       res.json(this.#oauth.list());
     });
     router.get('/oauth/callback', async(req, res) => {
-      const { code, state, error, error_description: description } = req.query as Record<string, string | undefined>;
+      const {
+        code, state, error, error_description: description
+      } = req.query as Record<string, string | undefined>;
       let ok = false;
       let message: string;
 
       try {
-        if (error) throw new OAuthError(description || error);
-        if (!code || !state) throw new OAuthError('missing code or state');
+        if (error) {
+          throw new OAuthError(description || error);
+        }
+        if (!code || !state) {
+          throw new OAuthError('missing code or state');
+        }
         message = `Connected to ${ await this.#oauth.complete(state, code) }.`;
         ok = true;
       } catch (e) {
@@ -54,7 +60,9 @@ export class McpController {
     try {
       return await fn();
     } catch (e) {
-      if (e instanceof OAuthError) throw HttpError.badRequest(e.message);
+      if (e instanceof OAuthError) {
+        throw HttpError.badRequest(e.message);
+      }
       throw e;
     }
   }

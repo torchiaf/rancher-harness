@@ -48,24 +48,38 @@ export class RunsController {
     router.post('/', (req, res) => {
       const key = req.get('idempotency-key')?.trim();
       const existing = key ? this.#runs.findByIdempotencyKey(key) : null;
-      const { id, status } = existing || { id: this.#start(req, key).id, status: 'running' };
+      const { id, status } = existing || {
+        id:     this.#start(req, key).id,
+        status: 'running'
+      };
       const self = `${ req.baseUrl }/${ id }`;
 
       // A repeated request (same Idempotency-Key) gets the run it started, with 200 instead of 202.
       res.status(existing ? 200 : 202).location(self).json({
-        id, status, links: { self, result: `${ self }/result`, events: `${ self }/events`, dashboard: `#/runs/${ id }` }
+        id,
+        status,
+        links: {
+          self,
+          result:    `${ self }/result`,
+          events:    `${ self }/events`,
+          dashboard: `#/runs/${ id }`
+        }
       });
     });
     router.get('/:id', (req, res) => {
       const state = this.#repository.get(req.params.id);
 
-      if (!state) throw HttpError.notFound('run not found');
+      if (!state) {
+        throw HttpError.notFound('run not found');
+      }
       res.json(state);
     });
     router.get('/:id/result', (req, res) => {
       const state = this.#repository.get(req.params.id);
 
-      if (!state) throw HttpError.notFound('run not found');
+      if (!state) {
+        throw HttpError.notFound('run not found');
+      }
       res.json(RunResult.build(state, this.#repository));
     });
     // Long-poll for a caller following a run (e.g. an agent through MCP): it returns the steps that finished since
@@ -76,7 +90,9 @@ export class RunsController {
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
       let state = this.#repository.get(req.params.id);
 
-      if (!state) throw HttpError.notFound('run not found');
+      if (!state) {
+        throw HttpError.notFound('run not found');
+      }
       // Without a cursor (the first call), from the start of the run: steps that finished before the call are reported.
       const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : state.createdAt;
       let progress = RunResult.progress(state, since);
@@ -91,29 +107,45 @@ export class RunsController {
     router.delete('/:id', (req, res) => {
       const result = this.#runs.delete(req.params.id, { force: req.query.force === '1' });
 
-      if (result === 'not-found') throw HttpError.notFound('run not found');
-      if (result === 'active') throw HttpError.conflict('run is still executing – cancel it first');
-      if (result === 'running') throw HttpError.conflict('run is marked running (it may still be executing in another process) – retry with force');
+      if (result === 'not-found') {
+        throw HttpError.notFound('run not found');
+      }
+      if (result === 'active') {
+        throw HttpError.conflict('run is still executing – cancel it first');
+      }
+      if (result === 'running') {
+        throw HttpError.conflict('run is marked running (it may still be executing in another process) – retry with force');
+      }
       res.json({ ok: true });
     });
     router.get('/:id/events', (req, res) => {
       new RunEventStream(this.#repository, req.params.id, res).start();
     });
     router.post('/:id/cancel', (req, res) => {
-      if (!this.#runs.cancel(req.params.id)) throw HttpError.notFound('run not found');
+      if (!this.#runs.cancel(req.params.id)) {
+        throw HttpError.notFound('run not found');
+      }
       res.status(202).json({ ok: true });
     });
     router.post('/:id/rerun', async(req, res) => {
       const body = (req.body || {}) as Record<string, unknown>;
 
-      if (!body.step) throw HttpError.badRequest('"step" is required');
-      if (body.prompt !== undefined && typeof body.prompt !== 'string') throw HttpError.badRequest('"prompt" must be a string');
+      if (!body.step) {
+        throw HttpError.badRequest('"step" is required');
+      }
+      if (body.prompt !== undefined && typeof body.prompt !== 'string') {
+        throw HttpError.badRequest('"prompt" must be a string');
+      }
       const attachments = this.#parseAttachments(body.attachments);
 
       try {
-        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, { attachments })) throw HttpError.notFound('run not found');
+        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, { attachments })) {
+          throw HttpError.notFound('run not found');
+        }
       } catch (err) {
-        if (err instanceof RerunRejected) throw HttpError.conflict(err.message);
+        if (err instanceof RerunRejected) {
+          throw HttpError.conflict(err.message);
+        }
         throw err;
       }
       res.status(202).json({ ok: true });
@@ -122,8 +154,13 @@ export class RunsController {
       const rel = ([] as string[]).concat((req.params as Record<string, string | string[]>).path).join('/');
       const file = this.#repository.file(req.params.id, rel);
 
-      if (!file) throw HttpError.notFound('file not found');
-      res.sendFile(file, { headers: { 'cache-control': 'no-store' }, dotfiles: 'allow' });
+      if (!file) {
+        throw HttpError.notFound('file not found');
+      }
+      res.sendFile(file, {
+        headers:  { 'cache-control': 'no-store' },
+        dotfiles: 'allow'
+      });
     });
   }
 
@@ -136,10 +173,14 @@ export class RunsController {
 
     const callbackUrl = body.callbackUrl === undefined ? undefined : String(body.callbackUrl);
 
-    if (callbackUrl && !/^https?:\/\//.test(callbackUrl)) throw HttpError.badRequest('"callbackUrl" must be an http(s) URL');
+    if (callbackUrl && !/^https?:\/\//.test(callbackUrl)) {
+      throw HttpError.badRequest('"callbackUrl" must be an http(s) URL');
+    }
     const runnerName = body.runner ? String(body.runner) : undefined;
 
-    if (runnerName && !this.#runs.config.runners[runnerName]) throw HttpError.badRequest(`unknown runner "${ runnerName }"`);
+    if (runnerName && !this.#runs.config.runners[runnerName]) {
+      throw HttpError.badRequest(`unknown runner "${ runnerName }"`);
+    }
     const limits = body.maxIterations ? { maxIterations: Math.max(1, Math.min(10, Number(body.maxIterations))) } : {};
     let enabled: Record<string, boolean>;
 
@@ -149,27 +190,52 @@ export class RunsController {
       throw HttpError.badRequest((e as Error).message);
     }
     const attachments = this.#parseAttachments(body.attachments);
-    const run = this.#runs.start({ inputs: this.#toInputs(body), runnerName, limits, targetPath: body.target ? String(body.target) : undefined, callbackUrl, idempotencyKey, enabled, attachments });
+    const run = this.#runs.start({
+      inputs:     this.#toInputs(body),
+      runnerName,
+      limits,
+      targetPath: body.target ? String(body.target) : undefined,
+      callbackUrl,
+      idempotencyKey,
+      enabled,
+      attachments
+    });
 
     return { id: run.store.runId };
   }
 
   #parseAttachments(raw: unknown): AttachmentInput[] | undefined {
-    if (raw === undefined) return undefined;
-    if (!Array.isArray(raw)) throw HttpError.badRequest('"attachments" must be an array');
-    if (raw.length > MAX_ATTACHMENTS) throw HttpError.badRequest(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+    if (raw === undefined) {
+      return undefined;
+    }
+    if (!Array.isArray(raw)) {
+      throw HttpError.badRequest('"attachments" must be an array');
+    }
+    if (raw.length > MAX_ATTACHMENTS) {
+      throw HttpError.badRequest(`at most ${ MAX_ATTACHMENTS } files may be attached`);
+    }
 
     return raw.map((item, i) => {
-      if (!item || typeof item !== 'object') throw HttpError.badRequest(`attachments[${ i }] must be an object`);
+      if (!item || typeof item !== 'object') {
+        throw HttpError.badRequest(`attachments[${ i }] must be an object`);
+      }
       const { name, content, type } = item as Record<string, unknown>;
 
-      if (typeof name !== 'string' || !name.trim()) throw HttpError.badRequest(`attachments[${ i }].name is required`);
-      if (typeof content !== 'string') throw HttpError.badRequest(`attachments[${ i }].content must be a base64 string`);
+      if (typeof name !== 'string' || !name.trim()) {
+        throw HttpError.badRequest(`attachments[${ i }].name is required`);
+      }
+      if (typeof content !== 'string') {
+        throw HttpError.badRequest(`attachments[${ i }].content must be a base64 string`);
+      }
       if (Buffer.byteLength(content, 'base64') > MAX_ATTACHMENT_BYTES) {
         throw HttpError.badRequest(`attachment "${ name }" exceeds the ${ Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) } MB limit`);
       }
 
-      return { name: name.trim(), content, ...(typeof type === 'string' && type ? { type } : {}) };
+      return {
+        name: name.trim(),
+        content,
+        ...(typeof type === 'string' && type ? { type } : {})
+      };
     });
   }
 
@@ -178,10 +244,14 @@ export class RunsController {
    * (the steps it had turned off, built-in ones too) are the defaults; the fields of the request override them.
    */
   #withRunDefaults(body: Record<string, unknown>): Record<string, unknown> {
-    if (body.from === undefined) return body;
+    if (body.from === undefined) {
+      return body;
+    }
     const from = this.#repository.get(String(body.from));
 
-    if (!from) throw HttpError.badRequest(`"from": run "${ String(body.from) }" not found`);
+    if (!from) {
+      throw HttpError.badRequest(`"from": run "${ String(body.from) }" not found`);
+    }
     const { notes, title, ...declared } = from.inputs;
     const ids = StepSwitches.steps(this.#runs.config).map((s) => s.id);
     const enabled = Object.fromEntries([...Object.values(from.steps), ...Object.values(from.builtins || {})].filter((s) => ids.includes(s.id)).map((s) => [s.id, !s.disabled]));
@@ -193,18 +263,31 @@ export class RunsController {
       ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
       maxIterations: from.limits.maxIterations,
       ...rest,
-      inputs:  { ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))), ...rest.inputs as object },
-      enabled: { ...enabled, ...rest.enabled as object }
+      inputs:        {
+        ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))),
+        ...rest.inputs as object
+      },
+      enabled:       {
+        ...enabled,
+        ...rest.enabled as object
+      }
     };
   }
 
   /** `notes` and `title`, plus the inputs declared in the config, sent as `inputs: { key: value }` (a top-level `issue` is `inputs.issue`). */
   #toInputs(body: Record<string, unknown>): RunInputs {
     const inputs: RunInputs = {};
-    const values = { ...(body.issue ? { issue: body.issue } : {}), ...(body.inputs || {}) as Record<string, unknown> };
+    const values = {
+      ...(body.issue ? { issue: body.issue } : {}),
+      ...(body.inputs || {}) as Record<string, unknown>
+    };
 
-    if (body.notes) inputs.notes = String(body.notes);
-    if (body.title) inputs.title = String(body.title);
+    if (body.notes) {
+      inputs.notes = String(body.notes);
+    }
+    if (body.title) {
+      inputs.title = String(body.title);
+    }
     try {
       return new RunInputParser(this.#runs.config).apply(inputs, values);
     } catch (e) {

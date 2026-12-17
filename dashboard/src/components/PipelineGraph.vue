@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed, nextTick, onBeforeUnmount, onMounted, ref, watch
+} from 'vue';
 import StepNode from './StepNode.vue';
-import { directDeps, levels, rerunBlocker, type DashboardConfig, type RunState } from '../api.ts';
+import {
+  directDeps, levels, rerunBlocker, type DashboardConfig, type RunState
+} from '../api.ts';
 
 const props = defineProps<{ run: RunState; config: DashboardConfig; selected: string }>();
+
 defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 
 interface Edge { d: string; cls: string }
@@ -11,7 +16,10 @@ interface Edge { d: string; cls: string }
 const canvas = ref<HTMLElement | null>(null);
 const edges = ref<Edge[]>([]);
 const loopLabel = ref<{ x: number; y: number; text: string } | null>(null);
-const size = ref({ w: 0, h: 0 });
+const size = ref({
+  w: 0,
+  h: 0
+});
 const columns = computed(() => levels(props.config.steps));
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
 // The engine's built-in steps (run after the pipeline), in their own column at the end.
@@ -20,19 +28,26 @@ const builtins = computed(() => Object.values(props.run.builtins || {}));
 function draw(): void {
   const el = canvas.value;
 
-  if (!el) return;
+  if (!el) {
+    return;
+  }
   const origin = el.getBoundingClientRect();
   const box = (id: string) => el.querySelector(`[data-step="${ id }"]`)?.getBoundingClientRect();
   const out: Edge[] = [];
 
-  size.value = { w: el.scrollWidth, h: el.scrollHeight };
+  size.value = {
+    w: el.scrollWidth,
+    h: el.scrollHeight
+  };
 
   for (const step of props.config.steps) {
     for (const dep of directDeps(props.config.steps, step)) {
       const a = box(dep);
       const b = box(step.id);
 
-      if (!a || !b) continue;
+      if (!a || !b) {
+        continue;
+      }
       const x1 = a.right - origin.left;
       const y1 = a.top + a.height / 2 - origin.top;
       const x2 = b.left - origin.left - 6;
@@ -66,7 +81,10 @@ function draw(): void {
     const curveBottom = Math.max(y1, y2) + 0.75 * (yb - Math.max(y1, y2));
     const looping = props.run.iteration > 1 && props.run.steps[loop.to].status === 'running';
 
-    out.push({ d: `M${ x1 },${ y1 } C${ x1 },${ yb } ${ x2 },${ yb } ${ x2 },${ y2 }`, cls: `loop ${ looping ? 'active' : '' }` });
+    out.push({
+      d:   `M${ x1 },${ y1 } C${ x1 },${ yb } ${ x2 },${ yb } ${ x2 },${ y2 }`,
+      cls: `loop ${ looping ? 'active' : '' }`
+    });
     loopLabel.value = {
       x:    (x1 + x2) / 2,
       y:    curveBottom + 18,
@@ -83,7 +101,9 @@ let observer: ResizeObserver | null = null;
 watch(() => props.run, redraw, { deep: true });
 onMounted(() => {
   observer = new ResizeObserver(redraw);
-  if (canvas.value) observer.observe(canvas.value);
+  if (canvas.value) {
+    observer.observe(canvas.value);
+  }
   redraw();
 });
 onBeforeUnmount(() => observer?.disconnect());
@@ -98,89 +118,89 @@ onBeforeUnmount(() => observer?.disconnect());
       <slot name="actions" />
     </div>
     <div class="graph-wrap">
-    <div
-      ref="canvas"
-      class="canvas"
-    >
-      <svg
-        class="edges"
-        :width="size.w"
-        :height="size.h + 64"
+      <div
+        ref="canvas"
+        class="canvas"
       >
-        <defs>
-          <marker
-            id="rh-arrow"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          ><path
-            d="M0,0 L10,5 L0,10 z"
-            class="arrow"
-          /></marker>
-          <marker
-            id="rh-arrow-loop"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          ><path
-            d="M0,0 L10,5 L0,10 z"
-            class="arrow-loop"
-          /></marker>
-        </defs>
-        <path
-          v-for="(e, i) in edges"
-          :key="i"
-          :d="e.d"
-          :class="e.cls"
-          :marker-end="e.cls.startsWith('loop') ? 'url(#rh-arrow-loop)' : 'url(#rh-arrow)'"
-        />
-        <text
-          v-if="loopLabel"
-          :x="loopLabel.x"
-          :y="loopLabel.y"
-          text-anchor="middle"
-        >↻ {{ loopLabel.text }}</text>
-      </svg>
-      <div class="columns">
-        <div
-          v-for="(col, i) in columns"
-          :key="i"
-          class="col"
+        <svg
+          class="edges"
+          :width="size.w"
+          :height="size.h + 64"
         >
-          <StepNode
-            v-for="s in col"
-            :key="s.id"
-            :step="run.steps[s.id]"
-            :icon="icons[s.agent]"
-            :selected="selected === s.id"
-            :rerun-blocker="rerunBlocker(run, s.id)"
-            @select="$emit('select', $event)"
-            @rerun="$emit('rerun', $event)"
+          <defs>
+            <marker
+              id="rh-arrow"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            ><path
+              d="M0,0 L10,5 L0,10 z"
+              class="arrow"
+            /></marker>
+            <marker
+              id="rh-arrow-loop"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            ><path
+              d="M0,0 L10,5 L0,10 z"
+              class="arrow-loop"
+            /></marker>
+          </defs>
+          <path
+            v-for="(e, i) in edges"
+            :key="i"
+            :d="e.d"
+            :class="e.cls"
+            :marker-end="e.cls.startsWith('loop') ? 'url(#rh-arrow-loop)' : 'url(#rh-arrow)'"
           />
-        </div>
-        <div
-          v-if="builtins.length"
-          class="col engine"
-          data-testid="engine-steps"
-        >
-          <span class="engine-label"><i class="icon-gear" /> Builtin</span>
-          <StepNode
-            v-for="b in builtins"
-            :key="b.id"
-            :step="b"
-            :icon="b.icon"
-            :selected="selected === b.id"
-            @select="$emit('select', $event)"
-          />
+          <text
+            v-if="loopLabel"
+            :x="loopLabel.x"
+            :y="loopLabel.y"
+            text-anchor="middle"
+          >↻ {{ loopLabel.text }}</text>
+        </svg>
+        <div class="columns">
+          <div
+            v-for="(col, i) in columns"
+            :key="i"
+            class="col"
+          >
+            <StepNode
+              v-for="s in col"
+              :key="s.id"
+              :step="run.steps[s.id]"
+              :icon="icons[s.agent]"
+              :selected="selected === s.id"
+              :rerun-blocker="rerunBlocker(run, s.id)"
+              @select="$emit('select', $event)"
+              @rerun="$emit('rerun', $event)"
+            />
+          </div>
+          <div
+            v-if="builtins.length"
+            class="col engine"
+            data-testid="engine-steps"
+          >
+            <span class="engine-label"><i class="icon-gear" /> Builtin</span>
+            <StepNode
+              v-for="b in builtins"
+              :key="b.id"
+              :step="b"
+              :icon="b.icon"
+              :selected="selected === b.id"
+              @select="$emit('select', $event)"
+            />
+          </div>
         </div>
       </div>
-    </div>
     </div>
   </div>
 </template>

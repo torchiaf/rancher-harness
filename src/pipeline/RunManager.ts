@@ -14,7 +14,9 @@ import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
 import { StepSwitches } from './StepSwitches.ts';
 import { StateStore } from '../storage/StateStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
-import type { AttachmentInput, HarnessConfig, Limits, RunInputs, Runner, RunState, Settings } from '../types.ts';
+import type {
+  AttachmentInput, HarnessConfig, Limits, RunInputs, Runner, RunState, Settings
+} from '../types.ts';
 
 export interface StartOptions {
   inputs: RunInputs;
@@ -74,7 +76,9 @@ export class RunManager {
   /** One checkout per run (RANCHER_HARNESS_WORKSPACES), else every run works in the target checkout. */
   readonly workspaces: Workspaces | null;
 
-  constructor({ config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth, stateStore }: RunManagerOptions) {
+  constructor({
+    config, repository, settings = new SettingsService(), catalog = new AgentCatalog(), runnerFor, oauth, stateStore
+  }: RunManagerOptions) {
     this.config = config;
     this.repository = repository;
     this.settings = settings;
@@ -82,28 +86,41 @@ export class RunManager {
     const mcpConfigFile = config.mcpConfig ? path.resolve(config.dir || '.', config.mcpConfig) : '';
 
     // Next to the settings: the settings Secret in Kubernetes, harness.oauth.json beside the settings file locally.
-    this.oauth = oauth || new McpOAuth(settings.store instanceof KubernetesSettingsStore ?
-      { store: new KubernetesOAuthStore(settings.store.backend), mcpConfigFile } :
-      { file: path.join(path.dirname(settings.file), 'harness.oauth.json'), mcpConfigFile });
+    this.oauth = oauth || new McpOAuth(settings.store instanceof KubernetesSettingsStore ? {
+      store: new KubernetesOAuthStore(settings.store.backend),
+      mcpConfigFile
+    } : {
+      file: path.join(path.dirname(settings.file), 'harness.oauth.json'),
+      mcpConfigFile
+    });
     this.stateStore = stateStore || StateStore.fromEnv(path.dirname(settings.file));
     this.#runners = new RunnerFactory(config, this.oauth, catalog);
     this.#runnerFor = runnerFor;
     this.workspaces = Workspaces.fromEnv(config.target?.setup);
   }
 
-  start({ inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments }: StartOptions): StartedRun {
+  start({
+    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments
+  }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
     const name = runnerName || defaults.runner;
 
-    if (!this.#runners.has(name)) throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
+    if (!this.#runners.has(name)) {
+      throw new Error(`Unknown runner "${ name }". Configured: ${ this.#runners.names.join(', ') }`);
+    }
     const disabled = StepSwitches.disabled(this.config, this.catalog, SettingsService.agentEnv(settings), enabled);
 
     this.#checkRequired(name, settings, disabled);
     const store = this.repository.create();
     const savedAttachments = attachments?.length ? store.saveAttachments(attachments) : [];
 
-    if (callbackUrl || idempotencyKey) store.writeFile(RunManager.REQUEST_FILE, JSON.stringify({ callbackUrl, idempotencyKey } satisfies RunRequest));
+    if (callbackUrl || idempotencyKey) {
+      store.writeFile(RunManager.REQUEST_FILE, JSON.stringify({
+        callbackUrl,
+        idempotencyKey
+      } satisfies RunRequest));
+    }
     const base = path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target);
     // An explicit target path (CLI --target) is used as is; otherwise each run may get its own workspace.
     const target = this.workspaces && !targetPath ? this.workspaces.dirFor(store.runId) : base;
@@ -115,7 +132,10 @@ export class RunManager {
       model:       settings.runners?.[name]?.model,
       inputs,
       catalog:     this.catalog,
-      limits:      { ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}), ...limits },
+      limits:      {
+        ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}),
+        ...limits
+      },
       targetPath:  target,
       disabled,
       lifecycle:   this.#workspaceLifecycle(base, target),
@@ -146,16 +166,22 @@ export class RunManager {
 
       return 'restarted';
     }
-    if (active) await active.done;
+    if (active) {
+      await active.done;
+    }
 
     const state = this.repository.get(id);
     const store = this.repository.open(id);
 
-    if (!state || !store) return null;
+    if (!state || !store) {
+      return null;
+    }
     if (state.status === 'running' || state.status === 'pending') {
       throw new RerunRejected('the run is executing in another process (CLI or LangGraph Studio) – rerun it from there, or cancel it first');
     }
-    if (!this.#runners.has(state.runner)) throw new RerunRejected(`runner "${ state.runner }" is no longer configured`);
+    if (!this.#runners.has(state.runner)) {
+      throw new RerunRejected(`runner "${ state.runner }" is no longer configured`);
+    }
     const settings = this.settings.load();
 
     // A rerun keeps the steps the run turned off.
@@ -193,13 +219,19 @@ export class RunManager {
       const { env: scoped, drop } = scope.envFor(agent, env);
       const has = (key: string) => !!scoped[key] || (!drop.includes(key) && !!process.env[key]);
 
-      return { agent: agent.name, title: agent.title, keys: (agent.settings || []).filter((s) => s.required && !has(s.key)).map((s) => s.key) };
+      return {
+        agent: agent.name,
+        title: agent.title,
+        keys:  (agent.settings || []).filter((s) => s.required && !has(s.key)).map((s) => s.key)
+      };
     }).filter((m) => m.keys.length);
   }
 
   /** A run must not start while an agent misses a required setting (the built-in simulate runner needs none). */
   #checkRequired(runner: string, settings: Settings, disabled: string[]): void {
-    if (!this.config.runners[runner]?.command) return;
+    if (!this.config.runners[runner]?.command) {
+      return;
+    }
     const missing = this.missingSettings(settings, disabled);
 
     if (missing.length) {
@@ -211,12 +243,16 @@ export class RunManager {
   #workspaceLifecycle(base: string, target: string) {
     const ws = this.workspaces;
 
-    if (!ws || path.dirname(target) !== ws.root) return {};
+    if (!ws || path.dirname(target) !== ws.root) {
+      return {};
+    }
 
     return {
       beforeRun: () => ws.ensure(base, target),
       afterRun:  async(state: RunState) => {
-        if (state.status === 'passed') await ws.remove(base, target);
+        if (state.status === 'passed') {
+          await ws.remove(base, target);
+        }
       }
     };
   }
@@ -243,19 +279,29 @@ export class RunManager {
   async #notify(state: RunState): Promise<void> {
     const { callbackUrl } = this.request(state.id);
 
-    if (!callbackUrl) return;
+    if (!callbackUrl) {
+      return;
+    }
     const body = JSON.stringify(RunResult.build(state, this.repository));
 
     for (const delay of [0, 2000, 10_000]) {
       await new Promise((r) => setTimeout(r, delay));
       try {
-        const res = await fetch(callbackUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(10_000) });
+        const res = await fetch(callbackUrl, {
+          method:  'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+          signal:  AbortSignal.timeout(10_000)
+        });
 
-        if (res.ok) return;
+        if (res.ok) {
+          return;
+        }
       } catch {
         // retried below
       }
     }
+    // eslint-disable-next-line no-console -- server log
     console.warn(`run ${ state.id }: callback ${ callbackUrl } failed`);
   }
 
@@ -264,7 +310,11 @@ export class RunManager {
     const done = new Promise<void>((resolve) => setImmediate(resolve)).then(() => orchestrator.run());
 
     done.then((state) => this.#notify(state)).catch(() => {});
-    const run: StartedRun = { orchestrator, store, done };
+    const run: StartedRun = {
+      orchestrator,
+      store,
+      done
+    };
 
     this.#active.set(store.runId, run);
     done.finally(() => this.#active.delete(store.runId)).catch(() => {});
@@ -295,7 +345,9 @@ export class RunManager {
 
   /** A run executing in this process must be cancelled first ('active'); see RunRepository.delete for `force`. */
   delete(id: string, { force = false } = {}): DeleteResult | 'active' {
-    if (this.isActive(id)) return 'active';
+    if (this.isActive(id)) {
+      return 'active';
+    }
 
     return this.repository.delete(id, { force });
   }

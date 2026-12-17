@@ -9,8 +9,12 @@ const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const off = computed(() => props.options.filter((o) => !props.modelValue.includes(o.value)));
 const summary = computed(() => {
-  if (!off.value.length) return `All (${ props.options.length })`;
-  if (off.value.length === props.options.length) return 'None';
+  if (!off.value.length) {
+    return `All (${ props.options.length })`;
+  }
+  if (off.value.length === props.options.length) {
+    return 'None';
+  }
 
   return `${ props.modelValue.length } of ${ props.options.length } – off: ${ off.value.map((o) => o.label).join(', ') }`;
 });
@@ -20,7 +24,9 @@ function toggle(value: string, on: boolean): void {
 }
 
 const onOutside = (e: MouseEvent) => {
-  if (open.value && !root.value?.contains(e.target as Node)) open.value = false;
+  if (open.value && !root.value?.contains(e.target as Node)) {
+    open.value = false;
+  }
 };
 
 onMounted(() => document.addEventListener('mousedown', onOutside));

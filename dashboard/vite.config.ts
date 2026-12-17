@@ -10,6 +10,18 @@ export default defineConfig({
   root:    fileURLToPath(new URL('.', import.meta.url)),
   base:    './',
   plugins: [vue()],
-  build:   { outDir: 'dist', emptyOutDir: true, sourcemap: true },
-  server:  { port: 5173, proxy: { '/api': { target: 'http://127.0.0.1:4848', changeOrigin: false } } }
+  build:   {
+    outDir:      'dist',
+    emptyOutDir: true,
+    sourcemap:   true
+  },
+  server:  {
+    port:  5173,
+    proxy: {
+      '/api': {
+        target:       'http://127.0.0.1:4848',
+        changeOrigin: false
+      }
+    }
+  }
 });

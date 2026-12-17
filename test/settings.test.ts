@@ -20,7 +20,13 @@ const describe = (settings: Settings) => new SettingsService(path.join(tmpDir(),
 const SECRET = 'sk-ant-super-secret-1234';
 
 test('SettingsService.describe never exposes secret values, only a hint', () => {
-  const view = describe({ env: { A_API_KEY: SECRET, PLAIN_URL: 'https://localhost', MY_TOKEN: 'tok-123456789' } });
+  const view = describe({
+    env: {
+      A_API_KEY: SECRET,
+      PLAIN_URL: 'https://localhost',
+      MY_TOKEN:  'tok-123456789'
+    }
+  });
   const json = JSON.stringify(view);
 
   assert.ok(!json.includes(SECRET) && !json.includes('tok-123456789'));
@@ -30,10 +36,29 @@ test('SettingsService.describe never exposes secret values, only a hint', () => 
 });
 
 test('SettingsService.apply keeps omitted secrets, removes nulls and empty runner entries', () => {
-  const current = { defaultRunner: 'cli-a', runners: { 'cli-a': { model: 'a' } }, env: { A_API_KEY: SECRET, OTHER_TOKEN: 'o' } };
-  const next = SettingsService.apply(current, { defaultRunner: null, runners: { 'cli-a': { model: '' } }, env: { OTHER_TOKEN: null, PLAIN_URL: 'https://x' } });
+  const current = {
+    defaultRunner: 'cli-a',
+    runners:       { 'cli-a': { model: 'a' } },
+    env:           {
+      A_API_KEY:   SECRET,
+      OTHER_TOKEN: 'o'
+    }
+  };
+  const next = SettingsService.apply(current, {
+    defaultRunner: null,
+    runners:       { 'cli-a': { model: '' } },
+    env:           {
+      OTHER_TOKEN: null,
+      PLAIN_URL:   'https://x'
+    }
+  });
 
-  assert.deepEqual(next, { env: { A_API_KEY: SECRET, PLAIN_URL: 'https://x' } });
+  assert.deepEqual(next, {
+    env: {
+      A_API_KEY: SECRET,
+      PLAIN_URL: 'https://x'
+    }
+  });
   assert.throws(() => SettingsService.validate({ env: { NODE_OPTIONS: '--require x' } }, config), /cannot be set/);
   assert.throws(() => SettingsService.validate({ defaultRunner: 'nope' }, config), /unknown runner/);
 });
@@ -45,19 +70,50 @@ test('command runner expands placeholders and passes the settings model/extra ar
   // Fake agent CLI: records its argv and env into the artifact path it receives.
   fs.writeFileSync(agent, `import fs from 'node:fs';
 fs.writeFileSync(process.argv[2], JSON.stringify({ argv: process.argv.slice(3), key: process.env.FAKE_API_KEY, url: process.env.FAKE_BASE_URL }));\n`);
-  const cfg: HarnessConfig = { ...config, runners: { ...config.runners, fake: { command: [process.execPath, agent, '{artifact}', '--add-dir', '{agentDir}'], modelArgs: ['-m', '{model}'] } } };
+  const cfg: HarnessConfig = {
+    ...config,
+    runners: {
+      ...config.runners,
+      fake: {
+        command:   [process.execPath, agent, '{artifact}', '--add-dir', '{agentDir}'],
+        modelArgs: ['-m', '{model}']
+      }
+    }
+  };
   const artifactPath = path.join(dir, 'out.json');
 
   process.env.FAKE_BASE_URL = 'from-shell';
   try {
-    const runner = new RunnerFactory(cfg).create('fake', { runners: { fake: { model: 'my-model', extraArgs: ['--x'] } }, env: { FAKE_API_KEY: 'k1', FAKE_BASE_URL: 'from-file' } });
+    const runner = new RunnerFactory(cfg).create('fake', {
+      runners: {
+        fake: {
+          model:     'my-model',
+          extraArgs: ['--x']
+        }
+      },
+      env: {
+        FAKE_API_KEY:  'k1',
+        FAKE_BASE_URL: 'from-file'
+      }
+    });
 
-    await runner.execute({ artifactPath, cwd: dir, runDir: dir, agent: { dir: '/skills/x' }, signal: new AbortController().signal, log: () => {} } as unknown as RunnerContext);
+    await runner.execute({
+      artifactPath,
+      cwd:    dir,
+      runDir: dir,
+      agent:  { dir: '/skills/x' },
+      signal: new AbortController().signal,
+      log:    () => {}
+    } as unknown as RunnerContext);
   } finally {
     delete process.env.FAKE_BASE_URL;
   }
 
-  assert.deepEqual(JSON.parse(fs.readFileSync(artifactPath, 'utf8')), { argv: ['--add-dir', '/skills/x', '-m', 'my-model', '--x'], key: 'k1', url: 'from-shell' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(artifactPath, 'utf8')), {
+    argv: ['--add-dir', '/skills/x', '-m', 'my-model', '--x'],
+    key:  'k1',
+    url:  'from-shell'
+  });
 });
 
 test('command runner logs whole lines even when the agent output arrives in split chunks', async() => {
@@ -69,7 +125,11 @@ test('command runner logs whole lines even when the agent output arrives in spli
 for (const p of parts) { process.stdout.write(p); await new Promise((r) => setTimeout(r, 20)); }\n`);
   const logged: string[] = [];
 
-  await CommandRunner.spawn(process.execPath, [agent], { cwd: dir, signal: new AbortController().signal, log: (t) => logged.push(t) });
+  await CommandRunner.spawn(process.execPath, [agent], {
+    cwd:    dir,
+    signal: new AbortController().signal,
+    log:    (t) => logged.push(t)
+  });
 
   assert.deepEqual(logged.slice(1), ['The report is\n', ' in `artifacts/test-2.json` and `artifacts/test-2.md` ✔\n', 'no newline at end']);
 });
@@ -83,33 +143,101 @@ test('each agent only receives its own declared variables and MCP servers, even 
   fs.writeFileSync(agentCli, `import fs from 'node:fs';
 const mcp = JSON.parse(fs.readFileSync(process.argv[3].slice(1), 'utf8')).mcpServers;
 fs.writeFileSync(process.argv[2], JSON.stringify({ alpha: process.env.ALPHA_TOKEN ?? null, beta: process.env.BETA_PASSWORD ?? null, remote: process.env.REMOTE_TOKEN ?? null, shared: process.env.SHARED_VAR ?? null, servers: Object.keys(mcp), stripped: Object.values(mcp).every((m) => !m.settings) }));\n`);
-  fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: {
-    remote: { type: 'http', url: 'https://mcp.example.com/', headers: { Authorization: 'Bearer ${REMOTE_TOKEN}' }, settings: [{ key: 'REMOTE_TOKEN', label: 'Remote token' }] },
-    local:  { type: 'stdio', command: 'npx' }
-  } }));
-  const alpha = { name: 'alpha', dir, settings: [{ key: 'ALPHA_TOKEN', label: 'Alpha token', secret: true }], mcp: [] };
-  const beta = { name: 'beta', dir, settings: [{ key: 'BETA_PASSWORD', label: 'Beta password', secret: true }], mcp: ['local'] };
-  const gamma = { name: 'gamma', dir, settings: [], mcp: ['remote'] };
+  fs.writeFileSync(mcpFile, JSON.stringify({
+    mcpServers: {
+      remote: {
+        type:     'http',
+        url:      'https://mcp.example.com/',
+        headers:  { Authorization: 'Bearer ${REMOTE_TOKEN}' },
+        settings: [{
+          key:   'REMOTE_TOKEN',
+          label: 'Remote token'
+        }]
+      },
+      local:  {
+        type:    'stdio',
+        command: 'npx'
+      }
+    }
+  }));
+  const alpha = {
+    name:     'alpha',
+    dir,
+    settings: [{
+      key:    'ALPHA_TOKEN',
+      label:  'Alpha token',
+      secret: true
+    }],
+    mcp: []
+  };
+  const beta = {
+    name:     'beta',
+    dir,
+    settings: [{
+      key:    'BETA_PASSWORD',
+      label:  'Beta password',
+      secret: true
+    }],
+    mcp: ['local']
+  };
+  const gamma = {
+    name:     'gamma',
+    dir,
+    settings: [],
+    mcp:      ['remote']
+  };
   const scope = new AgentScope([alpha, beta, gamma], JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers);
   const runner = new CommandRunner({
     command:   [process.execPath, agentCli, '{artifact}', '@{mcpConfig}'],
-    env:       { ALPHA_TOKEN: 'a1', REMOTE_TOKEN: 'r1', SHARED_VAR: 's1' },
+    env:       {
+      ALPHA_TOKEN:  'a1',
+      REMOTE_TOKEN: 'r1',
+      SHARED_VAR:   's1'
+    },
     mcpConfig: mcpFile,
     scope
   });
   const seen = async(agent: object) => {
     const artifactPath = path.join(dir, `${ (agent as { name: string }).name }.json`);
 
-    await runner.execute({ artifactPath, cwd: dir, runDir: dir, agent, signal: new AbortController().signal, log: () => {} } as unknown as RunnerContext);
+    await runner.execute({
+      artifactPath,
+      cwd:    dir,
+      runDir: dir,
+      agent,
+      signal: new AbortController().signal,
+      log:    () => {}
+    } as unknown as RunnerContext);
 
     return JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
   };
 
   process.env.BETA_PASSWORD = 'from-shell';
   try {
-    assert.deepEqual(await seen(alpha), { alpha: 'a1', beta: null, remote: null, shared: 's1', servers: [], stripped: true });
-    assert.deepEqual(await seen(beta), { alpha: null, beta: 'from-shell', remote: null, shared: 's1', servers: ['local'], stripped: true });
-    assert.deepEqual(await seen(gamma), { alpha: null, beta: null, remote: 'r1', shared: 's1', servers: ['remote'], stripped: true });
+    assert.deepEqual(await seen(alpha), {
+      alpha:    'a1',
+      beta:     null,
+      remote:   null,
+      shared:   's1',
+      servers:  [],
+      stripped: true
+    });
+    assert.deepEqual(await seen(beta), {
+      alpha:    null,
+      beta:     'from-shell',
+      remote:   null,
+      shared:   's1',
+      servers:  ['local'],
+      stripped: true
+    });
+    assert.deepEqual(await seen(gamma), {
+      alpha:    null,
+      beta:     null,
+      remote:   'r1',
+      shared:   's1',
+      servers:  ['remote'],
+      stripped: true
+    });
   } finally {
     delete process.env.BETA_PASSWORD;
   }
@@ -129,7 +257,11 @@ test('config validation rejects an agent that uses an MCP server missing from mc
   fs.writeFileSync(path.join(dir, 'mcp.json'), JSON.stringify({ mcpServers: { local: { command: 'npx' } } }));
 
   assert.throws(
-    () => new ConfigLoader(catalog).validate({ ...config, dir, mcpConfig: 'mcp.json' }),
+    () => new ConfigLoader(catalog).validate({
+      ...config,
+      dir,
+      mcpConfig: 'mcp.json'
+    }),
     /agent "intake" uses MCP server "remote", which is not defined in mcp.json/
   );
 });
@@ -145,9 +277,20 @@ test('config validation rejects an agent folder with files other than agent.json
 
 test('config validation rejects a step that joins the loop source with another direct dependency', () => {
   // `lone` is not upstream of the loop source, so `report` would join it with `check`.
-  const steps = [...config.steps.filter((s) => s.id !== 'report'), { id: 'lone', agent: 'side', dependsOn: ['start'] }, { id: 'report', agent: 'reporter', dependsOn: ['check', 'lone'] }];
+  const steps = [...config.steps.filter((s) => s.id !== 'report'), {
+    id:        'lone',
+    agent:     'side',
+    dependsOn: ['start']
+  }, {
+    id:        'report',
+    agent:     'reporter',
+    dependsOn: ['check', 'lone']
+  }];
 
-  assert.throws(() => new ConfigLoader(catalog).validate({ ...config, steps }), /step "report" runs after the loop .*must be its only direct dependency/);
+  assert.throws(() => new ConfigLoader(catalog).validate({
+    ...config,
+    steps
+  }), /step "report" runs after the loop .*must be its only direct dependency/);
 });
 
 test('an agent whose required setting is not set is blocked before it starts', async() => {
@@ -156,9 +299,30 @@ test('an agent whose required setting is not set is blocked before it starts', a
   const agentCli = path.join(dir, 'agent.ts');
 
   fs.writeFileSync(agentCli, `import fs from 'node:fs';\nfs.writeFileSync(${ JSON.stringify(ran) }, 'yes');\n`);
-  const agent = { name: 'alpha', title: 'Alpha', dir, settings: [{ key: 'ALPHA_URL', label: 'Alpha URL', required: true }], mcp: [] };
-  const run = (env: Record<string, string>) => new CommandRunner({ command: [process.execPath, agentCli], env, scope: new AgentScope([agent], {}) })
-    .execute({ artifactPath: path.join(dir, 'a.json'), cwd: dir, runDir: dir, agent, signal: new AbortController().signal, log: () => {} } as unknown as RunnerContext);
+  const agent = {
+    name:     'alpha',
+    title:    'Alpha',
+    dir,
+    settings: [{
+      key:      'ALPHA_URL',
+      label:    'Alpha URL',
+      required: true
+    }],
+    mcp: []
+  };
+  const run = (env: Record<string, string>) => new CommandRunner({
+    command: [process.execPath, agentCli],
+    env,
+    scope:   new AgentScope([agent], {})
+  })
+    .execute({
+      artifactPath: path.join(dir, 'a.json'),
+      cwd:          dir,
+      runDir:       dir,
+      agent,
+      signal:       new AbortController().signal,
+      log:          () => {}
+    } as unknown as RunnerContext);
 
   await assert.rejects(run({}), (e: Error & { status?: string }) => e.status === 'blocked' && /Alpha needs Alpha URL \(ALPHA_URL\)/.test(e.message));
   assert.ok(!fs.existsSync(ran), 'the agent CLI is not started');
@@ -167,7 +331,13 @@ test('an agent whose required setting is not set is blocked before it starts', a
 });
 
 test('in Kubernetes, settings live in a ConfigMap (non-sensitive) and a Secret (sensitive), read and written through the API', async() => {
-  const objects: Record<string, Record<string, string>> = { 'configmaps/h-settings': { [ 'settings.json' ]: '{"defaultRunner":"cli-a"}', PLAIN_URL: 'https://a' }, 'secrets/h-secrets': { A_API_KEY: Buffer.from('k1').toString('base64') } };
+  const objects: Record<string, Record<string, string>> = {
+    'configmaps/h-settings': {
+      [ 'settings.json' ]: '{"defaultRunner":"cli-a"}',
+      PLAIN_URL:           'https://a'
+    },
+    'secrets/h-secrets': { A_API_KEY: Buffer.from('k1').toString('base64') }
+  };
   const calls: string[] = [];
   const fakeFetch = (async(url: string, init: RequestInit) => {
     const key = url.replace(/^.*\/namespaces\/ns\//, '');
@@ -177,28 +347,59 @@ test('in Kubernetes, settings live in a ConfigMap (non-sensitive) and a Secret (
       const data = JSON.parse(init.body as string).data as Record<string, string | null>;
 
       for (const [k, v] of Object.entries(data)) {
-        if (v === null) delete objects[key][k];
-        else objects[key][k] = v;
+        if (v === null) {
+          delete objects[key][k];
+        } else {
+          objects[key][k] = v;
+        }
       }
     }
 
     return new Response(JSON.stringify({ data: objects[key] }), { status: objects[key] ? 200 : 404 });
   }) as typeof fetch;
-  const backend = new KubernetesBackend({ client: new KubernetesClient({ namespace: 'ns', base: 'https://k8s', token: () => 't', fetch: fakeFetch }), configMap: 'h-settings', secret: 'h-secrets' });
+  const backend = new KubernetesBackend({
+    client: new KubernetesClient({
+      namespace: 'ns',
+      base:      'https://k8s',
+      token:     () => 't',
+      fetch:     fakeFetch
+    }),
+    configMap: 'h-settings',
+    secret:    'h-secrets'
+  });
   const settings = new SettingsService(new KubernetesSettingsStore(backend));
   const oauth = new KubernetesOAuthStore<Record<string, unknown>>(backend);
 
   await settings.ready();
   backend.stop();
-  assert.deepEqual(settings.load(), { defaultRunner: 'cli-a', env: { PLAIN_URL: 'https://a', A_API_KEY: 'k1' } });
+  assert.deepEqual(settings.load(), {
+    defaultRunner: 'cli-a',
+    env:           {
+      PLAIN_URL: 'https://a',
+      A_API_KEY: 'k1'
+    }
+  });
 
   await oauth.write({ remote: { token: 'o1' } });
-  await settings.update({ env: { PLAIN_URL: null, NEW_TOKEN: 'n1', PLAIN_NOTE: 'x' } }, config);
+  await settings.update({
+    env: {
+      PLAIN_URL:  null,
+      NEW_TOKEN:  'n1',
+      PLAIN_NOTE: 'x'
+    }
+  }, config);
 
-  assert.deepEqual(objects['configmaps/h-settings'], { 'settings.json': '{\n  "defaultRunner": "cli-a"\n}', PLAIN_NOTE: 'x' }, 'removed keys are deleted');
+  assert.deepEqual(objects['configmaps/h-settings'], {
+    'settings.json': '{\n  "defaultRunner": "cli-a"\n}',
+    PLAIN_NOTE:      'x'
+  }, 'removed keys are deleted');
   const secret = Object.fromEntries(Object.entries(objects['secrets/h-secrets']).map(([k, v]) => [k, Buffer.from(v, 'base64').toString()]));
 
-  assert.deepEqual(secret, { A_API_KEY: 'k1', NEW_TOKEN: 'n1', 'oauth.json': '{"remote":{"token":"o1"}}' }, 'secrets (declared or by name) go to the Secret; OAuth tokens are kept');
+  assert.deepEqual(secret, {
+    A_API_KEY:    'k1',
+    NEW_TOKEN:    'n1',
+    'oauth.json': '{"remote":{"token":"o1"}}'
+  }, 'secrets (declared or by name) go to the Secret; OAuth tokens are kept');
   assert.ok(calls.every((c) => /^(GET|PATCH) (configmaps\/h-settings|secrets\/h-secrets)$/.test(c)));
 });
 
@@ -233,7 +434,9 @@ test('a config folder packs only what the harness reads into flat ConfigMap keys
   assert.ok(Object.keys(data).every((k) => /^[-._a-zA-Z0-9]+$/.test(k)));
   const bundle = tmpDir();
 
-  for (const [k, v] of Object.entries(data)) fs.writeFileSync(path.join(bundle, k), v);
+  for (const [k, v] of Object.entries(data)) {
+    fs.writeFileSync(path.join(bundle, k), v);
+  }
   fs.mkdirSync(path.join(bundle, '..2026_rev'));
   const out = ConfigBundle.expand(bundle, tmpDir());
 
@@ -250,15 +453,30 @@ test('a config bundle is applied as a ConfigMap: created when missing, replaced 
     const name = url.replace(/^.*\/configmaps\/?/, '');
 
     calls.push(`${ init.method } ${ name || '(collection)' }`);
-    if (init.method === 'GET') return new Response(JSON.stringify(stored[name] || {}), { status: stored[name] ? 200 : 404 });
+    if (init.method === 'GET') {
+      return new Response(JSON.stringify(stored[name] || {}), { status: stored[name] ? 200 : 404 });
+    }
     const body = JSON.parse(init.body as string);
 
-    if (init.method === 'PUT' && body.metadata.resourceVersion !== stored[name].metadata.resourceVersion) return new Response('{}', { status: 409 });
-    stored[body.metadata.name] = { metadata: { ...body.metadata, resourceVersion: String(calls.length) }, data: body.data };
+    if (init.method === 'PUT' && body.metadata.resourceVersion !== stored[name].metadata.resourceVersion) {
+      return new Response('{}', { status: 409 });
+    }
+    stored[body.metadata.name] = {
+      metadata: {
+        ...body.metadata,
+        resourceVersion: String(calls.length)
+      },
+      data: body.data
+    };
 
     return new Response(JSON.stringify(stored[body.metadata.name]), { status: init.method === 'POST' ? 201 : 200 });
   }) as typeof fetch;
-  const client = new KubernetesClient({ namespace: 'ns', base: 'https://k8s', token: () => 't', fetch: fakeFetch });
+  const client = new KubernetesClient({
+    namespace: 'ns',
+    base:      'https://k8s',
+    token:     () => 't',
+    fetch:     fakeFetch
+  });
 
   assert.equal(await client.applyConfigMap('cfg', { a: '1' }), 'created');
   assert.equal(await client.applyConfigMap('cfg', { b: '2' }, { team: 'x' }), 'replaced');
@@ -270,7 +488,10 @@ test('a config bundle is applied as a ConfigMap: created when missing, replaced 
 test('prepare clones the target repository and runs target.setup in the fresh checkout; a failed setup removes it', () => {
   const dir = tmpDir();
   const source = path.join(dir, 'source');
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: source, stdio: 'pipe' });
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+    cwd:   source,
+    stdio: 'pipe'
+  });
 
   fs.mkdirSync(source);
   fs.writeFileSync(path.join(source, 'package.json'), '{}');
@@ -283,13 +504,28 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
     fs.cpSync(path.resolve(import.meta.dirname, 'fixtures', 'pipeline'), config, { recursive: true });
     const file = path.join(config, 'harness.config.json');
 
-    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), target: { repo: source, setup } }));
+    fs.writeFileSync(file, JSON.stringify({
+      ...JSON.parse(fs.readFileSync(file, 'utf8')),
+      target: {
+        repo: source,
+        setup
+      }
+    }));
     const target = path.join(dir, `target-${ setup.length }`);
     const run = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', 'src', 'cli.ts'), '--config', file, 'prepare'], {
-      env: { ...process.env, RANCHER_HARNESS_TARGET: target, RANCHER_HARNESS_SETTINGS: path.join(dir, 'none.json') }, encoding: 'utf8'
+      env: {
+        ...process.env,
+        RANCHER_HARNESS_TARGET:   target,
+        RANCHER_HARNESS_SETTINGS: path.join(dir, 'none.json')
+      },
+      encoding: 'utf8'
     });
 
-    return { target, status: run.status, output: run.stdout + run.stderr };
+    return {
+      target,
+      status: run.status,
+      output: run.stdout + run.stderr
+    };
   };
 
   const ok = prepare(['sh', '-c', 'touch setup-ran']);
@@ -301,5 +537,8 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
   assert.notEqual(failed.status, 0);
   assert.match(failed.output, /failed in the fresh checkout/);
   assert.ok(!fs.existsSync(failed.target), 'the half-prepared checkout is removed, so the next start tries again');
-  assert.throws(() => new ConfigLoader(catalog).validate({ ...config, target: { setup: [] } }), /"target.setup" must be a non-empty array/);
+  assert.throws(() => new ConfigLoader(catalog).validate({
+    ...config,
+    target: { setup: [] }
+  }), /"target.setup" must be a non-empty array/);
 });

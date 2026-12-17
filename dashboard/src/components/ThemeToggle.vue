@@ -6,9 +6,21 @@ const select = (value: ThemePref) => {
   pref.value = value;
 };
 const options: { value: ThemePref; icon: string; label: string }[] = [
-  { value: 'light', icon: 'icon-dot-open', label: 'Light' },
-  { value: 'auto', icon: 'icon-dot-half', label: 'Auto (system)' },
-  { value: 'dark', icon: 'icon-dot', label: 'Dark' }
+  {
+    value: 'light',
+    icon:  'icon-dot-open',
+    label: 'Light'
+  },
+  {
+    value: 'auto',
+    icon:  'icon-dot-half',
+    label: 'Auto (system)'
+  },
+  {
+    value: 'dark',
+    icon:  'icon-dot',
+    label: 'Dark'
+  }
 ];
 </script>
 

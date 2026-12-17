@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed, nextTick, onBeforeUnmount, onMounted, ref, watch
+} from 'vue';
 import BadgeState from './BadgeState.vue';
 import { agentOf, duration, type StepState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
@@ -21,7 +23,9 @@ const overflows = ref(false);
 const measure = () => {
   const el = summary.value;
 
-  if (el && !expanded.value) overflows.value = el.scrollHeight > el.clientHeight + 1;
+  if (el && !expanded.value) {
+    overflows.value = el.scrollHeight > el.clientHeight + 1;
+  }
 };
 let observer: ResizeObserver | null = null;
 
@@ -31,7 +35,9 @@ watch(text, () => {
 });
 onMounted(() => {
   observer = new ResizeObserver(measure);
-  if (summary.value) observer.observe(summary.value);
+  if (summary.value) {
+    observer.observe(summary.value);
+  }
   measure();
 });
 onBeforeUnmount(() => observer?.disconnect());

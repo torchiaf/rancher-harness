@@ -18,32 +18,55 @@ async function fakeAuthServer(t: { after: (fn: () => unknown) => void }, { regis
     const url = new URL(req.url!, base);
     let body = '';
 
-    for await (const chunk of req) body += chunk;
+    for await (const chunk of req) {
+      body += chunk;
+    }
     calls.push(`${ req.method } ${ url.pathname }`);
     const json = (status: number, data: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
 
     if (url.pathname === '/mcp') {
       return res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${ base }/.well-known/oauth-protected-resource/mcp"` }).end();
     }
-    if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${ base }/mcp`, authorization_servers: [base], scopes_supported: ['mcp:connect'] });
-    if (url.pathname === '/.well-known/oauth-authorization-server') {
+    if (url.pathname === '/.well-known/oauth-protected-resource/mcp') {
       return json(200, {
-        issuer: base, authorization_endpoint: `${ base }/authorize`, token_endpoint: `${ base }/token`,
-        registration_endpoint: `${ base }/register`
+        resource:              `${ base }/mcp`,
+        authorization_servers: [base],
+        scopes_supported:      ['mcp:connect']
       });
     }
-    if (url.pathname === '/register') return registration === 'open' ? json(201, { client_id: 'client-1' }) : res.writeHead(403).end('Forbidden');
+    if (url.pathname === '/.well-known/oauth-authorization-server') {
+      return json(200, {
+        issuer:                 base,
+        authorization_endpoint: `${ base }/authorize`,
+        token_endpoint:         `${ base }/token`,
+        registration_endpoint:  `${ base }/register`
+      });
+    }
+    if (url.pathname === '/register') {
+      return registration === 'open' ? json(201, { client_id: 'client-1' }) : res.writeHead(403).end('Forbidden');
+    }
     if (url.pathname === '/token') {
       const form = new URLSearchParams(body);
 
       if (form.get('grant_type') === 'authorization_code') {
         const verified = crypto.createHash('sha256').update(form.get('code_verifier') || '').digest('base64url') === challenge;
 
-        if (form.get('code') !== 'code-1' || !verified || form.get('client_id') !== 'client-1') return json(400, { error: 'invalid_grant' });
+        if (form.get('code') !== 'code-1' || !verified || form.get('client_id') !== 'client-1') {
+          return json(400, { error: 'invalid_grant' });
+        }
 
-        return json(200, { access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 1 });
+        return json(200, {
+          access_token:  'access-1',
+          refresh_token: 'refresh-1',
+          expires_in:    1
+        });
       }
-      if (form.get('grant_type') === 'refresh_token' && form.get('refresh_token') === 'refresh-1') return json(200, { access_token: 'access-2', expires_in: 3600 });
+      if (form.get('grant_type') === 'refresh_token' && form.get('refresh_token') === 'refresh-1') {
+        return json(200, {
+          access_token: 'access-2',
+          expires_in:   3600
+        });
+      }
 
       return json(400, { error: 'invalid_grant' });
     }
@@ -56,13 +79,34 @@ async function fakeAuthServer(t: { after: (fn: () => unknown) => void }, { regis
   const dir = tmpDir('rh-oauth-');
   const mcpConfigFile = path.join(dir, 'mcp.json');
 
-  fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: { remote: { type: 'http', url: `${ base }/mcp` }, local: { type: 'stdio', command: 'npx' } } }));
+  fs.writeFileSync(mcpConfigFile, JSON.stringify({
+    mcpServers: {
+      remote: {
+        type: 'http',
+        url:  `${ base }/mcp`
+      },
+      local: {
+        type:    'stdio',
+        command: 'npx'
+      }
+    }
+  }));
 
-  return { calls, base, oauth: new McpOAuth({ file: path.join(dir, 'oauth.json'), mcpConfigFile }), setChallenge: (c: string) => (challenge = c) };
+  return {
+    calls,
+    base,
+    oauth: new McpOAuth({
+      file: path.join(dir, 'oauth.json'),
+      mcpConfigFile
+    }),
+    setChallenge: (c: string) => (challenge = c)
+  };
 }
 
 test('MCP OAuth: discovery, dynamic registration, PKCE code flow, single-use state, refresh and disconnect', async(t) => {
-  const { oauth, base, calls, setChallenge } = await fakeAuthServer(t);
+  const {
+    oauth, base, calls, setChallenge
+  } = await fakeAuthServer(t);
 
   assert.deepEqual(oauth.list().map((s) => [s.name, s.auth, s.env]), [['remote', 'disconnected', []], ['local', 'not-applicable', []]]);
   const authUrl = new URL(await oauth.begin('remote', 'http://localhost:4848/api/mcp/oauth/callback'));
@@ -99,18 +143,44 @@ test('per-run MCP config: OAuth tokens become bearer headers, servers missing a 
   const file = path.join(dir, 'mcp.json');
   const logs: string[] = [];
 
-  fs.writeFileSync(file, JSON.stringify({ mcpServers: {
-    remote:     { type: 'http', url: 'https://remote/mcp', headers: { Authorization: 'Bearer ${REMOTE_TOKEN}' } },
-    signedIn:   { type: 'http', url: 'https://x/mcp', headers: { Authorization: 'Bearer ${X_TOKEN}' }, oauth: { clientId: 'abc' } },
-    local:      { type: 'stdio', command: 'npx', env: { ENDPOINT: '${CDP_URL:-}', MODE: '${MODE_X:-headless}', SET: '${SET_X:-no}' } }
-  } }));
-  const out = await CommandRunner.resolveMcpConfig(file, { SET_X: 'yes' }, dir, { log: (l) => logs.push(l), tokenFor: async(s) => (s === 'signedIn' ? 'tok' : null) });
+  fs.writeFileSync(file, JSON.stringify({
+    mcpServers: {
+      remote:     {
+        type:    'http',
+        url:     'https://remote/mcp',
+        headers: { Authorization: 'Bearer ${REMOTE_TOKEN}' }
+      },
+      signedIn:   {
+        type:    'http',
+        url:     'https://x/mcp',
+        headers: { Authorization: 'Bearer ${X_TOKEN}' },
+        oauth:   { clientId: 'abc' }
+      },
+      local:      {
+        type:    'stdio',
+        command: 'npx',
+        env:     {
+          ENDPOINT: '${CDP_URL:-}',
+          MODE:     '${MODE_X:-headless}',
+          SET:      '${SET_X:-no}'
+        }
+      }
+    }
+  }));
+  const out = await CommandRunner.resolveMcpConfig(file, { SET_X: 'yes' }, dir, {
+    log:      (l) => logs.push(l),
+    tokenFor: async(s) => (s === 'signedIn' ? 'tok' : null)
+  });
   const resolved = JSON.parse(fs.readFileSync(out, 'utf8')).mcpServers;
 
   assert.deepEqual(Object.keys(resolved), ['signedIn', 'local']);
   assert.equal(resolved.signedIn.headers.Authorization, 'Bearer tok');
   assert.equal(resolved.signedIn.oauth, undefined);
-  assert.deepEqual(resolved.local.env, { ENDPOINT: '', MODE: 'headless', SET: 'yes' });
+  assert.deepEqual(resolved.local.env, {
+    ENDPOINT: '',
+    MODE:     'headless',
+    SET:      'yes'
+  });
   assert.equal(fs.statSync(out).mode & 0o777, 0o600);
   assert.deepEqual(logs, ['MCP servers signed in with OAuth: signedIn', 'MCP servers skipped: remote (REMOTE_TOKEN not set)']);
 });
@@ -118,7 +188,11 @@ test('per-run MCP config: OAuth tokens become bearer headers, servers missing a 
 test('MCP API: lists servers, starts sign-in with a localhost callback, and the callback completes it', async(t) => {
   const { oauth, setChallenge } = await fakeAuthServer(t);
   const { base } = await startServer(t, { oauth });
-  const post = (p: string) => fetch(`${ base }${ p }`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const post = (p: string) => fetch(`${ base }${ p }`, {
+    method:  'POST',
+    headers: { 'content-type': 'application/json' },
+    body:    '{}'
+  });
 
   assert.deepEqual(((await (await fetch(`${ base }/api/mcp`)).json()) as { name: string; auth: string }[]).map((s) => s.auth), ['disconnected', 'not-applicable']);
   assert.equal((await post('/api/mcp/local/connect')).status, 400);

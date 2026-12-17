@@ -46,13 +46,14 @@ export const apiNotFound: RequestHandler = (_req, res) => {
 
 /** Renders every error as `{ error }` JSON with the right status. */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  const status = err instanceof HttpError ? err.status :
-    err instanceof SettingsError || err instanceof ConfigError ? 400 :
-      err?.type === 'entity.parse.failed' ? 400 :
-        err?.type === 'entity.too.large' ? 413 :
-          500;
+  const status = err instanceof HttpError ? err.status : err instanceof SettingsError || err instanceof ConfigError ? 400 : err?.type === 'entity.parse.failed' ? 400 : err?.type === 'entity.too.large' ? 413 : 500;
 
-  if (status === 500) console.error(err);
-  if (res.headersSent) return;
+  if (status === 500) {
+    // eslint-disable-next-line no-console -- server log
+    console.error(err);
+  }
+  if (res.headersSent) {
+    return;
+  }
   res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
 };

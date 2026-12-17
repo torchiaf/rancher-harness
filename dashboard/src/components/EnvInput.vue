@@ -10,8 +10,12 @@ const reveal = ref(false);
 const removed = computed(() => props.modelValue === null);
 const current = computed(() => (props.modelValue ?? (props.field.secret ? '' : props.field.value ?? '')));
 const placeholder = computed(() => {
-  if (removed.value) return 'will be removed on save';
-  if (props.field.secret && props.field.set) return `saved ${ props.field.hint } – type to replace`;
+  if (removed.value) {
+    return 'will be removed on save';
+  }
+  if (props.field.secret && props.field.set) {
+    return `saved ${ props.field.hint } – type to replace`;
+  }
 
   return props.field.secret ? 'not set' : '';
 });

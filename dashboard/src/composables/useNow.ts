@@ -6,9 +6,13 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 /** A shared reactive clock (1s) for live durations; stops when no component uses it. */
 export function useNow() {
-  if (users++ === 0) timer = setInterval(() => (now.value = Date.now()), 1000);
+  if (users++ === 0) {
+    timer = setInterval(() => (now.value = Date.now()), 1000);
+  }
   onScopeDispose(() => {
-    if (--users === 0) clearInterval(timer);
+    if (--users === 0) {
+      clearInterval(timer);
+    }
   });
 
   return now;

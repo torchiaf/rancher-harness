@@ -25,7 +25,9 @@ export const config = new ConfigLoader(catalog).load(path.join(FIXTURE_DIR, 'har
 export const tmpDir = (prefix = 'rh-test-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 /** A RunManager on an isolated runs folder and settings file (never the developer's real ones). */
-export function runManager({ runner, cfg = config, dir = tmpDir(), agents = catalog, oauth, stateStore }: { runner?: Runner; cfg?: HarnessConfig; dir?: string; agents?: AgentCatalog; oauth?: McpOAuth; stateStore?: StateStore } = {}) {
+export function runManager({
+  runner, cfg = config, dir = tmpDir(), agents = catalog, oauth, stateStore
+}: { runner?: Runner; cfg?: HarnessConfig; dir?: string; agents?: AgentCatalog; oauth?: McpOAuth; stateStore?: StateStore } = {}) {
   return new RunManager({
     config:     cfg,
     repository: new RunRepository(dir),
@@ -45,5 +47,11 @@ export async function startServer(t: TestContext, options: Parameters<typeof run
 
   t.after(() => server.close());
 
-  return { base: `http://127.0.0.1:${ port }`, runs, server, dir: runs.repository.dir, settingsFile: runs.settings.file };
+  return {
+    base:         `http://127.0.0.1:${ port }`,
+    runs,
+    server,
+    dir:          runs.repository.dir,
+    settingsFile: runs.settings.file
+  };
 }

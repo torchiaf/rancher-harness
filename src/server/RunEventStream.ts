@@ -25,7 +25,9 @@ export class RunEventStream {
   constructor(repository: RunRepository, id: string, res: Response) {
     const dir = repository.runDir(id);
 
-    if (!dir) throw new Error(`invalid run id ${ id }`);
+    if (!dir) {
+      throw new Error(`invalid run id ${ id }`);
+    }
     this.#repository = repository;
     this.#id = id;
     this.#res = res;
@@ -33,7 +35,11 @@ export class RunEventStream {
   }
 
   start(): void {
-    this.#res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    this.#res.writeHead(200, {
+      'content-type':  'text/event-stream',
+      'cache-control': 'no-store',
+      connection:      'keep-alive'
+    });
     this.#tick();
     this.#timers = [
       setInterval(() => this.#tick(), RunEventStream.POLL_MS),
@@ -43,7 +49,9 @@ export class RunEventStream {
   }
 
   stop(): void {
-    for (const t of this.#timers) clearInterval(t);
+    for (const t of this.#timers) {
+      clearInterval(t);
+    }
     this.#timers = [];
   }
 
@@ -63,7 +71,9 @@ export class RunEventStream {
   #sendNewEvents(): void {
     const size = fs.existsSync(this.#eventsFile) ? fs.statSync(this.#eventsFile).size : 0;
 
-    if (size <= this.#offset) return;
+    if (size <= this.#offset) {
+      return;
+    }
     const fd = fs.openSync(this.#eventsFile, 'r');
     const buf = Buffer.alloc(size - this.#offset);
 
@@ -74,7 +84,9 @@ export class RunEventStream {
 
     // The last element is an incomplete line (or ''): keep it for the next read.
     this.#partial = lines.pop() ?? '';
-    for (const line of lines.filter(Boolean)) this.#send('run-event', line);
+    for (const line of lines.filter(Boolean)) {
+      this.#send('run-event', line);
+    }
   }
 
   // Compares content, not mtime: two writes within the same timestamp tick would otherwise leave the page stale.
@@ -82,7 +94,9 @@ export class RunEventStream {
     const state = this.#repository.get(this.#id);
     const json = JSON.stringify(state);
 
-    if (!state || json === this.#lastState) return;
+    if (!state || json === this.#lastState) {
+      return;
+    }
     this.#lastState = json;
     this.#send('state', json);
   }

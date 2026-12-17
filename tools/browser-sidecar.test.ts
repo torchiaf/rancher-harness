@@ -8,7 +8,14 @@ const SERVER = path.join(import.meta.dirname, '..', 'chart', 'rancher-harness', 
 
 test('commands run in the browser sidecar stream their output, keep their exit code and see the caller\'s variables', async(t) => {
   const port = 7900 + Math.floor(Math.random() * 1000);
-  const server = spawn(process.execPath, [SERVER], { env: { ...process.env, SIDECAR_PORT: String(port), SIDECAR_CHROME: '0' }, stdio: 'pipe' });
+  const server = spawn(process.execPath, [SERVER], {
+    env: {
+      ...process.env,
+      SIDECAR_PORT:   String(port),
+      SIDECAR_CHROME: '0'
+    },
+    stdio: 'pipe'
+  });
 
   t.after(() => server.kill());
   await new Promise<void>((resolve) => server.stdout.once('data', () => resolve()));
@@ -16,7 +23,10 @@ test('commands run in the browser sidecar stream their output, keep their exit c
   let out = '';
   const code = await runInSidecar([process.execPath, '-e', 'console.log("api=" + process.env.API + " path-kept=" + (process.env.PATH !== "/evil")); process.exit(3)'], {
     url: `http://127.0.0.1:${ port }`,
-    env: { API: 'https://rancher.example', PATH: '/evil' },
+    env: {
+      API:  'https://rancher.example',
+      PATH: '/evil'
+    },
     out: (text) => (out += text)
   });
 

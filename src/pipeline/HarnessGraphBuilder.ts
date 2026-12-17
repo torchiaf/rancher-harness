@@ -1,7 +1,11 @@
-import { Annotation, END, START, StateGraph, type BaseCheckpointSaver, type LangGraphRunnableConfig } from '@langchain/langgraph';
+import {
+  Annotation, END, START, StateGraph, type BaseCheckpointSaver, type LangGraphRunnableConfig
+} from '@langchain/langgraph';
 import { AgentFailure, CancelledError } from '../errors.ts';
 import { directDependencies, downstream } from './dag.ts';
-import type { Artifact, Feedback, HarnessConfig, Limits, RunInputs, StepConfig } from '../types.ts';
+import type {
+  Artifact, Feedback, HarnessConfig, Limits, RunInputs, StepConfig
+} from '../types.ts';
 
 export const LOOP_GATE = 'loop-gate';
 
@@ -10,13 +14,37 @@ export type Verdict = 'pass' | 'retry' | 'exhausted' | null;
 /** Shared LangGraph state. Parallel nodes write disjoint keys of `outputs`/`statuses`, merged by reducers. */
 export const HarnessState = Annotation.Root({
   inputs:    Annotation<RunInputs>(),
-  outputs:   Annotation<Record<string, Artifact>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
-  statuses:  Annotation<Record<string, 'done' | 'skipped'>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
-  iteration: Annotation<number>({ reducer: (_, b) => b, default: () => 1 }),
-  feedback:  Annotation<Feedback | null>({ reducer: (_, b) => b, default: () => null }),
-  verdict:   Annotation<Verdict>({ reducer: (_, b) => b, default: () => null }),
+  outputs:   Annotation<Record<string, Artifact>>({
+    reducer: (a, b) => ({
+      ...a,
+      ...b
+    }),
+    default: () => ({})
+  }),
+  statuses:  Annotation<Record<string, 'done' | 'skipped'>>({
+    reducer: (a, b) => ({
+      ...a,
+      ...b
+    }),
+    default: () => ({})
+  }),
+  iteration: Annotation<number>({
+    reducer: (_, b) => b,
+    default: () => 1
+  }),
+  feedback:  Annotation<Feedback | null>({
+    reducer: (_, b) => b,
+    default: () => null
+  }),
+  verdict:   Annotation<Verdict>({
+    reducer: (_, b) => b,
+    default: () => null
+  }),
   // A rerun pass keeps the results of these steps: their nodes pass through without running the agent.
-  reuse:     Annotation<string[]>({ reducer: (_, b) => b, default: () => [] })
+  reuse:     Annotation<string[]>({
+    reducer: (_, b) => b,
+    default: () => []
+  })
 });
 
 export type HarnessGraphState = typeof HarnessState.State;
@@ -71,7 +99,9 @@ export class HarnessGraphBuilder {
   static loopInputs(config: HarnessConfig): string[] {
     const { steps, loop } = config;
 
-    if (!loop) return [];
+    if (!loop) {
+      return [];
+    }
     const inLoop = downstream(steps, loop.to);
     const afterLoop = HarnessGraphBuilder.afterLoop(config);
     const inputs = steps
@@ -90,14 +120,19 @@ export class HarnessGraphBuilder {
   }
 
   compile(hooks: HooksSource, checkpointer?: BaseCheckpointSaver) {
-    return this.build(hooks).compile({ checkpointer, name: `rancher-harness:${ this.config.name }` });
+    return this.build(hooks).compile({
+      checkpointer,
+      name: `rancher-harness:${ this.config.name }`
+    });
   }
 
   build(hooks: HooksSource): HarnessStateGraph {
     const resolve = typeof hooks === 'function' ? hooks : () => hooks;
     const graph = new StateGraph(HarnessState) as unknown as HarnessStateGraph;
 
-    for (const step of this.config.steps) this.#addStep(graph, step, resolve);
+    for (const step of this.config.steps) {
+      this.#addStep(graph, step, resolve);
+    }
     this.#addEdges(graph, resolve);
 
     return graph;
@@ -106,28 +141,46 @@ export class HarnessGraphBuilder {
   #addStep(graph: HarnessStateGraph, step: StepConfig, resolve: (cfg: LangGraphRunnableConfig) => GraphHooks): void {
     const maxAttempts = this.limits.retries + 1;
     const options = {
-      retryPolicy: { maxAttempts, initialInterval: 1000, jitter: false, retryOn: (e: unknown) => !(e instanceof CancelledError) && !(e instanceof AgentFailure && !e.retryable) },
+      retryPolicy: {
+        maxAttempts,
+        initialInterval: 1000,
+        jitter:          false,
+        retryOn:         (e: unknown) => !(e instanceof CancelledError) && !(e instanceof AgentFailure && !e.retryable)
+      },
       timeout:     this.limits.stepTimeoutSec * 1000,
-      metadata:    { agent: step.agent, optional: !!step.optional }
+      metadata:    {
+        agent:    step.agent,
+        optional: !!step.optional
+      }
     };
 
     graph.addNode(step.id, async(state: HarnessGraphState, runtime: LangGraphRunnableConfig) => {
-      if (state.reuse.includes(step.id)) return {};
+      if (state.reuse.includes(step.id)) {
+        return {};
+      }
       const hooks = resolve(runtime);
 
       try {
         const artifact = await hooks.executeStep(step, state, runtime.signal as AbortSignal);
         const status = artifact.status === 'skipped' ? 'skipped' : 'done';
 
-        return { outputs: { [step.id]: artifact }, statuses: { [step.id]: status } };
+        return {
+          outputs:  { [step.id]: artifact },
+          statuses: { [step.id]: status }
+        };
       } catch (err) {
         // Optional steps are skipped *inside* their own node on the last attempt. LangGraph's errorHandler
         // runs as a separate node, which never satisfies fan-in joins such as [design, components] → implement.
         const lastAttempt = (runtime.executionInfo?.nodeAttempt ?? maxAttempts) >= maxAttempts;
 
-        if (!step.optional || !lastAttempt || err instanceof CancelledError || err instanceof AgentFailure || runtime.signal?.aborted) throw err;
+        if (!step.optional || !lastAttempt || err instanceof CancelledError || err instanceof AgentFailure || runtime.signal?.aborted) {
+          throw err;
+        }
 
-        return { outputs: { [step.id]: hooks.skipStep(step, err as Error) }, statuses: { [step.id]: 'skipped' as const } };
+        return {
+          outputs:  { [step.id]: hooks.skipStep(step, err as Error) },
+          statuses: { [step.id]: 'skipped' as const }
+        };
       }
     }, options as never);
   }
@@ -140,15 +193,22 @@ export class HarnessGraphBuilder {
     for (const step of steps) {
       const deps = directDependencies(steps, step);
 
-      if (afterLoop.includes(step.id)) continue;
-      if (!deps.length) graph.addEdge(START, step.id);
-      else graph.addEdge(deps.length === 1 ? deps[0] : deps, step.id);
+      if (afterLoop.includes(step.id)) {
+        continue;
+      }
+      if (!deps.length) {
+        graph.addEdge(START, step.id);
+      } else {
+        graph.addEdge(deps.length === 1 ? deps[0] : deps, step.id);
+      }
     }
 
     const leaves = steps.filter((s) => !steps.some((o) => (o.dependsOn || []).includes(s.id)));
 
     if (!loop) {
-      for (const leaf of leaves) graph.addEdge(leaf.id, END);
+      for (const leaf of leaves) {
+        graph.addEdge(leaf.id, END);
+      }
 
       return;
     }
@@ -163,25 +223,45 @@ export class HarnessGraphBuilder {
       };
 
       // A loop source turned off for this run has nothing to check: the loop ends as if it passed.
-      if (out?.[loop.until.field] === loop.until.equals || out?.disabled === true) return end('pass');
-      if (state.iteration >= this.limits.maxIterations) return end('exhausted');
+      if (out?.[loop.until.field] === loop.until.equals || out?.disabled === true) {
+        return end('pass');
+      }
+      if (state.iteration >= this.limits.maxIterations) {
+        return end('exhausted');
+      }
 
       const items = out?.[loop.feedbackField];
-      const feedback: Feedback = { fromStep: loop.from, iteration: state.iteration, summary: out?.summary, items: Array.isArray(items) ? items : [] };
+      const feedback: Feedback = {
+        fromStep:  loop.from,
+        iteration: state.iteration,
+        summary:   out?.summary,
+        items:     Array.isArray(items) ? items : []
+      };
       const iteration = state.iteration + 1;
       const loopSteps = downstream(steps, loop.to);
 
       hooks.startIteration(iteration, feedback, [...loopSteps]);
 
       // A rerun that started after loop.to (e.g. from loop.from) kept its result; the next iteration must run it again.
-      return { verdict: 'retry' as const, iteration, feedback, reuse: [...state.reuse.filter((id) => !loopSteps.has(id)), ...loopInputs] };
+      return {
+        verdict: 'retry' as const,
+        iteration,
+        feedback,
+        reuse:   [...state.reuse.filter((id) => !loopSteps.has(id)), ...loopInputs]
+      };
     });
     graph.addEdge(loop.from, LOOP_GATE);
     graph.addConditionalEdges(LOOP_GATE, (state: HarnessGraphState) => {
-      if (state.verdict === 'retry') return loopInputs.length ? [loop.to, ...loopInputs] : loop.to;
+      if (state.verdict === 'retry') {
+        return loopInputs.length ? [loop.to, ...loopInputs] : loop.to;
+      }
 
       return state.verdict === 'pass' && afterLoop.length ? afterLoop : END;
     }, [loop.to, ...loopInputs, ...afterLoop, END]);
-    for (const leaf of leaves) if (leaf.id !== loop.from) graph.addEdge(leaf.id, END);
+    for (const leaf of leaves) {
+      if (leaf.id !== loop.from) {
+        graph.addEdge(leaf.id, END);
+      }
+    }
   }
 }

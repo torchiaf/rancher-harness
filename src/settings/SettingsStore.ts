@@ -71,12 +71,17 @@ export class KubernetesBackend {
   static fromEnv(): KubernetesBackend | null {
     const env = process.env;
 
-    if (env.RANCHER_HARNESS_SETTINGS_BACKEND !== 'kubernetes') return null;
+    if (env.RANCHER_HARNESS_SETTINGS_BACKEND !== 'kubernetes') {
+      return null;
+    }
     if (!env.RANCHER_HARNESS_SETTINGS_CONFIGMAP || !env.RANCHER_HARNESS_SETTINGS_SECRET) {
       throw new Error('the kubernetes settings backend needs RANCHER_HARNESS_SETTINGS_CONFIGMAP and RANCHER_HARNESS_SETTINGS_SECRET');
     }
 
-    return new KubernetesBackend({ configMap: env.RANCHER_HARNESS_SETTINGS_CONFIGMAP, secret: env.RANCHER_HARNESS_SETTINGS_SECRET });
+    return new KubernetesBackend({
+      configMap: env.RANCHER_HARNESS_SETTINGS_CONFIGMAP,
+      secret:    env.RANCHER_HARNESS_SETTINGS_SECRET
+    });
   }
 
   get location(): string {
@@ -90,6 +95,7 @@ export class KubernetesBackend {
   /** Loads once, then refreshes in the background so edits made in Rancher reach new runs without a restart. */
   ready(): Promise<void> {
     this.#loaded ??= this.refresh().then(() => {
+      // eslint-disable-next-line no-console -- server log
       this.#timer = setInterval(() => void this.refresh().catch((e) => console.error(`settings refresh failed: ${ (e as Error).message }`)), REFRESH_MS);
       this.#timer.unref();
     });
@@ -114,15 +120,25 @@ export class KubernetesBackend {
     const cmPatch = configMap ? diff(this.cm, cm) : {};
     const secPatch = secret ? diff(this.sec, sec) : {};
 
-    if (Object.keys(cmPatch).length) await this.client.patchData('configmaps', this.configMap, cmPatch);
-    if (Object.keys(secPatch).length) await this.client.patchData('secrets', this.secret, secPatch);
-    if (configMap) this.cm = { ...cm };
-    if (secret) this.sec = { ...sec };
+    if (Object.keys(cmPatch).length) {
+      await this.client.patchData('configmaps', this.configMap, cmPatch);
+    }
+    if (Object.keys(secPatch).length) {
+      await this.client.patchData('secrets', this.secret, secPatch);
+    }
+    if (configMap) {
+      this.cm = { ...cm };
+    }
+    if (secret) {
+      this.sec = { ...sec };
+    }
     this.#found = true;
   }
 
   stop(): void {
-    if (this.#timer) clearInterval(this.#timer);
+    if (this.#timer) {
+      clearInterval(this.#timer);
+    }
   }
 }
 
@@ -158,7 +174,10 @@ export class KubernetesSettingsStore implements JsonStore<Settings> {
       ...Object.fromEntries(Object.entries(sec).filter(([k]) => k !== OAUTH_KEY))
     };
 
-    return { ...base, ...(Object.keys(env).length ? { env } : {}) };
+    return {
+      ...base,
+      ...(Object.keys(env).length ? { env } : {})
+    };
   }
 
   write(value: Settings): Promise<void> {
@@ -166,7 +185,9 @@ export class KubernetesSettingsStore implements JsonStore<Settings> {
     const cm: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify(rest, null, 2) };
     const sec: Record<string, string> = this.backend.sec[OAUTH_KEY] ? { [OAUTH_KEY]: this.backend.sec[OAUTH_KEY] } : {};
 
-    for (const [k, v] of Object.entries(env)) (this.isSecret(k) ? sec : cm)[k] = v;
+    for (const [k, v] of Object.entries(env)) {
+      (this.isSecret(k) ? sec : cm)[k] = v;
+    }
 
     return this.backend.replace(cm, sec);
   }
@@ -199,6 +220,9 @@ export class KubernetesOAuthStore<T> implements JsonStore<T> {
   }
 
   write(value: T): Promise<void> {
-    return this.backend.replace({}, { ...this.backend.sec, [OAUTH_KEY]: JSON.stringify(value) }, { configMap: false });
+    return this.backend.replace({}, {
+      ...this.backend.sec,
+      [OAUTH_KEY]: JSON.stringify(value)
+    }, { configMap: false });
   }
 }

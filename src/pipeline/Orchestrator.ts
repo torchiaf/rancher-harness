@@ -3,7 +3,9 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
-import { AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError } from '../errors.ts';
+import {
+  AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError
+} from '../errors.ts';
 import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
 import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
 import { downstream } from './dag.ts';
@@ -82,7 +84,12 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   // 401/403 only next to an HTTP word: a bare number is often an issue or PR number (e.g. issues/403, "Issue #403").
   static readonly ACCESS_FAILURE = /\b(?:HTTP|status|error|code|returned|returns|got)\W{0,3}40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load|check)/i;
 
-  static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
+  static readonly DEFAULT_LIMITS: Limits = {
+    maxIterations:  3,
+    stepTimeoutSec: 1800,
+    runTimeoutSec:  7200,
+    retries:        1
+  };
 
   readonly #lifecycle: NonNullable<OrchestratorOptions['lifecycle']>;
   readonly #stateStore: StateStore;
@@ -90,7 +97,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** The state documents the enabled built-in steps share with every step's prompt, read at the start of each pass. */
   #sharedContext = '';
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default }: OrchestratorOptions) {
+  constructor({
+    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default
+  }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
     this.#stateStore = stateStore || StateStore.fromEnv();
@@ -99,7 +108,12 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#store = store;
     this.#runner = runner;
     this.#targetPath = targetPath;
-    this.limits = { ...Orchestrator.DEFAULT_LIMITS, ...config.limits, ...resume?.limits, ...limits };
+    this.limits = {
+      ...Orchestrator.DEFAULT_LIMITS,
+      ...config.limits,
+      ...resume?.limits,
+      ...limits
+    };
     this.#agents = Object.fromEntries(config.steps.map((s) => [s.id, catalog.get(s.agent)]));
     this.checkpointer = checkpointer || new MemorySaver();
     this.#builder = new HarnessGraphBuilder(config, this.limits);
@@ -111,18 +125,35 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       const a = this.#agents[s.id];
 
       steps[s.id] = {
-        ...resume?.steps[s.id] || { status: 'pending', attempts: 0, iteration: 0, history: [] },
-        id: s.id, agent: s.agent, title: a.title || s.agent, icon: a.icon || '•', description: a.description,
-        dependsOn: s.dependsOn || [], optional: !!s.optional, rerunEnabled: a.args?.rerunEnabled !== false,
+        ...resume?.steps[s.id] || {
+          status:    'pending',
+          attempts:  0,
+          iteration: 0,
+          history:   []
+        },
+        id:           s.id,
+        agent:        s.agent,
+        title:        a.title || s.agent,
+        icon:         a.icon || '•',
+        description:  a.description,
+        dependsOn:    s.dependsOn || [],
+        optional:     !!s.optional,
+        rerunEnabled: a.args?.rerunEnabled !== false,
         ...(resume ? {} : { disabled: disabled.includes(s.id) || undefined })
       };
     }
 
     const builtinStates = Object.fromEntries(this.#builtins.steps.map((b) => [b.id, resume?.builtins?.[b.id] || {
-      ...Orchestrator.builtinState(b, this.#builtins.catalog.get(b.agent)), ...(disabled.includes(b.id) ? { disabled: true } : {})
+      ...Orchestrator.builtinState(b, this.#builtins.catalog.get(b.agent)),
+      ...(disabled.includes(b.id) ? { disabled: true } : {})
     }]));
 
-    this.state = resume ? { ...resume, limits: this.limits, steps, builtins: builtinStates } : {
+    this.state = resume ? {
+      ...resume,
+      limits:   this.limits,
+      steps,
+      builtins: builtinStates
+    } : {
       id:        store.runId,
       pipeline:  config.name,
       status:    'pending',
@@ -131,7 +162,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       ...(attachments?.length ? { attachments } : {}),
       runner:    runnerName,
       model,
-      target:    { repo: config.target?.repo, path: targetPath },
+      target:    {
+        repo: config.target?.repo,
+        path: targetPath
+      },
       limits:    this.limits,
       iteration: 1,
       loop:      config.loop || null,
@@ -146,19 +180,29 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   }
 
   cancel(reason = 'cancelled by user'): void {
-    if (!this.signal.aborted) this.#controller.abort(new CancelledError(reason));
+    if (!this.signal.aborted) {
+      this.#controller.abort(new CancelledError(reason));
+    }
   }
 
   /** Why the run cannot restart from `stepId` right now, or null if it can. */
   rerunBlocker(stepId: string): string | null {
     const st = this.state.steps[stepId];
 
-    if (!st) return `unknown step "${ stepId }"`;
-    if (st.rerunEnabled === false) return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
-    if (st.disabled) return `${ st.title } is disabled for this run`;
+    if (!st) {
+      return `unknown step "${ stepId }"`;
+    }
+    if (st.rerunEnabled === false) {
+      return `${ st.title } cannot be rerun (args.rerunEnabled is false in its agent.json)`;
+    }
+    if (st.disabled) {
+      return `${ st.title } is disabled for this run`;
+    }
     const busy = Object.values(this.state.steps).find((s) => s.status === 'running' && s.rerunEnabled === false);
 
-    if (busy) return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
+    if (busy) {
+      return `${ busy.title } is running and cannot be interrupted – rerun once it has finished`;
+    }
 
     return null;
   }
@@ -171,18 +215,29 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   rerunFrom(stepId: string, prompt?: string, { attachments }: RerunOptions = {}): void {
     const blocker = this.rerunBlocker(stepId);
 
-    if (blocker) throw new RerunRejected(blocker);
-    if (this.signal.aborted) throw new RerunRejected('the run is being cancelled');
-    this.#pendingRerun = { step: stepId, prompt, attachments };
+    if (blocker) {
+      throw new RerunRejected(blocker);
+    }
+    if (this.signal.aborted) {
+      throw new RerunRejected('the run is being cancelled');
+    }
+    this.#pendingRerun = {
+      step: stepId,
+      prompt,
+      attachments
+    };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
-
 
   async run(): Promise<RunState> {
     const { runTimeoutSec, maxIterations } = this.limits;
 
-    if (this.state.status === 'running') throw new Error(`run ${ this.state.id } is already running`);
-    if (this.state.status !== 'pending' && !this.#pendingRerun) throw new Error(`run ${ this.state.id } already ${ this.state.status }`);
+    if (this.state.status === 'running') {
+      throw new Error(`run ${ this.state.id } is already running`);
+    }
+    if (this.state.status !== 'pending' && !this.#pendingRerun) {
+      throw new Error(`run ${ this.state.id } already ${ this.state.status }`);
+    }
     const runTimer = setTimeout(() => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)), runTimeoutSec * 1000);
     const cancelPoll = setInterval(() => this.#store.cancelRequested() && this.cancel(), 500);
 
@@ -195,7 +250,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
       // One graph invocation per pass; a rerun request aborts the pass and starts the next one.
       for (;;) {
-        if (this.#pendingRerun) input = this.#startRerun();
+        if (this.#pendingRerun) {
+          input = this.#startRerun();
+        }
         this.#sharedContext = await this.#sharedState();
         this.#pass = new AbortController();
         try {
@@ -205,23 +262,33 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
             configurable:   { thread_id: this.state.reruns?.length ? `${ this.state.id }:${ this.state.reruns.length }` : this.state.id }
           }) as HarnessGraphState;
         } catch (err) {
-          if (this.#pendingRerun && !this.signal.aborted) continue;
+          if (this.#pendingRerun && !this.signal.aborted) {
+            continue;
+          }
           throw err;
         }
-        if (this.#pendingRerun && !this.signal.aborted) continue;
+        if (this.#pendingRerun && !this.signal.aborted) {
+          continue;
+        }
         break;
       }
       this.#pass = null;
 
-      if (this.signal.aborted) throw this.signal.reason;
+      if (this.signal.aborted) {
+        throw this.signal.reason;
+      }
       if (final.verdict === 'exhausted') {
         throw new StepError(`"${ this.#config.loop?.from }" still not passing after ${ maxIterations } iteration(s)`);
       }
       // Never report success for a graph that stopped early (e.g. a join that never fired).
       const notRun = Object.values(this.state.steps).filter((s) => s.status !== 'done' && s.status !== 'skipped').map((s) => s.id);
 
-      if (notRun.length) throw new StepError(`pipeline stopped before step(s) ${ notRun.join(', ') } ran`);
-      if (this.#config.loop && final.verdict !== 'pass') throw new StepError(`pipeline ended without a "${ this.#config.loop.from }" verdict`);
+      if (notRun.length) {
+        throw new StepError(`pipeline stopped before step(s) ${ notRun.join(', ') } ran`);
+      }
+      if (this.#config.loop && final.verdict !== 'pass') {
+        throw new StepError(`pipeline ended without a "${ this.#config.loop.from }" verdict`);
+      }
       this.end();
     } catch (err) {
       this.end(this.signal.aborted ? this.signal.reason : err);
@@ -252,16 +319,36 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       const markdownPath = this.#store.path('artifacts', `${ base }.md`);
       const log = (text: string) => {
         this.#store.appendLog(`${ base }.log`, text.endsWith('\n') ? text : `${ text }\n`);
-        this.#emit('step.log', { step: step.id, iteration: 1, text: text.slice(0, 4000) });
+        this.#emit('step.log', {
+          step:      step.id,
+          iteration: 1,
+          text:      text.slice(0, 4000)
+        });
       };
       const finish = (status: 'done' | 'skipped' | 'failed', text: string) => {
         const artifact = fs.existsSync(artifactPath) ? `artifacts/${ base }.json` : undefined;
         const st = this.state.builtins![step.id];
 
-        st.history.push({ pass, iteration: 1, status, ...(status === 'failed' ? { error: text } : { summary: text }), artifact });
-        Object.assign(st, { status, summary: status === 'failed' ? undefined : text, error: status === 'failed' ? text : undefined, artifact, finishedAt: new Date().toISOString() });
+        st.history.push({
+          pass,
+          iteration: 1,
+          status,
+          ...(status === 'failed' ? { error: text } : { summary: text }),
+          artifact
+        });
+        Object.assign(st, {
+          status,
+          summary:    status === 'failed' ? undefined : text,
+          error:      status === 'failed' ? text : undefined,
+          artifact,
+          finishedAt: new Date().toISOString()
+        });
         this.#persist();
-        this.#emit(status === 'done' ? 'step.completed' : status === 'skipped' ? 'step.skipped' : 'step.failed', { step: step.id, iteration: 1, ...(status === 'failed' ? { error: text } : { summary: text }) });
+        this.#emit(status === 'done' ? 'step.completed' : status === 'skipped' ? 'step.skipped' : 'step.failed', {
+          step:      step.id,
+          iteration: 1,
+          ...(status === 'failed' ? { error: text } : { summary: text })
+        });
       };
       // A disabled built-in is skipped like any step: its agent does not start, no LLM is called.
       const skip = this.state.builtins![step.id].disabled ? 'disabled for this run' : this.state.status === 'cancelled' ? 'the run was cancelled' : null;
@@ -270,9 +357,23 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         finish('skipped', skip);
         continue;
       }
-      Object.assign(this.state.builtins![step.id], { status: 'running', pass, iteration: 1, attempts: 1, startedAt: new Date().toISOString(), finishedAt: undefined, summary: undefined, error: undefined });
+      Object.assign(this.state.builtins![step.id], {
+        status:     'running',
+        pass,
+        iteration:  1,
+        attempts:   1,
+        startedAt:  new Date().toISOString(),
+        finishedAt: undefined,
+        summary:    undefined,
+        error:      undefined
+      });
       this.#persist();
-      this.#emit('step.started', { step: step.id, agent: step.agent, iteration: 1, builtin: true });
+      this.#emit('step.started', {
+        step:      step.id,
+        agent:     step.agent,
+        iteration: 1,
+        builtin:   true
+      });
       try {
         const statePath = step.state ? this.#store.path('builtins', step.id, step.state) : '';
         const previous = step.state ? await this.#stateStore.read(step.id, step.state) : '';
@@ -303,15 +404,35 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         fs.rmSync(artifactPath, { force: true });
         fs.writeFileSync(promptFile, prompt);
         await this.#runner.execute({
-          step: { id: step.id, agent: step.agent }, agent, prompt, promptFile, artifactPath, markdownPath, inputs: this.state.inputs,
-          context: [], feedback: null, iteration: 1, attempt: 1, cwd: this.#targetPath, runDir: this.#store.dir,
-          toolsDir: Orchestrator.toolsDir(this.#config), signal: AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000), log
+          step:      {
+            id:    step.id,
+            agent: step.agent
+          },
+          agent,
+          prompt,
+          promptFile,
+          artifactPath,
+          markdownPath,
+          inputs:    this.state.inputs,
+          context:   [],
+          feedback:  null,
+          iteration: 1,
+          attempt:   1,
+          cwd:       this.#targetPath,
+          runDir:    this.#store.dir,
+          toolsDir:  Orchestrator.toolsDir(this.#config),
+          signal:    AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000),
+          log
         });
         const artifact = Orchestrator.readArtifact(artifactPath);
         const missing = agent.output.required.filter((f) => !(f in artifact));
 
-        if (missing.length) throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
-        if (artifact.status && Orchestrator.FAILURE_STATUSES.includes(artifact.status)) throw new StepError(`${ agent.title } reported "${ artifact.status }": ${ artifact.reason || artifact.summary || '' }`);
+        if (missing.length) {
+          throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
+        }
+        if (artifact.status && Orchestrator.FAILURE_STATUSES.includes(artifact.status)) {
+          throw new StepError(`${ agent.title } reported "${ artifact.status }": ${ artifact.reason || artifact.summary || '' }`);
+        }
         let summary = artifact.summary || 'done';
 
         if (statePath) {
@@ -333,7 +454,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   /** What an `after` built-in agent works on: the run – its inputs, the user's prompts, every step and its iterations. */
   #runMaterial(): string {
-    const { state, store, config } = { state: this.state, store: this.#store, config: this.#config };
+    const { state, store, config } = {
+      state:  this.state,
+      store:  this.#store,
+      config: this.#config
+    };
     const first = state.reruns?.length ? state.reruns[0].previousPrompt : state.inputs.notes;
     const prompts = [
       `- Initial prompt: ${ first?.trim() ? first.trim() : '(none)' }`,
@@ -361,7 +486,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     let fenced = false;
 
     return doc.split('\n').map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced;
+      }
 
       return !fenced && /^#{1,5} /.test(line) ? `#${ line }` : line;
     }).join('\n');
@@ -372,12 +499,16 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const parts: string[] = [];
 
     for (const step of this.#builtins.steps) {
-      if (step.shares !== 'steps' || !step.state || this.state.builtins?.[step.id]?.disabled) continue;
+      if (step.shares !== 'steps' || !step.state || this.state.builtins?.[step.id]?.disabled) {
+        continue;
+      }
       const doc = (await this.#stateStore.read(step.id, step.state).catch(() => '')).trim();
 
       if (doc) {
         parts.push(`## ${ this.#builtins.catalog.get(step.agent).title } (\`${ step.state }\`, shared by the built-in \`${ step.id }\` step)`, '');
-        if (step.shareNote) parts.push(step.shareNote, '');
+        if (step.shareNote) {
+          parts.push(step.shareNote, '');
+        }
         parts.push(Orchestrator.nestHeadings(doc), '');
       }
     }
@@ -388,8 +519,19 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** The card of a built-in step on a new run (pending until the pipeline ends). */
   static builtinState(step: BuiltinStepConfig, agent: Agent): StepState {
     return {
-      id: step.id, agent: agent.name, title: agent.title, icon: agent.rancherIcon || 'gear', description: agent.description, dependsOn: [],
-      optional: true, rerunEnabled: false, builtin: true, status: 'pending', attempts: 0, iteration: 0, history: []
+      id:           step.id,
+      agent:        agent.name,
+      title:        agent.title,
+      icon:         agent.rancherIcon || 'gear',
+      description:  agent.description,
+      dependsOn:    [],
+      optional:     true,
+      rerunEnabled: false,
+      builtin:      true,
+      status:       'pending',
+      attempts:     0,
+      iteration:    0,
+      history:      []
     };
   }
 
@@ -397,9 +539,19 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   begin(): void {
     const resumed = this.state.status !== 'pending';
 
-    Object.assign(this.state, { status: 'running', startedAt: this.state.startedAt || new Date().toISOString(), finishedAt: undefined, error: undefined });
+    Object.assign(this.state, {
+      status:     'running',
+      startedAt:  this.state.startedAt || new Date().toISOString(),
+      finishedAt: undefined,
+      error:      undefined
+    });
     this.#persist();
-    if (!resumed) this.#emit('run.started', { inputs: this.state.inputs, runner: this.state.runner });
+    if (!resumed) {
+      this.#emit('run.started', {
+        inputs: this.state.inputs,
+        runner: this.state.runner
+      });
+    }
   }
 
   /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
@@ -423,12 +575,34 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     if (prompt !== undefined) {
       const { notes: _previous, ...rest } = this.state.inputs;
 
-      this.state.inputs = prompt.trim() ? { ...rest, notes: prompt.trim() } : rest;
+      this.state.inputs = prompt.trim() ? {
+        ...rest,
+        notes: prompt.trim()
+      } : rest;
     }
-    if (attachments?.length) this.state.attachments = [...this.state.attachments || [], ...attachments];
-    for (const id of rerun) Object.assign(states[id], { status: 'pending', attempts: 0, summary: undefined, error: undefined, warnings: undefined, finishedAt: undefined });
+    if (attachments?.length) {
+      this.state.attachments = [...this.state.attachments || [], ...attachments];
+    }
+    for (const id of rerun) {
+      Object.assign(states[id], {
+        status:     'pending',
+        attempts:   0,
+        summary:    undefined,
+        error:      undefined,
+        warnings:   undefined,
+        finishedAt: undefined
+      });
+    }
     // The built-in steps run again after this pass.
-    for (const st of Object.values(this.state.builtins || {})) Object.assign(st, { status: 'pending', summary: undefined, error: undefined, startedAt: undefined, finishedAt: undefined });
+    for (const st of Object.values(this.state.builtins || {})) {
+      Object.assign(st, {
+        status:     'pending',
+        summary:    undefined,
+        error:      undefined,
+        startedAt:  undefined,
+        finishedAt: undefined
+      });
+    }
 
     // Restarting the loop target keeps the loop's last feedback for it.
     let feedback: Feedback | null = null;
@@ -437,26 +611,58 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     if (loop && last && last[loop.until.field] !== loop.until.equals) {
       const items = last[loop.feedbackField];
 
-      feedback = { fromStep: loop.from, iteration: states[loop.from].iteration, summary: last.summary, items: Array.isArray(items) ? items : [] };
+      feedback = {
+        fromStep:  loop.from,
+        iteration: states[loop.from].iteration,
+        summary:   last.summary,
+        items:     Array.isArray(items) ? items : []
+      };
     }
 
     // A rerun is a fresh pass: iterations restart at 1, and its files are told apart by the rerun number.
-    this.state.reruns = [...this.state.reruns || [], { at: new Date().toISOString(), from, pass: (this.state.reruns?.length || 0) + 1, steps: [...rerun], prompt: this.state.inputs.notes, previousPrompt }];
+    this.state.reruns = [...this.state.reruns || [], {
+      at:     new Date().toISOString(),
+      from,
+      pass:   (this.state.reruns?.length || 0) + 1,
+      steps:  [...rerun],
+      prompt: this.state.inputs.notes,
+      previousPrompt
+    }];
     this.state.iteration = 1;
     this.#persist();
-    this.#emit('run.rerun', { step: from, steps: [...rerun], prompt: this.state.inputs.notes });
+    this.#emit('run.rerun', {
+      step:   from,
+      steps:  [...rerun],
+      prompt: this.state.inputs.notes
+    });
 
-    return { inputs: this.state.inputs, outputs, statuses, iteration: 1, reuse: keep, feedback, verdict: null };
+    return {
+      inputs:    this.state.inputs,
+      outputs,
+      statuses,
+      iteration: 1,
+      reuse:     keep,
+      feedback,
+      verdict:   null
+    };
   }
 
   /** Finalises the run: passed without `error`, cancelled for CancelledError, failed otherwise. */
   end(error?: unknown): void {
-    if (error === undefined) return this.#finish('passed');
+    if (error === undefined) {
+      return this.#finish('passed');
+    }
     // Steps still running were stopped by the run ending; the step that failed it has already been marked failed.
     const reason = error instanceof CancelledError ? errorMessage(error) : `stopped because the run failed: ${ errorMessage(error) }`;
 
     for (const st of Object.values(this.state.steps)) {
-      if (st.status === 'running') Object.assign(st, { status: 'cancelled', error: reason, finishedAt: new Date().toISOString() });
+      if (st.status === 'running') {
+        Object.assign(st, {
+          status:     'cancelled',
+          error:      reason,
+          finishedAt: new Date().toISOString()
+        });
+      }
     }
     this.#finish(error instanceof CancelledError ? 'cancelled' : 'failed', errorMessage(error));
   }
@@ -473,10 +679,14 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     ];
     const tools = Orchestrator.bundledTools(this.#config, a.tools);
 
-    if (tools.length) parts.push('## Bundled tools (run `.ts` and `.mjs` ones with `node <path>`, `.sh` ones with `bash <path>`)', '', ...tools.map((t) => `- \`${ t.name }\`: \`${ t.path }\``), '');
+    if (tools.length) {
+      parts.push('## Bundled tools (run `.ts` and `.mjs` ones with `node <path>`, `.sh` ones with `bash <path>`)', '', ...tools.map((t) => `- \`${ t.name }\`: \`${ t.path }\``), '');
+    }
     const { notes } = this.state.inputs;
 
-    if (notes) parts.push('## Developer prompt – follow it; it takes precedence over older instructions in upstream artifacts', '', notes, '');
+    if (notes) {
+      parts.push('## Developer prompt – follow it; it takes precedence over older instructions in upstream artifacts', '', notes, '');
+    }
     if (this.state.attachments?.length) {
       const formatSize = (n: number) => (n >= 1024 * 1024 ? `${ (n / 1024 / 1024).toFixed(1) } MB` : n >= 1024 ? `${ Math.round(n / 1024) } KB` : `${ n } B`);
 
@@ -489,15 +699,21 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     for (const d of this.#config.inputs || []) {
       const value = this.state.inputs[d.key];
 
-      if (!value?.length) continue;
+      if (!value?.length) {
+        continue;
+      }
       parts.push(`## Run input: ${ d.label } (\`${ d.key }\`)`, '', ...(Array.isArray(value) ? value.map((v) => `- ${ v }`) : [value]), '');
     }
 
-    if (this.#sharedContext) parts.push(this.#sharedContext);
+    if (this.#sharedContext) {
+      parts.push(this.#sharedContext);
+    }
 
     if (ctx.context.length) {
       parts.push('## Upstream artifacts', '');
-      for (const c of ctx.context) parts.push(`### ${ c.title } (\`${ c.step }\`, ${ c.status })`, Orchestrator.fence(c.artifact), '');
+      for (const c of ctx.context) {
+        parts.push(`### ${ c.title } (\`${ c.step }\`, ${ c.status })`, Orchestrator.fence(c.artifact), '');
+      }
     }
     if (ctx.feedback) {
       parts.push(`## Feedback from \`${ ctx.feedback.fromStep }\` (iteration ${ ctx.feedback.iteration }) – fix these first`, Orchestrator.fence(ctx.feedback), '');
@@ -536,9 +752,20 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const feedback = this.#config.loop?.to === step.id ? graphState.feedback : null;
     const context: UpstreamContext[] = (step.dependsOn || [])
       .filter((d) => graphState.outputs[d])
-      .map((d) => ({ step: d, title: this.state.steps[d].title, status: graphState.statuses[d], artifact: graphState.outputs[d] }));
+      .map((d) => ({
+        step:     d,
+        title:    this.state.steps[d].title,
+        status:   graphState.statuses[d],
+        artifact: graphState.outputs[d]
+      }));
+
     if (st.disabled) {
-      const artifact: Artifact = { status: 'skipped', disabled: true, summary: `${ st.title } is disabled for this run`, reason: 'disabled for this run' };
+      const artifact: Artifact = {
+        status:   'skipped',
+        disabled: true,
+        summary:  `${ st.title } is disabled for this run`,
+        reason:   'disabled for this run'
+      };
 
       this.#completeStep(step, iteration, 'skipped', artifact, artifact.summary);
 
@@ -548,29 +775,71 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const attempt = st.status === 'running' && st.iteration === iteration && (st.pass || 0) === pass ? st.attempts + 1 : 1;
 
     if (attempt === 1) {
-      this.#setStep(step.id, { status: 'running', pass: pass || undefined, iteration, attempts: 1, startedAt: new Date().toISOString(), finishedAt: undefined, summary: undefined, error: undefined, warnings: undefined });
-      this.#emit('step.started', { step: step.id, agent: step.agent });
+      this.#setStep(step.id, {
+        status:     'running',
+        pass:       pass || undefined,
+        iteration,
+        attempts:   1,
+        startedAt:  new Date().toISOString(),
+        finishedAt: undefined,
+        summary:    undefined,
+        error:      undefined,
+        warnings:   undefined
+      });
+      this.#emit('step.started', {
+        step:  step.id,
+        agent: step.agent
+      });
     } else {
       this.#setStep(step.id, { attempts: attempt });
-      this.#emit('step.retry', { step: step.id, attempt });
+      this.#emit('step.retry', {
+        step: step.id,
+        attempt
+      });
     }
 
     fs.rmSync(artifactPath, { force: true });
-    const prompt = this.buildPrompt(step, { iteration, context, feedback, artifactPath, markdownPath });
+    const prompt = this.buildPrompt(step, {
+      iteration,
+      context,
+      feedback,
+      artifactPath,
+      markdownPath
+    });
 
     fs.writeFileSync(promptFile, prompt);
 
     try {
       await this.#runner.execute({
-        step, agent, prompt, promptFile, artifactPath, markdownPath, inputs: this.state.inputs, context, feedback,
-        iteration, attempt, cwd: this.#targetPath, runDir: this.#store.dir, toolsDir: Orchestrator.toolsDir(this.#config), signal,
-        log: (text) => {
+        step,
+        agent,
+        prompt,
+        promptFile,
+        artifactPath,
+        markdownPath,
+        inputs:   this.state.inputs,
+        context,
+        feedback,
+        iteration,
+        attempt,
+        cwd:      this.#targetPath,
+        runDir:   this.#store.dir,
+        toolsDir: Orchestrator.toolsDir(this.#config),
+        signal,
+        log:      (text) => {
           this.#store.appendLog(`${ base }.log`, text.endsWith('\n') ? text : `${ text }\n`);
           // Tagged with this attempt's pass/iteration: an interrupted agent may still print while the next attempt runs.
-          this.#emit('step.log', { step: step.id, pass: pass || undefined, iteration, text: text.slice(0, 4000) });
+          this.#emit('step.log', {
+            step: step.id,
+            pass: pass || undefined,
+            iteration,
+            text: text.slice(0, 4000)
+          });
         }
       });
-      if (signal.aborted) throw signal.reason;
+      if (signal.aborted) {
+        throw signal.reason;
+      }
 
       const artifact = Orchestrator.readArtifact(artifactPath);
 
@@ -582,7 +851,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       if (artifact.status !== 'skipped') {
         const missing = agent.output.required.filter((f) => !(f in artifact));
 
-        if (missing.length) throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
+        if (missing.length) {
+          throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
+        }
         for (const [field, reason] of Object.entries(agent.output.nonEmptyUnless || {})) {
           const value = artifact[field];
           const justified = typeof artifact[reason] === 'string' && artifact[reason].trim() !== '';
@@ -604,26 +875,53 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
       // The rerun already reset this step and may have started its next attempt; this late exit must not touch its state.
       if (error instanceof RerunInterrupt) {
-        this.#emit('step.interrupted', { step: step.id, pass: pass || undefined, iteration, reason: message });
+        this.#emit('step.interrupted', {
+          step:   step.id,
+          pass:   pass || undefined,
+          iteration,
+          reason: message
+        });
         throw error;
       }
 
-      this.#emit('step.error', { step: step.id, attempt, error: message });
+      this.#emit('step.error', {
+        step:  step.id,
+        attempt,
+        error: message
+      });
       const final = attempt > this.limits.retries || error instanceof CancelledError || (error instanceof AgentFailure && !error.retryable);
 
       if (final) {
         const status = error instanceof CancelledError ? 'cancelled' : 'failed';
 
-        this.state.steps[step.id].history.push({ pass: pass || undefined, iteration, status, error: message, result: error instanceof AgentFailure ? error.status : undefined });
-        this.#setStep(step.id, { status, error: message, finishedAt: new Date().toISOString() });
-        if (status === 'failed' && (!step.optional || error instanceof AgentFailure)) this.#emit('step.failed', { step: step.id, error: message });
+        this.state.steps[step.id].history.push({
+          pass:   pass || undefined,
+          iteration,
+          status,
+          error:  message,
+          result: error instanceof AgentFailure ? error.status : undefined
+        });
+        this.#setStep(step.id, {
+          status,
+          error:      message,
+          finishedAt: new Date().toISOString()
+        });
+        if (status === 'failed' && (!step.optional || error instanceof AgentFailure)) {
+          this.#emit('step.failed', {
+            step:  step.id,
+            error: message
+          });
+        }
       }
       throw error;
     }
   }
 
   skipStep(step: StepConfig, error: Error): Artifact {
-    const artifact: Artifact = { status: 'skipped', reason: `optional step failed: ${ error.message }` };
+    const artifact: Artifact = {
+      status: 'skipped',
+      reason: `optional step failed: ${ error.message }`
+    };
     const iteration = this.state.steps[step.id].iteration || this.state.iteration;
 
     this.#completeStep(step, iteration, 'skipped', artifact, `skipped (optional): ${ error.message }`);
@@ -633,8 +931,17 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   startIteration(iteration: number, feedback: Feedback, resetSteps: string[]): void {
     this.state.iteration = iteration;
-    for (const id of resetSteps) this.#setStep(id, { status: 'pending', error: undefined });
-    this.#emit('loop.iteration', { from: feedback.fromStep, to: this.#config.loop?.to, feedback });
+    for (const id of resetSteps) {
+      this.#setStep(id, {
+        status: 'pending',
+        error:  undefined
+      });
+    }
+    this.#emit('loop.iteration', {
+      from: feedback.fromStep,
+      to:   this.#config.loop?.to,
+      feedback
+    });
   }
 
   // ── persistence ───────────────────────────────────────────────────────────
@@ -644,7 +951,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   }
 
   #emit(type: string, data: Record<string, unknown> = {}): void {
-    const event: RunEvent = { ts: new Date().toISOString(), type, ...(this.#passNo ? { pass: this.#passNo } : {}), iteration: this.state.iteration, ...data };
+    const event: RunEvent = {
+      ts:        new Date().toISOString(),
+      type,
+      ...(this.#passNo ? { pass: this.#passNo } : {}),
+      iteration: this.state.iteration,
+      ...data
+    };
 
     this.#store.appendEvent(event);
     this.emit('event', event);
@@ -656,11 +969,18 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   }
 
   #finish(status: RunStatus, error?: string): void {
-    Object.assign(this.state, { status, error, finishedAt: new Date().toISOString() });
+    Object.assign(this.state, {
+      status,
+      error,
+      finishedAt: new Date().toISOString()
+    });
     this.state.summary = this.#summary();
     this.#persist();
     fs.writeFileSync(this.#store.path('SUMMARY.md'), this.state.summary);
-    this.#emit('run.finished', { status, error });
+    this.#emit('run.finished', {
+      status,
+      error
+    });
   }
 
   #summary(): string {
@@ -683,13 +1003,39 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const pass = this.#passNo;
     const artifactRel = `artifacts/${ Orchestrator.fileBase(step.id, pass, iteration) }.json`;
 
-    if (!fs.existsSync(this.#store.path(artifactRel))) fs.writeFileSync(this.#store.path(artifactRel), JSON.stringify(artifact, null, 2));
+    if (!fs.existsSync(this.#store.path(artifactRel))) {
+      fs.writeFileSync(this.#store.path(artifactRel), JSON.stringify(artifact, null, 2));
+    }
     const w = warnings.length ? warnings : undefined;
 
-    this.state.steps[step.id].history.push({ pass: pass || undefined, iteration, status, summary, artifact: artifactRel, result: artifact.status, warnings: w });
-    this.#setStep(step.id, { status, summary, error: undefined, artifact: artifactRel, warnings: w, finishedAt: new Date().toISOString() });
-    if (w) this.#emit('step.warning', { step: step.id, warnings: w });
-    this.#emit(status === 'done' ? 'step.completed' : 'step.skipped', { step: step.id, summary, result: artifact.status });
+    this.state.steps[step.id].history.push({
+      pass:     pass || undefined,
+      iteration,
+      status,
+      summary,
+      artifact: artifactRel,
+      result:   artifact.status,
+      warnings: w
+    });
+    this.#setStep(step.id, {
+      status,
+      summary,
+      error:      undefined,
+      artifact:   artifactRel,
+      warnings:   w,
+      finishedAt: new Date().toISOString()
+    });
+    if (w) {
+      this.#emit('step.warning', {
+        step:     step.id,
+        warnings: w
+      });
+    }
+    this.#emit(status === 'done' ? 'step.completed' : 'step.skipped', {
+      step:   step.id,
+      summary,
+      result: artifact.status
+    });
   }
 
   /**
@@ -699,9 +1045,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   static accessWarnings(artifact: Artifact, markdown = ''): string[] {
     const texts: string[] = [];
     const walk = (v: unknown): void => {
-      if (typeof v === 'string') texts.push(...v.split(/\n+/));
-      else if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+      if (typeof v === 'string') {
+        texts.push(...v.split(/\n+/));
+      } else if (Array.isArray(v)) {
+        v.forEach(walk);
+      } else if (v && typeof v === 'object') {
+        Object.values(v).forEach(walk);
+      }
     };
 
     walk(artifact);
@@ -727,7 +1077,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return names.flatMap((name) => {
       const found = dirs.map((dir) => path.join(dir, name)).find(isFile);
 
-      return found ? [{ name, path: found }] : [];
+      return found ? [{
+        name,
+        path: found
+      }] : [];
     });
   }
 
@@ -742,7 +1095,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   }
 
   static readArtifact(file: string): Artifact {
-    if (!fs.existsSync(file)) throw new StepError(`agent did not write its artifact ${ file }`);
+    if (!fs.existsSync(file)) {
+      throw new StepError(`agent did not write its artifact ${ file }`);
+    }
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8')) as Artifact;
     } catch (e) {

@@ -11,7 +11,9 @@ import { RunInputParser } from '../pipeline/RunInputParser.ts';
 import { McpEndpoint, loadOpenApiSpec, withRunInputs } from './McpEndpoint.ts';
 import { stringify } from 'yaml';
 import { SettingsController } from './controllers/SettingsController.ts';
-import { apiNotFound, errorHandler, hostGuard, noStore, requireJson } from './middleware.ts';
+import {
+  apiNotFound, errorHandler, hostGuard, noStore, requireJson
+} from './middleware.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { ConnectionTester } from '../runners/ConnectionTester.ts';
 import { StateController } from './controllers/StateController.ts';
@@ -70,12 +72,21 @@ export class DashboardServer {
    * The process exits; in Kubernetes the container is restarted, and the dashboard reloads when the new boot answers.
    */
   requestRestart(reason: string, { exit = (code: number): void => process.exit(code), pollMs = 3000 }: { exit?: (code: number) => void; pollMs?: number } = {}): void {
-    if (this.restart) return;
-    this.restart = { reason, since: new Date().toISOString() };
+    if (this.restart) {
+      return;
+    }
+    this.restart = {
+      reason,
+      since: new Date().toISOString()
+    };
+    // eslint-disable-next-line no-console -- server log
     console.log(`↻ restart requested: ${ reason } – waiting for ${ this.runs.activeCount } running run(s)`);
     const tick = setInterval(() => {
-      if (this.runs.activeCount) return;
+      if (this.runs.activeCount) {
+        return;
+      }
       clearInterval(tick);
+      // eslint-disable-next-line no-console -- server log
       console.log('↻ restarting to apply the new configuration');
       void this.close().finally(() => exit(0));
     }, pollMs);
@@ -86,7 +97,9 @@ export class DashboardServer {
     const server = this.#server;
 
     this.#server = null;
-    if (!server) return Promise.resolve();
+    if (!server) {
+      return Promise.resolve();
+    }
     server.closeAllConnections();
 
     return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
@@ -99,13 +112,19 @@ export class DashboardServer {
 
     app.disable('x-powered-by');
     // Liveness/readiness probes call the pod IP, so they are answered before the Host check.
-    app.get('/healthz', (_req, res) => void res.json({ ok: true, bootId: this.bootId }));
+    app.get('/healthz', (_req, res) => void res.json({
+      ok:     true,
+      bootId: this.bootId
+    }));
     app.use(hostGuard());
 
     api.use(noStore, requireJson, express.json({ limit: '20mb' }));
     api.get('/status', (_req, res) => void res.json({
       bootId:  this.bootId,
-      restart: this.restart && { ...this.restart, waitingForRuns: this.runs.activeCount }
+      restart: this.restart && {
+        ...this.restart,
+        waitingForRuns: this.runs.activeCount
+      }
     }));
     api.use('/config', new ConfigController(config, settings, catalog).router);
     api.use('/settings', new SettingsController(config, settings, new ConnectionTester(config), () => this.runs.scope().fields()).router);
@@ -125,7 +144,14 @@ export class DashboardServer {
     const mcp = new McpEndpoint(spec, () => `http://127.0.0.1:${ this.port }/api/v1`);
 
     app.post('/mcp', express.json({ limit: '1mb' }), (req, res, next) => void mcp.handle(req, res).catch(next));
-    app.all('/mcp', (_req, res) => void res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed: POST /mcp (stateless streamable HTTP)' }, id: null }));
+    app.all('/mcp', (_req, res) => void res.status(405).json({
+      jsonrpc: '2.0',
+      error:   {
+        code:    -32000,
+        message: 'Method not allowed: POST /mcp (stateless streamable HTTP)'
+      },
+      id: null
+    }));
 
     app.use(express.static(this.staticDir));
     app.use((_req, res) => {

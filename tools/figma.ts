@@ -49,16 +49,25 @@ export function parseFigmaUrl(url: string): FigmaRef {
   } catch {
     throw new Error(`not a URL: ${ url }`);
   }
-  if (!/(^|\.)figma\.com$/.test(u.hostname)) throw new Error(`not a figma.com URL: ${ url }`);
+  if (!/(^|\.)figma\.com$/.test(u.hostname)) {
+    throw new Error(`not a figma.com URL: ${ url }`);
+  }
   const m = u.pathname.match(/^\/(?:design|file|proto|board)\/([\w-]+)(?:\/[^/]*)?(?:\/branch\/([\w-]+))?/);
 
-  if (!m) throw new Error(`cannot find the file key in ${ url }`);
+  if (!m) {
+    throw new Error(`cannot find the file key in ${ url }`);
+  }
   const node = u.searchParams.get('node-id');
 
-  return { fileKey: m[2] || m[1], nodeId: node ? node.replace('-', ':') : null };
+  return {
+    fileKey: m[2] || m[1],
+    nodeId:  node ? node.replace('-', ':') : null
+  };
 }
 
-export function hex({ r, g, b, a = 1 }: Color, opacity = 1): string {
+export function hex({
+  r, g, b, a = 1
+}: Color, opacity = 1): string {
   const h = (v: number) => Math.round(v * 255).toString(16).padStart(2, '0');
   const alpha = a * opacity;
 
@@ -71,27 +80,46 @@ const paints = (list: Paint[] = []) => list
 
 /** Indented, human-readable outline of a node tree: type, size, colours, layout and text. */
 export function outline(node: FigmaNode, maxDepth = 6, depth = 0): string[] {
-  if (node.visible === false) return [];
+  if (node.visible === false) {
+    return [];
+  }
   const b = node.absoluteBoundingBox;
   const parts = [`${ node.type } "${ node.name }" #${ node.id }`];
 
-  if (b) parts.push(`${ Math.round(b.width) }×${ Math.round(b.height) }`);
+  if (b) {
+    parts.push(`${ Math.round(b.width) }×${ Math.round(b.height) }`);
+  }
   const fills = paints(node.fills);
   const strokes = paints(node.strokes);
 
-  if (fills.length) parts.push(`fill ${ fills.join(',') }`);
-  if (strokes.length) parts.push(`stroke ${ strokes.join(',') }${ node.strokeWeight ? ` ${ node.strokeWeight }px` : '' }`);
-  if (node.cornerRadius) parts.push(`radius ${ node.cornerRadius }`);
+  if (fills.length) {
+    parts.push(`fill ${ fills.join(',') }`);
+  }
+  if (strokes.length) {
+    parts.push(`stroke ${ strokes.join(',') }${ node.strokeWeight ? ` ${ node.strokeWeight }px` : '' }`);
+  }
+  if (node.cornerRadius) {
+    parts.push(`radius ${ node.cornerRadius }`);
+  }
   if (node.layoutMode && node.layoutMode !== 'NONE') {
     parts.push(`${ node.layoutMode.toLowerCase() } gap ${ node.itemSpacing ?? 0 } pad ${ [node.paddingTop, node.paddingRight, node.paddingBottom, node.paddingLeft].map((p) => p ?? 0).join('/') }`);
   }
-  if (node.style?.fontSize) parts.push(`font ${ node.style.fontFamily || '' } ${ node.style.fontSize }/${ node.style.fontWeight || '' }`.trim());
-  if (node.characters) parts.push(JSON.stringify(node.characters.slice(0, 120)));
+  if (node.style?.fontSize) {
+    parts.push(`font ${ node.style.fontFamily || '' } ${ node.style.fontSize }/${ node.style.fontWeight || '' }`.trim());
+  }
+  if (node.characters) {
+    parts.push(JSON.stringify(node.characters.slice(0, 120)));
+  }
 
   const lines = [`${ '  '.repeat(depth) }${ parts.join(' · ') }`];
 
-  if (depth < maxDepth) for (const c of node.children || []) lines.push(...outline(c, maxDepth, depth + 1));
-  else if (node.children?.length) lines.push(`${ '  '.repeat(depth + 1) }… ${ node.children.length } more child node(s)`);
+  if (depth < maxDepth) {
+    for (const c of node.children || []) {
+      lines.push(...outline(c, maxDepth, depth + 1));
+    }
+  } else if (node.children?.length) {
+    lines.push(`${ '  '.repeat(depth + 1) }… ${ node.children.length } more child node(s)`);
+  }
 
   return lines;
 }
@@ -109,18 +137,26 @@ function token(): string {
 async function api<T>(route: string): Promise<T> {
   const res = await fetch(`${ API }${ route }`, { headers: { 'X-Figma-Token': token() } });
 
-  if (res.ok) return await res.json() as T;
+  if (res.ok) {
+    return await res.json() as T;
+  }
   const body = (await res.text()).slice(0, 300);
 
-  if (res.status === 403) throw new Error(`Figma API 403: the token cannot open this file (expired token, missing "File content: read" scope, or the file is not shared with the token's account). ${ body }`);
-  if (res.status === 404) throw new Error(`Figma API 404: file or node not found. ${ body }`);
+  if (res.status === 403) {
+    throw new Error(`Figma API 403: the token cannot open this file (expired token, missing "File content: read" scope, or the file is not shared with the token's account). ${ body }`);
+  }
+  if (res.status === 404) {
+    throw new Error(`Figma API 404: file or node not found. ${ body }`);
+  }
   throw new Error(`Figma API ${ res.status }: ${ body }`);
 }
 
 async function download(url: string, file: string): Promise<void> {
   const res = await fetch(url);
 
-  if (!res.ok) throw new Error(`download failed (${ res.status }) for ${ file }`);
+  if (!res.ok) {
+    throw new Error(`download failed (${ res.status }) for ${ file }`);
+  }
   fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
 }
 
@@ -133,7 +169,9 @@ export async function fetchDesign(url: string, { outDir = '.', scale = 2, depth 
     const data = await api<{ nodes: Record<string, { document: FigmaNode } | null> }>(`/v1/files/${ fileKey }/nodes?ids=${ encodeURIComponent(nodeId) }`);
     const entry = data.nodes[nodeId];
 
-    if (!entry) throw new Error(`Figma API: node ${ nodeId } not found in file ${ fileKey }`);
+    if (!entry) {
+      throw new Error(`Figma API: node ${ nodeId } not found in file ${ fileKey }`);
+    }
     node = entry.document;
   } else {
     node = (await api<{ document: FigmaNode }>(`/v1/files/${ fileKey }?depth=2`)).document;
@@ -157,7 +195,10 @@ export async function fetchDesign(url: string, { outDir = '.', scale = 2, depth 
     }
   }
 
-  return { files, outline: outline(node, depth) };
+  return {
+    files,
+    outline: outline(node, depth)
+  };
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -179,8 +220,14 @@ async function main(argv: string[]): Promise<void> {
   case 'fetch': {
     const url = rest.find((a) => !a.startsWith('--') && /figma\.com/.test(a));
 
-    if (!url) throw new Error('usage: node figma.ts fetch <figma-url> [--out <dir>] [--scale 2] [--depth 6]');
-    const result = await fetchDesign(url, { outDir: opt('out') || '.', scale: Number(opt('scale') || 2), depth: Number(opt('depth') || 6) });
+    if (!url) {
+      throw new Error('usage: node figma.ts fetch <figma-url> [--out <dir>] [--scale 2] [--depth 6]');
+    }
+    const result = await fetchDesign(url, {
+      outDir: opt('out') || '.',
+      scale:  Number(opt('scale') || 2),
+      depth:  Number(opt('depth') || 6)
+    });
 
     console.log(result.outline.join('\n'));
     console.log(`\nwritten:\n${ result.files.map((f) => `  ${ f }`).join('\n') }`);

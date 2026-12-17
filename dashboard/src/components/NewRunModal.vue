@@ -11,7 +11,12 @@ const emit = defineEmits<{ close: []; created: [id: string] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
-const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
+const form = reactive({
+  notes:         '',
+  runner:        '',
+  maxIterations: 3,
+  target:        ''
+});
 const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
@@ -23,7 +28,9 @@ const allSteps = computed(() => [...props.config.steps, ...props.config.builtins
 const selectedSteps = computed({
   get: () => allSteps.value.filter((s) => enabled[s.id]).map((s) => s.id),
   set: (ids: string[]) => {
-    for (const s of allSteps.value) enabled[s.id] = ids.includes(s.id);
+    for (const s of allSteps.value) {
+      enabled[s.id] = ids.includes(s.id);
+    }
   }
 });
 
@@ -31,10 +38,18 @@ watch(() => props.open, (open) => {
   if (open) {
     const from = props.from;
 
-    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
+    Object.assign(form, {
+      notes:         '',
+      runner:        props.config.runner,
+      maxIterations: props.config.limits?.maxIterations ?? 3
+    });
     attachments.value = [];
-    for (const k of Object.keys(extra)) delete extra[k];
-    for (const s of allSteps.value) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
+    for (const k of Object.keys(extra)) {
+      delete extra[k];
+    }
+    for (const s of allSteps.value) {
+      enabled[s.id] = props.config.enabled?.[s.id] ?? true;
+    }
     if (from) {
       Object.assign(form, {
         notes:         from.inputs.notes || '',
@@ -44,12 +59,16 @@ watch(() => props.open, (open) => {
       for (const d of props.config.inputs || []) {
         const v = from.inputs[d.key];
 
-        if (v?.length) extra[d.key] = Array.isArray(v) ? v.join('\n') : v;
+        if (v?.length) {
+          extra[d.key] = Array.isArray(v) ? v.join('\n') : v;
+        }
       }
       for (const s of allSteps.value) {
         const st = from.steps[s.id] || from.builtins?.[s.id];
 
-        if (st) enabled[s.id] = !st.disabled;
+        if (st) {
+          enabled[s.id] = !st.disabled;
+        }
       }
     }
     error.value = '';
@@ -65,7 +84,11 @@ async function submit(): Promise<void> {
   try {
     const { id } = await api.startRun({
       notes:         form.notes.trim() || undefined,
-      attachments:   attachments.value.length ? attachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined,
+      attachments:   attachments.value.length ? attachments.value.map(({ name, type, content }) => ({
+        name,
+        type,
+        content
+      })) : undefined,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
       enabled:       { ...enabled },
       runner:        form.runner,
@@ -73,9 +96,14 @@ async function submit(): Promise<void> {
       target:        form.target.trim() || undefined
     });
 
-    Object.assign(form, { notes: '', target: '' });
+    Object.assign(form, {
+      notes:  '',
+      target: ''
+    });
     attachments.value = [];
-    for (const k of Object.keys(extra)) delete extra[k];
+    for (const k of Object.keys(extra)) {
+      delete extra[k];
+    }
     emit('created', id);
   } catch (e) {
     error.value = (e as Error).message;
@@ -181,7 +209,6 @@ async function submit(): Promise<void> {
         label="Agents"
         :options="allSteps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }${ 'phase' in s ? ' · builtin' : '' }` }))"
       />
-
 
       <div
         v-if="error"

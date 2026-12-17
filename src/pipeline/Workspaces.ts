@@ -31,20 +31,31 @@ export class Workspaces {
 
   /** Creates the run's worktree from `base` (a clone), unless it already exists (a rerun). */
   async ensure(base: string, dir: string): Promise<void> {
-    if (fs.existsSync(path.join(dir, '.git'))) return;
-    if (!fs.existsSync(path.join(base, '.git'))) throw new Error(`no target checkout at ${ base } to make the run's workspace from`);
+    if (fs.existsSync(path.join(dir, '.git'))) {
+      return;
+    }
+    if (!fs.existsSync(path.join(base, '.git'))) {
+      throw new Error(`no target checkout at ${ base } to make the run's workspace from`);
+    }
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     // Best effort: start from the latest default branch; offline, from what the checkout has.
     await run('git', ['-C', base, 'fetch', '--quiet', 'origin'], { timeout: 120_000 }).catch(() => {});
     const ref = await run('git', ['-C', base, 'rev-parse', '--verify', '--quiet', 'origin/HEAD']).then(() => 'origin/HEAD', () => 'HEAD');
 
     await run('git', ['-C', base, 'worktree', 'add', '--detach', dir, ref]);
-    if (!this.setup.length) return;
+    if (!this.setup.length) {
+      return;
+    }
     try {
-      await run(this.setup[0], this.setup.slice(1), { cwd: dir, maxBuffer: 64 << 20, timeout: 30 * 60_000 });
+      await run(this.setup[0], this.setup.slice(1), {
+        cwd:       dir,
+        maxBuffer: 64 << 20,
+        timeout:   30 * 60_000
+      });
     } catch (err) {
       await this.remove(base, dir);
-      const output = String((err as { stderr?: string }).stderr || (err as Error).message).trim().split('\n').slice(-5).join('\n');
+      const output = String((err as { stderr?: string }).stderr || (err as Error).message).trim().split('\n').slice(-5)
+        .join('\n');
 
       throw new Error(`\`${ this.setup.join(' ') }\` failed in the run's workspace: ${ output }`);
     }
@@ -52,7 +63,10 @@ export class Workspaces {
 
   async remove(base: string, dir: string): Promise<void> {
     await run('git', ['-C', base, 'worktree', 'remove', '--force', dir]).catch(() => {});
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force:     true
+    });
     await run('git', ['-C', base, 'worktree', 'prune']).catch(() => {});
   }
 }

@@ -1,18 +1,40 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import BadgeState from './BadgeState.vue';
-import { api, fileBase, markdown, stepOf, type RunEvent, type RunState } from '../api.ts';
+import {
+  api, fileBase, markdown, stepOf, type RunEvent, type RunState
+} from '../api.ts';
 
 type Tab = 'logs' | 'artifact' | 'prompt' | 'timeline' | 'summary';
 
 const props = defineProps<{ run: RunState; stepId: string; logs: Map<string, string[]>; events: RunEvent[]; icon?: string }>();
 
 const tabs: { id: Tab; label: string; icon: string }[] = [
-  { id: 'logs', label: 'Logs', icon: 'icon-terminal' },
-  { id: 'artifact', label: 'Artifact', icon: 'icon-file' },
-  { id: 'prompt', label: 'Prompt', icon: 'icon-ai' },
-  { id: 'timeline', label: 'Timeline', icon: 'icon-history' },
-  { id: 'summary', label: 'Summary', icon: 'icon-document' }
+  {
+    id:    'logs',
+    label: 'Logs',
+    icon:  'icon-terminal'
+  },
+  {
+    id:    'artifact',
+    label: 'Artifact',
+    icon:  'icon-file'
+  },
+  {
+    id:    'prompt',
+    label: 'Prompt',
+    icon:  'icon-ai'
+  },
+  {
+    id:    'timeline',
+    label: 'Timeline',
+    icon:  'icon-history'
+  },
+  {
+    id:    'summary',
+    label: 'Summary',
+    icon:  'icon-document'
+  }
 ];
 const tab = ref<Tab>('logs');
 const picked = ref<string | null>(null);
@@ -30,10 +52,17 @@ const iterations = computed(() => {
   const add = (pass: number | undefined, iteration: number) => {
     const key = fileBase(props.stepId, pass, iteration);
 
-    if (iteration && !seen.has(key)) seen.set(key, { key, label: pass ? `Rerun ${ pass } · iteration ${ iteration }` : `Iteration ${ iteration }` });
+    if (iteration && !seen.has(key)) {
+      seen.set(key, {
+        key,
+        label: pass ? `Rerun ${ pass } · iteration ${ iteration }` : `Iteration ${ iteration }`
+      });
+    }
   };
 
-  for (const h of step.value.history) add(h.pass, h.iteration);
+  for (const h of step.value.history) {
+    add(h.pass, h.iteration);
+  }
   add(step.value.pass, step.value.iteration);
 
   return [...seen.values()];
@@ -44,37 +73,62 @@ const warnings = computed(() => {
 
   return h?.warnings || [];
 });
-const current = computed(() => iterations.value.find((i) => i.key === picked.value) || iterations.value.at(-1) || { key: fileBase(props.stepId, undefined, 1), label: 'Iteration 1' });
+const current = computed(() => iterations.value.find((i) => i.key === picked.value) || iterations.value.at(-1) || {
+  key:   fileBase(props.stepId, undefined, 1),
+  label: 'Iteration 1'
+});
 const key = computed(() => current.value.key);
 const lines = computed(() => props.logs.get(key.value) || []);
 
 function lineClass(line: string): string {
-  if (/✖|error|fail/i.test(line)) return 'ko';
-  if (/✔|pass(ed)?\b/i.test(line)) return 'ok';
-  if (/^\$ /.test(line)) return 'cmd';
-  if (/^\[simulate]/.test(line)) return 'dim';
+  if (/✖|error|fail/i.test(line)) {
+    return 'ko';
+  }
+  if (/✔|pass(ed)?\b/i.test(line)) {
+    return 'ok';
+  }
+  if (/^\$ /.test(line)) {
+    return 'cmd';
+  }
+  if (/^\[simulate]/.test(line)) {
+    return 'dim';
+  }
 
   return '';
 }
 
 function eventInfo(e: RunEvent): string {
-  if (e.type === 'loop.iteration') return `${ (e.feedback as { items: unknown[] }).items.length } failure(s) fed back to ${ e.to }`;
+  if (e.type === 'loop.iteration') {
+    return `${ (e.feedback as { items: unknown[] }).items.length } failure(s) fed back to ${ e.to }`;
+  }
 
   return String(e.summary || e.error || e.status || '');
 }
 
 function eventClass(e: RunEvent): string {
-  if (e.type.startsWith('loop') || e.type === 'run.rerun') return 'loop';
-  if (/error|failed/.test(e.type)) return 'ko';
-  if (/completed|finished/.test(e.type)) return 'ok';
+  if (e.type.startsWith('loop') || e.type === 'run.rerun') {
+    return 'loop';
+  }
+  if (/error|failed/.test(e.type)) {
+    return 'ko';
+  }
+  if (/completed|finished/.test(e.type)) {
+    return 'ok';
+  }
 
   return '';
 }
 
 async function loadFile(): Promise<void> {
-  const file = { artifact: `artifacts/${ key.value }.json`, prompt: `prompts/${ key.value }.md`, summary: 'SUMMARY.md' }[tab.value as 'artifact' | 'prompt' | 'summary'];
+  const file = {
+    artifact: `artifacts/${ key.value }.json`,
+    prompt:   `prompts/${ key.value }.md`,
+    summary:  'SUMMARY.md'
+  }[tab.value as 'artifact' | 'prompt' | 'summary'];
 
-  if (!file) return;
+  if (!file) {
+    return;
+  }
   const text = await api.file(props.run.id, file);
 
   if (text === null || tab.value !== 'artifact') {
@@ -98,7 +152,9 @@ watch([tab, key, () => step.value.status, () => props.run.status], () => {
   void loadFile();
 }, { immediate: true });
 watch(() => lines.value.length, () => nextTick(() => {
-  if (follow.value && terminal.value) terminal.value.scrollTop = terminal.value.scrollHeight;
+  if (follow.value && terminal.value) {
+    terminal.value.scrollTop = terminal.value.scrollHeight;
+  }
   onScroll();
 }), { immediate: true });
 watch([tab, content], () => nextTick(onScroll));
@@ -109,15 +165,21 @@ function onScroll(): void {
   const el = scroller();
 
   atBottom.value = !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
-  if (el && tab.value === 'logs') follow.value = atBottom.value;
+  if (el && tab.value === 'logs') {
+    follow.value = atBottom.value;
+  }
 }
 
 function scrollToBottom(): void {
   const el = scroller();
 
-  if (!el) return;
+  if (!el) {
+    return;
+  }
   el.scrollTop = el.scrollHeight;
-  if (tab.value === 'logs') follow.value = true;
+  if (tab.value === 'logs') {
+    follow.value = true;
+  }
   onScroll();
 }
 </script>
@@ -207,11 +269,13 @@ function scrollToBottom(): void {
         </li>
       </ul>
 
+      <!-- eslint-disable vue/no-v-html -- markdown() escapes the document before adding its tags -->
       <div
         v-else-if="tab === 'summary' && content"
         class="markdown"
         v-html="markdown(content)"
       />
+      <!-- eslint-enable vue/no-v-html -->
 
       <pre
         v-else

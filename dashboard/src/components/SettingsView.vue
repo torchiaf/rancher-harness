@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { useTextHighlight } from '../composables/useTextHighlight.ts';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import {
+  computed, onBeforeUnmount, onMounted, reactive, ref
+} from 'vue';
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
-import { api, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView } from '../api.ts';
+import {
+  api, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView
+} from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 
 const emit = defineEmits<{ saved: [] }>();
@@ -14,7 +18,12 @@ const view = ref<SettingsView | null>(null);
 const error = ref('');
 const notice = ref('');
 const saving = ref(false);
-const form = reactive({ defaultRunner: '', target: '', maxIterations: 3, runners: {} as Record<string, { model: string; extraArgs: string }> });
+const form = reactive({
+  defaultRunner: '',
+  target:        '',
+  maxIterations: 3,
+  runners:       {} as Record<string, { model: string; extraArgs: string }>
+});
 const env = reactive<Record<string, string | null | undefined>>({});
 const custom = ref<{ key: string; value: string }[]>([]);
 const testing = reactive<Record<string, 'cli' | 'live' | ''>>({});
@@ -28,7 +37,15 @@ const pipeline = ref<DashboardConfig | null>(null);
 const agents = computed<AgentInfo[]>(() => pipeline.value?.agents || []);
 /** The settings field of a variable (declared by an agent or an MCP server, or a plain one if only referenced). */
 const envField = (key: string): EnvView => (view.value?.env || []).find((f) => f.key === key) ||
-  { key, label: key, help: 'Referenced by mcp.json', secret: /TOKEN|SECRET|KEY|PASSWORD/i.test(key), custom: true, set: false, fromEnvironment: false };
+  {
+    key,
+    label:           key,
+    help:            'Referenced by mcp.json',
+    secret:          /TOKEN|SECRET|KEY|PASSWORD/i.test(key),
+    custom:          true,
+    set:             false,
+    fromEnvironment: false
+  };
 const usedBy = (server: string) => agents.value.filter((a) => a.mcp?.includes(server));
 /** A variable has a value (saved, from the shell, or typed in the form). */
 const isSet = (k: string) => (env[k] !== undefined ? !!env[k] : envField(k).set);
@@ -39,7 +56,9 @@ const customSaved = computed(() => (view.value?.env || []).filter((f) => f.custo
 const dirty = computed(() => {
   const v = view.value;
 
-  if (!v) return false;
+  if (!v) {
+    return false;
+  }
   const s = v.settings;
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
@@ -54,9 +73,14 @@ function load(v: SettingsView): void {
     defaultRunner: v.settings.defaultRunner || '',
     target:        v.settings.target || '',
     maxIterations: v.settings.maxIterations ?? v.defaults.maxIterations,
-    runners:       Object.fromEntries(v.runners.map((r) => [r.name, { model: v.settings.runners[r.name]?.model || '', extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ') }]))
+    runners:       Object.fromEntries(v.runners.map((r) => [r.name, {
+      model:     v.settings.runners[r.name]?.model || '',
+      extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ')
+    }]))
   });
-  for (const k of Object.keys(env)) delete env[k];
+  for (const k of Object.keys(env)) {
+    delete env[k];
+  }
   custom.value = [];
 }
 
@@ -94,7 +118,9 @@ async function disconnectMcp(name: string): Promise<void> {
 
 // The callback page tells us when the sign-in finished (it is opened without an opener, so also poll on focus).
 const onMessage = (e: MessageEvent) => {
-  if (e.origin === location.origin && e.data?.type === 'rh-mcp-auth') void loadMcp();
+  if (e.origin === location.origin && e.data?.type === 'rh-mcp-auth') {
+    void loadMcp();
+  }
 };
 const onFocus = () => void loadMcp();
 
@@ -117,15 +143,26 @@ function buildUpdate(): SettingsUpdate {
   const v = view.value as SettingsView;
   const envUpdate: Record<string, string | null> = {};
 
-  for (const [k, value] of Object.entries(env)) if (value !== undefined) envUpdate[k] = value;
-  for (const c of custom.value) if (c.key.trim()) envUpdate[c.key.trim()] = c.value;
+  for (const [k, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      envUpdate[k] = value;
+    }
+  }
+  for (const c of custom.value) {
+    if (c.key.trim()) {
+      envUpdate[c.key.trim()] = c.value;
+    }
+  }
 
   return {
     defaultRunner: form.defaultRunner || null,
     target:        form.target.trim() || null,
     maxIterations: form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
-    runners:       Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, { model: r.model.trim(), extraArgs: r.extraArgs.split(/\s+/).filter(Boolean) }])),
-    env:           envUpdate
+    runners:       Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, {
+      model:     r.model.trim(),
+      extraArgs: r.extraArgs.split(/\s+/).filter(Boolean)
+    }])),
+    env: envUpdate
   };
 }
 
@@ -145,8 +182,12 @@ async function save(): Promise<void> {
 }
 
 async function test(runner: string, live: boolean): Promise<void> {
-  if (dirty.value) await save();
-  if (error.value) return;
+  if (dirty.value) {
+    await save();
+  }
+  if (error.value) {
+    return;
+  }
   testing[runner] = live ? 'live' : 'cli';
   delete results[runner];
   try {

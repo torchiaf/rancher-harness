@@ -179,6 +179,18 @@ export class HarnessCli {
       if (!s?.state) throw new Error(`built-in step "${ step }" keeps no state (see builtins/builtins.json)`);
       console.log(await this.runs.stateStore.read(step, s.state) || `(${ s.state } is empty)`);
     });
+    state.command('export').description('download every document, as one JSON file (to upload to another harness)').argument('[file]', 'default: print it').action(async(file?: string) => {
+      const json = `${ JSON.stringify(await this.runs.stateStore.export(), null, 2) }\n`;
+
+      if (!file) return void process.stdout.write(json);
+      fs.writeFileSync(file, json);
+      console.log(`✔ wrote ${ file }`);
+    });
+    state.command('import').description('upload a state file: replaces the documents it lists, keeps the others (previous versions as .prev)').argument('<file>').action(async(file: string) => {
+      const imported = await this.runs.stateStore.import(JSON.parse(fs.readFileSync(file, 'utf8')), Builtins.default.stateDocuments());
+
+      console.log(`✔ imported ${ imported.join(', ') } into ${ this.runs.stateStore.backend.location }`);
+    });
     state.command('clear').description('remove the documents of a built-in step, or of all').argument('[step]').action(async(step?: string) => {
       const removed = await this.runs.stateStore.clear(step);
 

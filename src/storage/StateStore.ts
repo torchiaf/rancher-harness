@@ -6,6 +6,13 @@ import { DEFAULT_SETTINGS_FILE } from '../paths.ts';
 /** The largest state document a built-in agent may keep (it goes into every prompt it is shared with). */
 export const MAX_STATE_BYTES = 64 * 1024;
 
+/** A downloaded state: every document, by `<step>/<file>` (e.g. `<step>/NOTES.md`). */
+export interface StateExport {
+  version: 1;
+  exportedAt: string;
+  documents: Record<string, string>;
+}
+
 /** `key → document` storage: a folder locally, a ConfigMap in Kubernetes. A null value removes the key. */
 export interface StateBackend {
   readonly location: string;
@@ -145,9 +152,52 @@ export class StateStore {
     }));
   }
 
+  /** Every document (previous versions left out), to download and upload to another harness (StateStore.import). */
+  async export(): Promise<StateExport> {
+    const documents: Record<string, string> = {};
+
+    for (const d of await this.list()) documents[`${ d.step }/${ d.file }`] = await this.read(d.step, d.file);
+
+    return { version: 1, exportedAt: new Date().toISOString(), documents };
+  }
+
+  /**
+   * Replaces the documents of an export, keeping the others (each previous version as `.prev`). Only the documents the
+   * built-in steps declare (`declared`, `{ step, file }`) are accepted; the whole file is checked before anything is written.
+   */
+  async import(data: unknown, declared: { step: string; file: string }[]): Promise<string[]> {
+    const docs = (data as Partial<StateExport> | null)?.documents;
+
+    if ((data as Partial<StateExport> | null)?.version !== 1 || !docs || typeof docs !== 'object' || Array.isArray(docs)) {
+      throw new Error('not a harness state file: expected { "version": 1, "documents": { "<step>/<file>": "…" } }');
+    }
+    const entries = Object.entries(docs);
+
+    if (!entries.length) throw new Error('the state file has no documents');
+    const known = new Set(declared.map((d) => `${ d.step }/${ d.file }`));
+    const writes: { step: string; file: string; content: string; previous: string }[] = [];
+
+    for (const [name, content] of entries) {
+      if (!known.has(name)) throw new Error(`"${ name }" is not a state document of this harness (${ [...known].join(', ') || 'none' })`);
+      if (typeof content !== 'string') throw new Error(`"${ name }" must be text`);
+      const [step, file] = name.split('/');
+      const previous = await this.read(step, file);
+
+      try {
+        StateStore.check(previous, content);
+      } catch (e) {
+        throw new Error(`"${ name }": ${ (e as Error).message.replace(/ – kept the previous version$/, '') }`);
+      }
+      writes.push({ step, file, content, previous });
+    }
+    for (const w of writes) if (w.content !== w.previous) await this.write(w.step, w.file, w.content);
+
+    return writes.map((w) => `${ w.step }/${ w.file }`);
+  }
+
   /** Safeguards against a bad update: an existing document is never emptied, and none may exceed MAX_STATE_BYTES. */
   static check(previous: string, next: string): void {
-    if (previous.trim() && !next.trim()) throw new Error('the agent emptied its state document – kept the previous version');
+    if (previous.trim() && !next.trim()) throw new Error('the update empties the state document – kept the previous version');
     if (Buffer.byteLength(next) > MAX_STATE_BYTES) {
       throw new Error(`the state document is ${ Math.round(Buffer.byteLength(next) / 1024) } KB, over the ${ MAX_STATE_BYTES / 1024 } KB limit – kept the previous version`);
     }

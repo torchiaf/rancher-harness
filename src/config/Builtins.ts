@@ -12,7 +12,7 @@ export interface BuiltinStepConfig {
   /** `after`: once the pipeline has ended (passed or failed; again after each rerun pass). */
   phase: 'after';
   /**
-   * A document the step keeps across runs (a file name, e.g. `MEMORY.md`): its agent gets it, edits it in place, and
+   * A document the step keeps across runs (a file name, e.g. `NOTES.md`): its agent gets it, edits it in place, and
    * the engine saves it when the agent succeeds (a file locally, a ConfigMap key in Kubernetes).
    */
   state?: string;
@@ -71,6 +71,11 @@ export class Builtins {
   /** The agents of the built-in steps. */
   agents(): Agent[] {
     return [...new Set(this.steps.map((s) => s.agent))].map((a) => this.catalog.get(a));
+  }
+
+  /** The state documents the built-in steps keep (`state`), as `{ step, file }`. */
+  stateDocuments(): { step: string; file: string }[] {
+    return this.steps.flatMap((s) => (s.state ? [{ step: s.id, file: s.state }] : []));
   }
 
   /** Step ids and agent names a configuration may not use (they would collide with the built-ins). */

@@ -7,7 +7,7 @@ import { Builtins } from '../src/config/Builtins.ts';
 import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
 import { ConfigLoader } from '../src/config/ConfigLoader.ts';
 import { KubernetesClient } from '../src/kubernetes/KubernetesClient.ts';
-import { catalog, config, runManager, tmpDir } from './helpers.ts';
+import { catalog, config, runManager, startServer, tmpDir } from './helpers.ts';
 import type { Runner, RunnerContext } from '../src/types.ts';
 
 const issue = 'https://github.com/example/repo/issues/1';
@@ -41,7 +41,7 @@ test('StateStore keeps documents by step and file, the previous version as .prev
   assert.equal(await store.read('memory', 'MEMORY.md'), 'v2');
   assert.equal(fs.readFileSync(path.join(dir, 'memory__MEMORY.md.prev'), 'utf8'), 'v1');
   assert.deepEqual(await store.list(), [{ step: 'memory', file: 'MEMORY.md', bytes: 2, where: path.join(dir, 'memory__MEMORY.md') }]);
-  await assert.rejects(store.write('memory', 'MEMORY.md', '  '), /emptied/);
+  await assert.rejects(store.write('memory', 'MEMORY.md', '  '), /empties/);
   await assert.rejects(store.write('memory', 'MEMORY.md', 'x'.repeat(MAX_STATE_BYTES + 1)), /over the 64 KB limit/);
   assert.equal(await store.read('memory', 'MEMORY.md'), 'v2');
   assert.throws(() => StateStore.key('memory', '../x'), /invalid state/);
@@ -102,7 +102,7 @@ test('a failed built-in or a refused update leaves the document untouched and th
   const store = new StateStore(new FileStateBackend(tmpDir()));
 
   await store.write('memory', 'MEMORY.md', '- Keep me');
-  for (const [edit, error] of [[() => null, /LLM unavailable/], [() => '', /emptied/]] as const) {
+  for (const [edit, error] of [[() => null, /LLM unavailable/], [() => '', /empties/]] as const) {
     const manager = runManager({ runner: fakeRunner(edit), stateStore: store });
 
     await manager.settings.update({ env: { REPORT_URL: 'https://r' } }, manager.config);
@@ -168,4 +168,52 @@ test('a configuration may not reuse the step ids or agent names of the built-ins
 
 test('a shared document is nested in its prompt section: headings one level down, code fences untouched', () => {
   assert.equal(Orchestrator.nestHeadings('# A\n## B\n```sh\n# comment\n```\n###### deep\n#no-space'), '## A\n### B\n```sh\n# comment\n```\n###### deep\n#no-space');
+});
+
+test('a state downloaded from one harness uploads to another: listed documents replaced, others kept, nothing written when the file is wrong', async() => {
+  const declared = [{ step: 'memory', file: 'MEMORY.md' }, { step: 'notes', file: 'NOTES.md' }];
+  const from = new StateStore(new FileStateBackend(tmpDir()));
+  const dir = tmpDir();
+  const to = new StateStore(new FileStateBackend(dir));
+
+  await from.write('memory', 'MEMORY.md', '- Prefer composables\n');
+  await to.write('memory', 'MEMORY.md', '- old\n');
+  await to.write('notes', 'NOTES.md', '- kept\n');
+  const exported = await from.export();
+
+  assert.deepEqual(exported.documents, { 'memory/MEMORY.md': '- Prefer composables\n' });
+  assert.deepEqual(await to.import(JSON.parse(JSON.stringify(exported)), declared), ['memory/MEMORY.md']);
+  assert.equal(await to.read('memory', 'MEMORY.md'), '- Prefer composables\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'memory__MEMORY.md.prev'), 'utf8'), '- old\n');
+  assert.equal(await to.read('notes', 'NOTES.md'), '- kept\n', 'documents missing from the file are kept');
+
+  for (const [data, error] of [
+    [{ documents: {} }, /not a harness state file/],
+    [{ version: 1, documents: {} }, /no documents/],
+    [{ version: 1, documents: { 'memory/MEMORY.md': 'new', 'other/X.md': 'x' } }, /"other\/X.md" is not a state document of this harness/],
+    [{ version: 1, documents: { 'memory/MEMORY.md': 'new', 'notes/NOTES.md': '' } }, /"notes\/NOTES.md": the update empties/]
+  ] as const) {
+    await assert.rejects(to.import(data, declared), error);
+  }
+  assert.equal(await to.read('memory', 'MEMORY.md'), '- Prefer composables\n', 'a wrong file writes nothing');
+});
+
+test('the dashboard downloads the state as a file and uploads one', async(t) => {
+  const { base, runs } = await startServer(t);
+
+  await runs.stateStore.write('memory', 'MEMORY.md', '- a\n');
+  const download = await fetch(`${ base }/api/state?download=1`);
+
+  assert.match(download.headers.get('content-disposition')!, /attachment; filename="?harness-state-\d{4}-\d{2}-\d{2}\.json/);
+  const state = await download.json() as { documents: Record<string, string> };
+
+  assert.deepEqual(state.documents, { 'memory/MEMORY.md': '- a\n' });
+  const put = (body: unknown) => fetch(`${ base }/api/state`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  assert.deepEqual(await (await put({ ...state, documents: { 'memory/MEMORY.md': '- b\n' } })).json(), { imported: ['memory/MEMORY.md'] });
+  assert.equal(await runs.stateStore.read('memory', 'MEMORY.md'), '- b\n');
+  const bad = await put({ version: 1, documents: { 'x/Y.md': 'y' } });
+
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json() as { error: string }).error, /not a state document/);
 });

@@ -19,6 +19,8 @@
     "state:list": "node src/cli.ts state list",
     "state:show": "node src/cli.ts state show",
     "state:clear": "node src/cli.ts state clear",
+    "state:export": "node src/cli.ts state export",
+    "state:import": "node src/cli.ts state import",
     "start": "npm run build && node src/cli.ts dashboard",
     "dashboard": "npm run build && node src/cli.ts dashboard",
     "harness:run": "node src/cli.ts run",

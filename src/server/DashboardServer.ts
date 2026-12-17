@@ -14,6 +14,7 @@ import { SettingsController } from './controllers/SettingsController.ts';
 import { apiNotFound, errorHandler, hostGuard, noStore, requireJson } from './middleware.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { ConnectionTester } from '../runners/ConnectionTester.ts';
+import { StateController } from './controllers/StateController.ts';
 import { HARNESS_HOME } from '../paths.ts';
 import type { RunManager } from '../pipeline/RunManager.ts';
 
@@ -110,6 +111,7 @@ export class DashboardServer {
     api.use('/settings', new SettingsController(config, settings, new ConnectionTester(config), () => this.runs.scope().fields()).router);
     api.use('/runs', new RunsController(this.runs).router);
     api.use('/mcp', new McpController(this.runs.oauth).router);
+    api.use('/state', new StateController(this.runs.stateStore).router);
     const spec = withRunInputs(loadOpenApiSpec(), new RunInputParser(config).schema());
 
     api.get('/openapi.json', (_req, res) => void res.json(spec));

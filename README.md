@@ -179,7 +179,10 @@ A built-in is configuration only: the engine has no code for any of them. Beside
 The documents are kept in the `<release>-state` ConfigMap (key `<step>__<file>`, kept across `helm upgrade`, or
 `state.existingConfigMap` to survive `helm uninstall`); locally in `harness.state/` beside the settings file, or
 `$RANCHER_HARNESS_STATE_DIR`. `npm run state:list`, `npm run state:show -- <step>` and `npm run state:clear [-- <step>]`
-show or remove them.
+show or remove them. To move them to another harness, download them all as one JSON file – **Settings → State →
+Download**, or `npm run state:export -- <file>` – and upload it there (**Upload…**, or `npm run state:import -- <file>`):
+the documents in the file replace that harness's (their previous versions are kept as `.prev`), the others stay, and a
+file with an unknown document, an empty one or one over 64 KB is refused as a whole.
 
 *Memory* (`memory`, `state: MEMORY.md`, `shares: steps`) is the first built-in agent. Its `SKILL.md` makes it keep what
 a developer would remember from a run – first what made a failing check pass (above all after a rerun), then the
@@ -310,6 +313,7 @@ node src/cli.ts delete <run-id>... [--force] | --finished
 node src/cli.ts agents
 node src/cli.ts mcp list | login <server> | logout <server>
 node src/cli.ts state list | show <step> | clear [step]   # documents kept by the built-in steps
+node src/cli.ts state export [file] | import <file>      # download them / upload them to another harness
 node src/cli.ts install --target <repo> [--force]
 node src/cli.ts settings [show|init|set|unset|test] [--live]
 node src/cli.ts prepare                       # clone the config's target.repo when the target checkout is missing
@@ -381,7 +385,7 @@ src/
   server/                        Express app
     DashboardServer.ts           app assembly (/api, /api/v1, /mcp), listen/close, static Vue app
     McpEndpoint.ts               /mcp: the x-mcp-tool operations of openapi.yaml as MCP tools, calling the REST API
-    controllers/                 ConfigController, SettingsController, RunsController, McpController (one Router each)
+    controllers/                 ConfigController, SettingsController, RunsController, McpController, StateController (one Router each)
     RunEventStream.ts            Server-Sent Events: tails events.jsonl + state.json
     middleware.ts                localhost-only, JSON-only POST/PUT, no-store, JSON errors
     HttpError.ts

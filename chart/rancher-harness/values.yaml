@@ -95,7 +95,7 @@ settings:
   # Runner defaults (the `settings.json` key): defaultRunner, maxIterations, runners.<name>.model.
   initial: {}
 
-# The documents the built-in steps keep across runs (builtins.json `state`, e.g. the memory agent's MEMORY.md), in the
+# The documents the built-in steps keep across runs (builtins.json `state`), in the
 # <release>-state ConfigMap; kept across `helm upgrade`.
 state:
   # Use an existing ConfigMap instead (e.g. one that survives `helm uninstall`); the Role grants access to it.

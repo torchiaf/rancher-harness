@@ -1,5 +1,5 @@
 {{- /*
-The documents the built-in steps keep across runs (builtins.json `state`, one key per document, e.g. memory__MEMORY.md),
+The documents the built-in steps keep across runs (builtins.json `state`, one key per document: <step>__<file>),
 read and written by the harness through the Kubernetes API. Existing documents are kept across `helm upgrade`. With
 state.existingConfigMap the harness uses that ConfigMap instead (the Role grants access to it).
 */ -}}

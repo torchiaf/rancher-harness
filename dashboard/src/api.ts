@@ -42,6 +42,14 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const send = <T>(method: 'POST' | 'PUT', url: string, body: unknown) => request<T>(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const post = <T>(url: string, body: unknown) => send<T>('POST', url, body);
 
+/** The documents the built-in steps keep across runs, by `<step>/<file>`. */
+export interface HarnessState {
+  version: 1;
+  exportedAt: string;
+  location: string;
+  documents: Record<string, string>;
+}
+
 export const api = {
   config:    () => request<DashboardConfig>('api/config?view=full'),
   runs:      () => request<RunState[]>('api/runs?view=full'),
@@ -56,6 +64,9 @@ export const api = {
   mcpServers:     () => request<McpServerView[]>('api/mcp'),
   mcpConnect:     (name: string) => post<{ url: string }>(`api/mcp/${ encodeURIComponent(name) }/connect`, {}),
   mcpDisconnect:  (name: string) => request<{ ok: boolean }>(`api/mcp/${ encodeURIComponent(name) }/oauth`, { method: 'DELETE' }),
+  state:          () => request<HarnessState>('api/state'),
+  stateDownloadUrl: 'api/state?download=1',
+  uploadState:    (file: unknown) => send<{ imported: string[] }>('PUT', 'api/state', file),
   async file(id: string, file: string): Promise<string | null> {
     const res = await fetch(`api/runs/${ encodeURIComponent(id) }/files/${ file }`);
 
@@ -205,7 +216,7 @@ export function agentOf(step?: StepState): string {
   return step?.agent ?? step?.harness ?? '';
 }
 
-/** A step of the pipeline, or a built-in step of the engine (run after the pipeline, e.g. `memory`). */
+/** A step of the pipeline, or a built-in step of the engine (run after the pipeline, declared in builtins.json). */
 export function stepOf(run: RunState, id: string): StepState | undefined {
   return run.steps[id] || run.builtins?.[id];
 }

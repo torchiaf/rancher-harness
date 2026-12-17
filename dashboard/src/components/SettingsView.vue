@@ -3,7 +3,7 @@ import { useTextHighlight } from '../composables/useTextHighlight.ts';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
-import { api, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView } from '../api.ts';
+import { api, type ConnectionResult, type DashboardConfig, type EnvView, type HarnessState, type McpServerView, type SettingsUpdate, type SettingsView } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 
 const emit = defineEmits<{ saved: [] }>();
@@ -92,6 +92,51 @@ async function disconnectMcp(name: string): Promise<void> {
   await loadMcp();
 }
 
+// The documents the built-in steps keep across runs (their `state` in builtins.json): download them, or upload a downloaded file.
+const state = ref<HarnessState | null>(null);
+const stateNotice = ref('');
+const stateError = ref('');
+const stateInput = ref<HTMLInputElement | null>(null);
+
+async function loadState(): Promise<void> {
+  try {
+    state.value = await api.state();
+  } catch (e) {
+    stateError.value = (e as Error).message;
+  }
+}
+
+async function uploadState(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+
+  input.value = '';
+  if (!file) return;
+  stateNotice.value = '';
+  stateError.value = '';
+  try {
+    let data: unknown;
+
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      throw new Error(`${ file.name } is not JSON`);
+    }
+    const { imported } = await api.uploadState(data);
+
+    stateNotice.value = `Uploaded ${ imported.join(', ') } from ${ file.name }`;
+    await loadState();
+  } catch (err) {
+    stateError.value = (err as Error).message;
+  }
+}
+
+const byteSize = (text: string) => {
+  const n = new Blob([text]).size;
+
+  return n >= 1024 ? `${ (n / 1024).toFixed(1) } KB` : `${ n } B`;
+};
+
 // The callback page tells us when the sign-in finished (it is opened without an opener, so also poll on focus).
 const onMessage = (e: MessageEvent) => {
   if (e.origin === location.origin && e.data?.type === 'rh-mcp-auth') void loadMcp();
@@ -106,7 +151,7 @@ onMounted(async() => {
   } catch (e) {
     error.value = (e as Error).message;
   }
-  await loadMcp();
+  await Promise.all([loadMcp(), loadState()]);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage);
@@ -435,6 +480,70 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </section>
 
     <section
+      v-show="shows('State', ...Object.keys(state?.documents || {}))"
+      class="box section"
+      data-testid="settings-state"
+    >
+      <h2><i class="icon-history" /> <span data-match>State</span></h2>
+      <p class="text-muted">
+        The documents the built-in agents keep across runs (the <code>state</code> of their step in <code>builtins.json</code>), in
+        <code>{{ state?.location || '…' }}</code>. Download them to back them up or move them to another harness; uploading a
+        downloaded file replaces the documents it contains (the previous versions are kept) and keeps the others.
+      </p>
+      <ul
+        v-if="state && Object.keys(state.documents).length"
+        class="state-list"
+      >
+        <li
+          v-for="(text, name) in state.documents"
+          :key="name"
+        >
+          <code data-match>{{ name }}</code> <span class="text-muted">{{ byteSize(text) }}</span>
+        </li>
+      </ul>
+      <p
+        v-else-if="state"
+        class="text-muted"
+      >
+        No documents yet.
+      </p>
+      <div class="state-actions">
+        <a
+          class="btn btn-sm role-secondary"
+          :class="{ disabled: !state || !Object.keys(state.documents).length }"
+          :href="api.stateDownloadUrl"
+          download
+          data-testid="state-download"
+        ><i class="icon-download" /> Download</a>
+        <button
+          type="button"
+          class="btn btn-sm role-secondary"
+          data-testid="state-upload"
+          @click="stateInput?.click()"
+        >
+          <i class="icon-upload" /> Upload…
+        </button>
+        <input
+          ref="stateInput"
+          type="file"
+          accept=".json,application/json"
+          hidden
+          @change="uploadState"
+        >
+        <span
+          v-if="stateNotice"
+          class="saved"
+        ><i class="icon-checkmark" /> {{ stateNotice }}</span>
+      </div>
+      <div
+        v-if="stateError"
+        class="banner error"
+      >
+        <i class="icon-error" /> {{ stateError }}
+      </div>
+    </section>
+
+    <section
       v-if="shared.length"
       v-show="shows('Other credentials', ...fieldNames(shared))"
       class="box section"
@@ -561,6 +670,10 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 .grid-custom { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; align-items: center; }
 .env-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
 .mcp-list { list-style: none; margin: 0; padding: 0; }
+.state-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.state-list li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.state-actions { display: flex; align-items: center; gap: 10px; }
+.state-actions .disabled { pointer-events: none; opacity: .5; }
 .mcp-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
 .mcp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-actions { display: flex; gap: 8px; }

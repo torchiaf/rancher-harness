@@ -45,14 +45,19 @@ const realign = () => void nextTick(alignRows);
 let observer: ResizeObserver | undefined;
 
 const filter = ref('');
+/** The tags in a card's header. */
+const rerunTag = (a: AgentInfo) => (a.args?.rerunEnabled === false ? 'no rerun' : 'rerunnable');
+const tagsOf = (a: AgentInfo) => (a.builtin ? ['builtin'] : [rerunTag(a)]);
 const page = ref<HTMLElement | null>(null);
 
 useTextHighlight(page, filter);
 const agents = computed(() => {
   const q = filter.value.trim().toLowerCase();
 
-  // Matches the name and the card's tags: MCP servers, tools and output fields.
-  const text = (a: AgentInfo) => [a.title, a.name, ...a.mcp || [], ...a.tools || [], ...a.output.required, ...Object.entries(a.output.nonEmptyUnless || {}).flat()].join(' ').toLowerCase();
+  // Matches the name and the card's tags: builtin, rerunnable, MCP servers (and their status), tools and output fields.
+  const text = (a: AgentInfo) => [
+    a.title, a.name, ...tagsOf(a), ...(a.mcp || []).map((m) => `${ m } ${ status(m).text }`), ...a.tools || [], ...a.output.required, ...Object.entries(a.output.nonEmptyUnless || {}).flat()
+  ].join(' ').toLowerCase();
 
   return q ? props.config.agents.filter((a) => text(a).includes(q)) : props.config.agents;
 });
@@ -185,12 +190,12 @@ onBeforeUnmount(() => {
               class="tag outline"
               title="A built-in agent of the engine (the harness's builtins/ folder): every pipeline runs it"
               data-testid="agent-builtin"
-            ><i class="icon-gear" />&nbsp;builtin</span>
+            ><i class="icon-gear" />&nbsp;<span data-match>builtin</span></span>
             <span
               v-else
               class="tag outline"
               :title="h.args?.rerunEnabled === false ? 'args.rerunEnabled: false – the run cannot restart from this agent, and reruns wait until it has finished' : 'args.rerunEnabled: true – the run can restart from this agent'"
-            ><i :class="h.args?.rerunEnabled === false ? 'icon-lock' : 'icon-refresh'" />&nbsp;{{ h.args?.rerunEnabled === false ? 'no rerun' : 'rerunnable' }}</span>
+            ><i :class="h.args?.rerunEnabled === false ? 'icon-lock' : 'icon-refresh'" />&nbsp;<span data-match>{{ rerunTag(h) }}</span></span>
           </header>
           <p class="text-muted description">
             {{ h.description }}
@@ -205,7 +210,7 @@ onBeforeUnmount(() => {
                 :class="status(m).cls"
                 :title="`MCP server ${ m }: ${ status(m).text }${ status(m).cls === 'off' ? ' – connect it in Settings → MCP servers' : '' }`"
                 :data-testid="`agent-mcp-${ h.name }-${ m }`"
-              ><i class="icon-network" />&nbsp;<span data-match>{{ m }}</span> · {{ status(m).text }}</span>
+              ><i class="icon-network" />&nbsp;<span data-match>{{ m }}</span>&nbsp;·&nbsp;<span data-match>{{ status(m).text }}</span></span>
               <span
                 v-if="!h.mcp?.length"
                 class="text-muted"

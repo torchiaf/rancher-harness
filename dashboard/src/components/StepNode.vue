@@ -42,7 +42,7 @@ onBeforeUnmount(() => observer?.disconnect());
     role="button"
     tabindex="0"
     class="node"
-    :class="[step.disabled ? 'skipped disabled' : step.status, { selected }]"
+    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, builtin: step.builtin }]"
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
@@ -57,11 +57,16 @@ onBeforeUnmount(() => observer?.disconnect());
       />
       <span class="title">{{ step.title }}</span>
       <span
-        v-if="step.optional"
+        v-if="step.builtin"
+        class="tag outline"
+        title="A step of the engine, run after the pipeline"
+      >builtin</span>
+      <span
+        v-else-if="step.optional"
         class="tag outline"
       >optional</span>
       <button
-        v-if="!step.disabled"
+        v-if="!step.disabled && !step.builtin"
         type="button"
         class="rerun"
         :disabled="!!rerunBlocker"
@@ -74,7 +79,7 @@ onBeforeUnmount(() => observer?.disconnect());
         <i class="icon-edit" />
       </button>
     </span>
-    <span class="id">{{ step.id }} · {{ agentOf(step) }}</span>
+    <span class="id">{{ step.builtin ? 'after the run' : `${ step.id } · ${ agentOf(step) }` }}</span>
     <span
       ref="summary"
       class="summary"
@@ -115,9 +120,12 @@ onBeforeUnmount(() => observer?.disconnect());
         />
       </span>
       <span class="text-muted">
-        <template v-if="step.iteration">it {{ step.iteration }}</template>
-        <template v-if="step.attempts > 1"> · try {{ step.attempts }}</template>
-        <template v-if="time"> · {{ time }}</template>
+        <template v-if="step.builtin">{{ time }}</template>
+        <template v-else>
+          <template v-if="step.iteration">it {{ step.iteration }}</template>
+          <template v-if="step.attempts > 1"> · try {{ step.attempts }}</template>
+          <template v-if="time"> · {{ time }}</template>
+        </template>
       </span>
     </span>
   </div>
@@ -141,6 +149,9 @@ onBeforeUnmount(() => observer?.disconnect());
 .node.failed { border-left: 4px solid var(--error); }
 .node.cancelled { border-left: 4px solid var(--warning); }
 .node.skipped { opacity: .65; border-style: dashed; }
+/* Built-in steps of the engine: discreet until they run, are picked or hovered. */
+.node.builtin { border-style: dashed; box-shadow: none; }
+.node.builtin:not(.running):not(.selected):not(:hover) { opacity: .6; }
 .head { display: flex; align-items: center; gap: 10px; }
 .node-icon { font-size: 20px; color: var(--primary); }
 .running .node-icon { color: var(--info); }

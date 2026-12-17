@@ -1,10 +1,12 @@
+import { Builtins } from '../config/Builtins.ts';
 import type { AgentCatalog } from '../config/AgentCatalog.ts';
 import type { AgentManifest, HarnessConfig, SettingDecl } from '../types.ts';
 
 /**
  * Turning the pipeline's nodes on and off. Every agent has an `<AGENT>_ENABLED` setting (added by the harness): a step
  * whose agent is disabled is reported `skipped` without running the agent. Its default is agent.json `args.enabled`,
- * else true; a run can override it per step (New-run form, CLI `--disable`/`--enable`, API `enabled`).
+ * else true; a run can override it per step (New-run form, CLI `--disable`/`--enable`, API `enabled`). The steps are the
+ * configuration's and the built-in ones (the harness's builtins/): every agent is switched the same way.
  */
 export class StepSwitches {
   /** `issue-analyst` → `ISSUE_ANALYST_ENABLED`. */
@@ -33,20 +35,27 @@ export class StepSwitches {
   }
 
   /** Whether each step runs by default: its agent's setting (an exported variable wins), else `args.enabled`, else true. */
-  static defaults(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>): Record<string, boolean> {
-    return Object.fromEntries(config.steps.map((s) => {
+  static defaults(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>, builtins: Builtins = Builtins.default): Record<string, boolean> {
+    const agent = (name: string) => (catalog.has(name) ? catalog.get(name) : builtins.catalog.has(name) ? builtins.catalog.get(name) : undefined);
+
+    return Object.fromEntries(StepSwitches.steps(config, builtins).map((s) => {
       const key = StepSwitches.key(s.agent);
       const value = StepSwitches.parse(process.env[key]) ?? StepSwitches.parse(env[key]);
 
-      return [s.id, value ?? (catalog.has(s.agent) ? catalog.get(s.agent).args?.enabled !== false : true)];
+      return [s.id, value ?? agent(s.agent)?.args?.enabled !== false];
     }));
   }
 
+  /** Every step a run can turn on or off: the configuration's, then the built-in ones. */
+  static steps(config: HarnessConfig, builtins: Builtins = Builtins.default): { id: string; agent: string; requires?: string[] }[] {
+    return [...config.steps, ...builtins.steps];
+  }
+
   /** Checks a run's overrides (`{ <step id>: boolean }`); throws on unknown steps or non-boolean values. */
-  static check(config: HarnessConfig, overrides: unknown): Record<string, boolean> {
+  static check(config: HarnessConfig, overrides: unknown, builtins: Builtins = Builtins.default): Record<string, boolean> {
     if (overrides === undefined || overrides === null) return {};
     if (typeof overrides !== 'object' || Array.isArray(overrides)) throw new Error('"enabled" must be an object: { "<step id>": true | false }');
-    const ids = config.steps.map((s) => s.id);
+    const ids = StepSwitches.steps(config, builtins).map((s) => s.id);
 
     for (const [id, value] of Object.entries(overrides)) {
       if (!ids.includes(id)) throw new Error(`"enabled": unknown step "${ id }" (steps: ${ ids.join(', ') })`);
@@ -57,10 +66,11 @@ export class StepSwitches {
   }
 
   /** The steps disabled in a run: the defaults with the run's overrides, plus the steps that require a disabled one. */
-  static disabled(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>, overrides: Record<string, boolean> = {}): string[] {
-    const enabled = { ...StepSwitches.defaults(config, catalog, env), ...StepSwitches.check(config, overrides) };
+  static disabled(config: HarnessConfig, catalog: AgentCatalog, env: Record<string, string>, overrides: Record<string, boolean> = {}, builtins: Builtins = Builtins.default): string[] {
+    const enabled = { ...StepSwitches.defaults(config, catalog, env, builtins), ...StepSwitches.check(config, overrides, builtins) };
+    const steps = StepSwitches.steps(config, builtins);
 
-    return StepSwitches.withRequirements(config.steps, config.steps.map((s) => s.id).filter((id) => !enabled[id]));
+    return StepSwitches.withRequirements(steps, steps.map((s) => s.id).filter((id) => !enabled[id]));
   }
 
   /** `off` plus every step that requires (step `requires`, transitively) a step that is off. */

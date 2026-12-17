@@ -7,10 +7,13 @@ import type { Agent, AgentManifest } from '../types.ts';
 /** The agents available on disk: `agents/<name>/{agent.json,SKILL.md,…}`. Loaded lazily and cached. */
 export class AgentCatalog {
   readonly dir: string;
+  /** The engine's own agents (builtins/), flagged `builtin`. */
+  readonly builtin: boolean;
   readonly #cache = new Map<string, Agent>();
 
-  constructor(dir: string = agentsDirOf(defaultConfigFile())) {
+  constructor(dir: string = agentsDirOf(defaultConfigFile()), { builtin = false }: { builtin?: boolean } = {}) {
     this.dir = dir;
+    this.builtin = builtin;
   }
 
   has(name: string): boolean {
@@ -41,11 +44,13 @@ export class AgentCatalog {
     const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as AgentManifest;
     const skill = fs.existsSync(skillFile) ? AgentCatalog.parseSkill(fs.readFileSync(skillFile, 'utf8')) : { meta: {}, body: '' };
 
-    // Every agent gets the harness's on/off switch, first among its settings.
+    // Every agent – a configuration's or a built-in one – gets the harness's on/off switch, first among its settings.
     const enabled = StepSwitches.setting({ ...manifest, name });
-    const settings = [enabled, ...(manifest.settings || []).filter((s) => s.key !== enabled.key)];
 
-    return { ...manifest, name, settings, dir, skill: skill.body.trim(), skillMeta: skill.meta };
+    return {
+      ...manifest, name, dir, skill: skill.body.trim(), skillMeta: skill.meta, ...(this.builtin ? { builtin: true } : {}),
+      settings: [enabled, ...(manifest.settings || []).filter((s) => s.key !== enabled.key)]
+    };
   }
 
   /** Splits a SKILL.md into its YAML-ish frontmatter (flat `key: value`) and body. */

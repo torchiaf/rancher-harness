@@ -5,10 +5,10 @@ import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError } from '../errors.ts';
 import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
-import { MemoryExtractor } from './MemoryExtractor.ts';
+import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
 import { downstream } from './dag.ts';
+import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
-import { MemoryStore, type MemoryEntry } from '../storage/MemoryStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
   Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunState, RunStatus,
@@ -32,10 +32,10 @@ export interface OrchestratorOptions {
   disabled?: string[];
   /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished. */
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
-  /** Persistent cross-run memory: loaded into agent prompts at start and updated when the run finishes. */
-  memory?: MemoryStore;
-  /** Whether this run uses and adds to `memory` (default true). */
-  useMemory?: boolean;
+  /** Where built-in steps keep their `state` documents across runs (default: StateStore.fromEnv()). */
+  stateStore?: StateStore;
+  /** The engine's built-in agents and steps (default: the harness's builtins/ folder). */
+  builtins?: Builtins;
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
 }
@@ -85,13 +85,16 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   static readonly DEFAULT_LIMITS: Limits = { maxIterations: 3, stepTimeoutSec: 1800, runTimeoutSec: 7200, retries: 1 };
 
   readonly #lifecycle: NonNullable<OrchestratorOptions['lifecycle']>;
-  readonly #memory?: MemoryStore;
-  #memoryEntries: MemoryEntry[] = [];
+  readonly #stateStore: StateStore;
+  readonly #builtins: Builtins;
+  /** The state documents the enabled built-in steps share with every step's prompt, read at the start of each pass. */
+  #sharedContext = '';
 
-  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, memory, useMemory = true, attachments }: OrchestratorOptions) {
+  constructor({ config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
-    this.#memory = memory;
+    this.#stateStore = stateStore || StateStore.fromEnv();
+    this.#builtins = builtins;
     this.#config = config;
     this.#store = store;
     this.#runner = runner;
@@ -115,21 +118,25 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       };
     }
 
-    this.state = resume ? { ...resume, limits: this.limits, steps } : {
+    const builtinStates = Object.fromEntries(this.#builtins.steps.map((b) => [b.id, resume?.builtins?.[b.id] || {
+      ...Orchestrator.builtinState(b, this.#builtins.catalog.get(b.agent)), ...(disabled.includes(b.id) ? { disabled: true } : {})
+    }]));
+
+    this.state = resume ? { ...resume, limits: this.limits, steps, builtins: builtinStates } : {
       id:        store.runId,
       pipeline:  config.name,
       status:    'pending',
       createdAt: new Date().toISOString(),
       inputs,
       ...(attachments?.length ? { attachments } : {}),
-      memory:    useMemory,
       runner:    runnerName,
       model,
       target:    { repo: config.target?.repo, path: targetPath },
       limits:    this.limits,
       iteration: 1,
       loop:      config.loop || null,
-      steps
+      steps,
+      builtins:  builtinStates
     };
     this.#persist();
   }
@@ -170,10 +177,6 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
 
-  /** Whether the run uses and adds to the cross-run memory (runs from before the option count as on). */
-  get #usesMemory(): boolean {
-    return !!this.#memory && this.state.memory !== false;
-  }
 
   async run(): Promise<RunState> {
     const { runTimeoutSec, maxIterations } = this.limits;
@@ -193,12 +196,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       // One graph invocation per pass; a rerun request aborts the pass and starts the next one.
       for (;;) {
         if (this.#pendingRerun) input = this.#startRerun();
-        this.#memoryEntries = [];
-        if (this.#usesMemory) {
-          const all = await this.#memory!.read().catch(() => []);
-
-          this.#memoryEntries = all.filter((e) => e.sourceRun !== this.state.id);
-        }
+        this.#sharedContext = await this.#sharedState();
         this.#pass = new AbortController();
         try {
           final = await this.graph.invoke(input, {
@@ -231,14 +229,168 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       clearTimeout(runTimer);
       clearInterval(cancelPoll);
     }
-    if (this.#usesMemory && this.state.status !== 'cancelled') {
-      const entries = MemoryExtractor.extract(this.state, (rel) => this.#readOptionalArtifact(rel));
-
-      await this.#memory!.record(entries).catch(() => {});
-    }
+    await this.#runBuiltins();
     await this.#lifecycle.afterRun?.(this.state).catch(() => {});
 
     return this.state;
+  }
+
+  /**
+   * Runs the built-in steps (the harness's builtins/ folder) of the `after` phase once the pipeline has ended – before
+   * afterRun, which may remove the run's checkout. Each is an agent like a configuration's (SKILL.md, output contract),
+   * run with the run's runner, given the run's material. A step with `state` gets its document from the state store in
+   * its folder of the run, edits it in place, and the engine saves it when the agent succeeds (StateStore.check guards
+   * the update). Built-in steps are shown on the run like steps, but never change its result.
+   */
+  async #runBuiltins(): Promise<void> {
+    const pass = this.#passNo || undefined;
+
+    for (const step of this.#builtins.steps.filter((s) => s.phase === 'after')) {
+      const agent = this.#builtins.catalog.get(step.agent);
+      const base = Orchestrator.fileBase(step.id, pass, 1);
+      const artifactPath = this.#store.path('artifacts', `${ base }.json`);
+      const markdownPath = this.#store.path('artifacts', `${ base }.md`);
+      const log = (text: string) => {
+        this.#store.appendLog(`${ base }.log`, text.endsWith('\n') ? text : `${ text }\n`);
+        this.#emit('step.log', { step: step.id, iteration: 1, text: text.slice(0, 4000) });
+      };
+      const finish = (status: 'done' | 'skipped' | 'failed', text: string) => {
+        const artifact = fs.existsSync(artifactPath) ? `artifacts/${ base }.json` : undefined;
+        const st = this.state.builtins![step.id];
+
+        st.history.push({ pass, iteration: 1, status, ...(status === 'failed' ? { error: text } : { summary: text }), artifact });
+        Object.assign(st, { status, summary: status === 'failed' ? undefined : text, error: status === 'failed' ? text : undefined, artifact, finishedAt: new Date().toISOString() });
+        this.#persist();
+        this.#emit(status === 'done' ? 'step.completed' : status === 'skipped' ? 'step.skipped' : 'step.failed', { step: step.id, iteration: 1, ...(status === 'failed' ? { error: text } : { summary: text }) });
+      };
+      // A disabled built-in is skipped like any step: its agent does not start, no LLM is called.
+      const skip = this.state.builtins![step.id].disabled ? 'disabled for this run' : this.state.status === 'cancelled' ? 'the run was cancelled' : null;
+
+      if (skip) {
+        finish('skipped', skip);
+        continue;
+      }
+      Object.assign(this.state.builtins![step.id], { status: 'running', pass, iteration: 1, attempts: 1, startedAt: new Date().toISOString(), finishedAt: undefined, summary: undefined, error: undefined });
+      this.#persist();
+      this.#emit('step.started', { step: step.id, agent: step.agent, iteration: 1, builtin: true });
+      try {
+        const statePath = step.state ? this.#store.path('builtins', step.id, step.state) : '';
+        const previous = step.state ? await this.#stateStore.read(step.id, step.state) : '';
+
+        if (statePath) {
+          fs.mkdirSync(path.dirname(statePath), { recursive: true });
+          fs.writeFileSync(statePath, previous);
+        }
+        const prompt = [
+          `# Rancher Harness · ${ agent.title } (built-in step \`${ step.id }\`, run \`${ this.state.id }\`)`, '',
+          'You are a built-in agent of the Rancher Harness engine, run after the pipeline. Work autonomously: nobody will answer questions.',
+          `- Target checkout (your working directory): \`${ this.#targetPath }\``,
+          `- Run directory (artifacts, prompts, logs): \`${ this.#store.dir }\``, '',
+          this.#runMaterial(),
+          ...(statePath ? [
+            '## Your state document', '',
+            `\`${ statePath }\` – kept across runs: ${ previous.trim() ? 'it holds what you kept so far' : 'it is empty, this is the first time' }. Update it in place;`,
+            `it is saved when you finish${ step.shares ? ', and every step of the next runs gets it in its prompt' : '' }. Keep it under ${ MAX_STATE_BYTES / 1024 } KB;`,
+            'an existing document must never be emptied.', ''
+          ] : []),
+          '## Skill', '', agent.skill, '',
+          '## Output contract (mandatory)', '',
+          `1. Write valid JSON to \`${ artifactPath }\`. Required fields: ${ agent.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
+          `2. Write a short human-readable report to \`${ markdownPath }\`.`
+        ].join('\n');
+        const promptFile = this.#store.path('prompts', `${ base }.md`);
+
+        fs.rmSync(artifactPath, { force: true });
+        fs.writeFileSync(promptFile, prompt);
+        await this.#runner.execute({
+          step: { id: step.id, agent: step.agent }, agent, prompt, promptFile, artifactPath, markdownPath, inputs: this.state.inputs,
+          context: [], feedback: null, iteration: 1, attempt: 1, cwd: this.#targetPath, runDir: this.#store.dir,
+          toolsDir: Orchestrator.toolsDir(this.#config), signal: AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000), log
+        });
+        const artifact = Orchestrator.readArtifact(artifactPath);
+        const missing = agent.output.required.filter((f) => !(f in artifact));
+
+        if (missing.length) throw new StepError(`artifact is missing required field(s): ${ missing.join(', ') }`);
+        if (artifact.status && Orchestrator.FAILURE_STATUSES.includes(artifact.status)) throw new StepError(`${ agent.title } reported "${ artifact.status }": ${ artifact.reason || artifact.summary || '' }`);
+        let summary = artifact.summary || 'done';
+
+        if (statePath) {
+          const next = fs.readFileSync(statePath, 'utf8');
+
+          if (next !== previous) {
+            await this.#stateStore.write(step.id, step.state!, next);
+            log(`Saved ${ step.state } (${ Buffer.byteLength(next) } bytes) to ${ this.#stateStore.backend.location }.`);
+          } else {
+            summary = `${ summary } (${ step.state } unchanged)`;
+          }
+        }
+        finish('done', summary);
+      } catch (err) {
+        finish('failed', errorMessage(err));
+      }
+    }
+  }
+
+  /** What an `after` built-in agent works on: the run – its inputs, the user's prompts, every step and its iterations. */
+  #runMaterial(): string {
+    const { state, store, config } = { state: this.state, store: this.#store, config: this.#config };
+    const first = state.reruns?.length ? state.reruns[0].previousPrompt : state.inputs.notes;
+    const prompts = [
+      `- Initial prompt: ${ first?.trim() ? first.trim() : '(none)' }`,
+      ...(state.reruns || []).map((r) => `- Rerun ${ r.pass }, from the \`${ r.from }\` step (${ r.steps.join(', ') } ran again): ${ r.prompt?.trim() || '(same prompt)' }`)
+    ];
+    const steps = Object.values(state.steps).map((st) => [
+      `### ${ st.title } (\`${ st.id }\`): ${ st.status }${ st.disabled ? ' (turned off)' : '' }${ st.summary || st.error ? ` – ${ st.summary || st.error }` : '' }`,
+      ...st.history.map((h) => `- ${ h.pass ? `rerun ${ h.pass }, ` : '' }iteration ${ h.iteration }: ${ h.result || h.status }${ h.summary ? ` – ${ h.summary }` : '' }${ h.artifact ? ` (\`${ store.path(h.artifact) }\`)` : '' }`)
+    ].join('\n'));
+    const loop = config.loop ? `The pipeline loops \`${ config.loop.to }\` ⇄ \`${ config.loop.from }\` until \`${ config.loop.from }\` reports \`${ config.loop.until.field }: ${ config.loop.until.equals }\`; its \`${ config.loop.feedbackField }\` go back to \`${ config.loop.to }\`.` : '';
+
+    return [
+      '## The run', '',
+      `- Pipeline: \`${ config.name }\`${ config.target?.repo ? `, target repository \`${ config.target.repo }\`` : '' }`,
+      `- Status: **${ state.status }**${ state.error ? ` – ${ state.error }` : '' }`,
+      ...(loop ? [`- ${ loop }`] : []), '',
+      '### Task inputs', Orchestrator.fence(state.inputs), '',
+      '### Prompts of the user', '', ...prompts, '',
+      '### Steps (artifacts are JSON files you can read)', '', ...steps, ''
+    ].join('\n');
+  }
+
+  /** Moves the Markdown headings of a document one level down (`##` → `###`, outside code fences), to nest it in a prompt section. */
+  static nestHeadings(doc: string): string {
+    let fenced = false;
+
+    return doc.split('\n').map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+
+      return !fenced && /^#{1,5} /.test(line) ? `#${ line }` : line;
+    }).join('\n');
+  }
+
+  /** The state documents the enabled built-in steps share with the pipeline's steps (`shares: steps`). */
+  async #sharedState(): Promise<string> {
+    const parts: string[] = [];
+
+    for (const step of this.#builtins.steps) {
+      if (step.shares !== 'steps' || !step.state || this.state.builtins?.[step.id]?.disabled) continue;
+      const doc = (await this.#stateStore.read(step.id, step.state).catch(() => '')).trim();
+
+      if (doc) {
+        parts.push(`## ${ this.#builtins.catalog.get(step.agent).title } (\`${ step.state }\`, shared by the built-in \`${ step.id }\` step)`, '');
+        if (step.shareNote) parts.push(step.shareNote, '');
+        parts.push(Orchestrator.nestHeadings(doc), '');
+      }
+    }
+
+    return parts.join('\n');
+  }
+
+  /** The card of a built-in step on a new run (pending until the pipeline ends). */
+  static builtinState(step: BuiltinStepConfig, agent: Agent): StepState {
+    return {
+      id: step.id, agent: agent.name, title: agent.title, icon: agent.rancherIcon || 'gear', description: agent.description, dependsOn: [],
+      optional: true, rerunEnabled: false, builtin: true, status: 'pending', attempts: 0, iteration: 0, history: []
+    };
   }
 
   /** Marks the run as running. Called by run(), or by an external driver such as LangGraph Studio. */
@@ -275,6 +427,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     }
     if (attachments?.length) this.state.attachments = [...this.state.attachments || [], ...attachments];
     for (const id of rerun) Object.assign(states[id], { status: 'pending', attempts: 0, summary: undefined, error: undefined, warnings: undefined, finishedAt: undefined });
+    // The built-in steps run again after this pass.
+    for (const st of Object.values(this.state.builtins || {})) Object.assign(st, { status: 'pending', summary: undefined, error: undefined, startedAt: undefined, finishedAt: undefined });
 
     // Restarting the loop target keeps the loop's last feedback for it.
     let feedback: Feedback | null = null;
@@ -339,15 +493,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       parts.push(`## Run input: ${ d.label } (\`${ d.key }\`)`, '', ...(Array.isArray(value) ? value.map((v) => `- ${ v }`) : [value]), '');
     }
 
-    const memoryText = MemoryStore.formatForPrompt(this.#memoryEntries);
-
-    if (memoryText) {
-      parts.push(
-        '## Pipeline memory (from previous runs)', '',
-        'Short lessons, user decisions and pitfalls recorded from earlier runs. Apply what is relevant; the developer prompt and current task inputs take precedence if anything conflicts.', '',
-        memoryText, ''
-      );
-    }
+    if (this.#sharedContext) parts.push(this.#sharedContext);
 
     if (ctx.context.length) {
       parts.push('## Upstream artifacts', '');

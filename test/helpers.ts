@@ -1,3 +1,4 @@
+import type { StateStore } from '../src/storage/StateStore.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,13 +25,14 @@ export const config = new ConfigLoader(catalog).load(path.join(FIXTURE_DIR, 'har
 export const tmpDir = (prefix = 'rh-test-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 /** A RunManager on an isolated runs folder and settings file (never the developer's real ones). */
-export function runManager({ runner, cfg = config, dir = tmpDir(), agents = catalog, oauth }: { runner?: Runner; cfg?: HarnessConfig; dir?: string; agents?: AgentCatalog; oauth?: McpOAuth } = {}) {
+export function runManager({ runner, cfg = config, dir = tmpDir(), agents = catalog, oauth, stateStore }: { runner?: Runner; cfg?: HarnessConfig; dir?: string; agents?: AgentCatalog; oauth?: McpOAuth; stateStore?: StateStore } = {}) {
   return new RunManager({
     config:     cfg,
     repository: new RunRepository(dir),
     settings:   new SettingsService(path.join(dir, 'settings.json')),
     catalog:    agents,
     oauth,
+    stateStore,
     runnerFor:  runner ? () => runner : undefined
   });
 }

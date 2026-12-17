@@ -141,6 +141,8 @@ export interface AgentArgs {
 
 /** A specialised agent: its manifest, folder (bundled tools) and SKILL.md instructions. */
 export interface Agent extends AgentManifest {
+  /** One of the engine's own agents (builtins/), not of the configuration. */
+  builtin?: boolean;
   dir: string;
   skill: string;
   skillMeta: Record<string, string>;
@@ -201,6 +203,8 @@ export interface StepState {
   artifact?: string;
   /** Signs that a `done` agent could not read something it needed (e.g. "403", "couldn't access"). See Orchestrator.accessWarnings. */
   warnings?: string[];
+  /** A step of the engine itself (see pipeline/builtins), run after the pipeline; not part of the config. */
+  builtin?: boolean;
 }
 
 /** `notes` is the run prompt: sent to every step; a rerun may replace it. */
@@ -233,8 +237,6 @@ export interface RunState {
   inputs: RunInputs;
   /** Files attached to the run prompt (stored under `<runDir>/attachments/`). */
   attachments?: RunAttachment[];
-  /** Whether the run uses and adds to the cross-run memory; `false` = neither (absent = on, for older runs). */
-  memory?: boolean;
   runner: string;
   /** Model configured for the runner in harness.settings.json, if any. */
   model?: string;
@@ -245,6 +247,8 @@ export interface RunState {
   reruns?: RerunRecord[];
   loop: LoopConfig | null;
   steps: Record<string, StepState>;
+  /** The built-in steps (the harness's builtins/), run after the pipeline, by id. */
+  builtins?: Record<string, StepState>;
   error?: string;
   summary?: string;
 }
@@ -311,8 +315,6 @@ export interface Settings {
   defaultRunner?: string;
   target?: string;
   maxIterations?: number;
-  /** Cross-run memory for new runs: `false` turns it off (unset = on). A run can override it. */
-  memory?: boolean;
   runners?: Record<string, RunnerSettings>;
   /** Environment for the agent process: credentials, endpoints, e2e settings. */
   env?: Record<string, string>;
@@ -367,8 +369,6 @@ export interface SettingsUpdate {
   defaultRunner?: string | null;
   target?: string | null;
   maxIterations?: number | null;
-  /** null = back to the default (on). */
-  memory?: boolean | null;
   runners?: Record<string, RunnerSettings>;
   /** string = set, null = remove, absent = keep (so secrets never need to round-trip). */
   env?: Record<string, string | null>;
@@ -387,10 +387,10 @@ export interface EnvView extends EnvField {
 export interface SettingsView {
   file: string;
   exists: boolean;
-  defaults: { runner: string; target: string; maxIterations: number; memory: boolean };
+  defaults: { runner: string; target: string; maxIterations: number };
   /** Runner committed in harness.config.json, used when no defaultRunner is set. */
   pipelineRunner: string;
-  settings: { defaultRunner?: string; target?: string; maxIterations?: number; memory?: boolean; runners: Record<string, RunnerSettings> };
+  settings: { defaultRunner?: string; target?: string; maxIterations?: number; runners: Record<string, RunnerSettings> };
   env: EnvView[];
   /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
   runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];

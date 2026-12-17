@@ -10,11 +10,11 @@ import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
 import { catalog, config, fixtureAgents, runManager, tmpDir } from './helpers.ts';
 import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
 
-/** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. */
+/** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. Records the pipeline's steps (not the built-ins). */
 function fakeRunner(behaviour: Record<string, (ctx: RunnerContext) => Artifact | Promise<Artifact>>, calls: string[] = []): Runner {
   return {
     async execute(ctx) {
-      calls.push(`${ ctx.step.id}#${ ctx.iteration }.${ ctx.attempt }`);
+      if (!ctx.agent.builtin) calls.push(`${ ctx.step.id}#${ ctx.iteration }.${ ctx.attempt }`);
       const fn = behaviour[ctx.step.id] || (() => ({ status: 'done', summary: 'ok', items: [], changes: [], checksAdded: ['a'] }));
       const artifact = await fn(ctx);
 

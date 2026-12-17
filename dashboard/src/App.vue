@@ -11,7 +11,7 @@ import PipelineView from './components/PipelineView.vue';
 import SettingsView from './components/SettingsView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
-import { agentOf, api, rerunBlocker, rerunSteps, runLabel, type DashboardConfig, type RunState } from './api.ts';
+import { agentOf, api, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState } from './api.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
 import { useServerStatus } from './composables/useServerStatus.ts';
@@ -52,14 +52,14 @@ const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
 const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher'));
 // The open run's issue, otherwise the target repository on GitHub.
 const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.target?.repo ? `https://github.com/${ config.value.target.repo }` : ''));
-// The step the user picked; otherwise the running step, else the first one.
+// The step the user picked; otherwise the running step (also a built-in one, after the pipeline), else the first one.
 const activeStep = computed(() => {
   const r = run.value;
 
   if (!r) return '';
-  if (selectedStep.value && r.steps[selectedStep.value]) return selectedStep.value;
+  if (selectedStep.value && stepOf(r, selectedStep.value)) return selectedStep.value;
 
-  return Object.values(r.steps).find((s) => s.status === 'running')?.id || Object.keys(r.steps)[0];
+  return [...Object.values(r.steps), ...Object.values(r.builtins || {})].find((s) => s.status === 'running')?.id || Object.keys(r.steps)[0];
 });
 const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
 
@@ -318,7 +318,7 @@ function centerPanel(e: MouseEvent): void {
             :step-id="activeStep"
             :logs="logs"
             :events="events"
-            :icon="icons[agentOf(run.steps[activeStep])]"
+            :icon="stepOf(run, activeStep)?.builtin ? stepOf(run, activeStep)?.icon : icons[agentOf(run.steps[activeStep])]"
             @click="centerPanel"
           />
         </template>

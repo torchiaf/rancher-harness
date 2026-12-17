@@ -144,17 +144,50 @@ helm upgrade harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y
 With `RANCHER_HARNESS_SETTINGS_BACKEND=kubernetes` (set by the chart), settings saved in the dashboard or with
 `npm run settings -- set` are written to the settings ConfigMap or Secret – a variable a runner, agent or MCP server
 declares `secret` (or whose name looks like a token or password) goes to the Secret. Edits made in Rancher reach new runs
-within 15 seconds. A Role lets the pod `get`/`patch` exactly these objects and the memory ConfigMap.
+within 15 seconds. A Role lets the pod `get`/`patch` exactly these objects and the state ConfigMap.
 
-**Cross-run memory.** Built into the engine, so every pipeline uses it without config changes: when a run finishes, the
-orchestrator extracts short entries (developer prompts and rerun prompts, decisions recorded in artifacts, failure
-pitfalls and a concise run outcome) and saves them to the `<release>-memory` ConfigMap (`entries.json`, kept across
-`helm upgrade`, or `memory.existingConfigMap` to survive `helm uninstall`; locally `harness.memory.json` beside the
-settings file, or `$RANCHER_HARNESS_MEMORY_FILE`). Subsequent runs automatically inject those entries into agent
-prompts. It is on by default: **Settings → Memory** (or `npm run settings -- set memory off`) sets the default for new
-runs, and each run can override it – the **Memory** checkbox of the New-run form, `memory: false` in `POST /api/runs` and the
-MCP `startRun` (`getPipeline` returns the default as `memory`). A run with the memory off neither gets the entries nor
-adds its own; rerunning it from a step keeps its choice.
+**Built-in agents.** Besides the agents of a configuration, the harness has agents of its own, in its
+[`builtins/`](./builtins) folder – the same shape as a configuration: `agents/<name>/` holds each agent's `agent.json`
+and `SKILL.md`, and `builtins.json` attaches each built-in step to a phase of every run (`after`: once the pipeline has
+ended – passed or failed, and again after each rerun pass). Every pipeline runs them, and they are treated like the
+configuration's agents everywhere:
+
+- **On and off**: each has the `<AGENT>_ENABLED` setting of every agent (its card on the **Agents** page), and a run turns
+  it on or off with `enabled` – the Agents selection of the New-run form, `--disable`/`--enable` of the CLI, `enabled`
+  in the REST API and the MCP `startRun`; `getPipeline` lists them in `builtins`, their agents in `agents` (flagged
+  `builtin`) and their defaults in `enabled`. A disabled built-in step is skipped: its agent does not start, no LLM is
+  called. Rerunning a run from a step keeps the steps it turned off; `from` copies them.
+- **Running**: with the run's runner, in the run's checkout, with its `SKILL.md` and output contract; it never changes
+  the run's result.
+- **Shown**: in a **Builtin** column after the pipeline's steps (logs, prompt and artifact, like any step), tagged
+  *builtin* in the steps table of the **Pipeline** page and on the **Agents** page; `node src/cli.ts agents` lists
+  them too.
+- **Reserved**: a configuration may not use their step ids and agent names.
+
+A built-in is configuration only: the engine has no code for any of them. Besides `id`, `agent` and `phase`, a step of
+`builtins.json` can declare:
+
+- `state` – a document kept across runs (e.g. `MEMORY.md`). Before the agent starts, the engine puts the current one in
+  the run's folder (`builtins/<step>/<file>`) and tells the agent to update it in place; when the agent succeeds, the
+  engine saves it. Safeguards: an existing document is never emptied, none may exceed 64 KB, and the previous version
+  is kept (`<step>__<file>.prev`). A failed agent, or the simulate runner, leaves it as it was.
+- `shares: "steps"` – the document goes into the prompt of every step of the next runs (a section titled with the
+  agent's name, its headings one level down), as long as the built-in is enabled for that run.
+- `shareNote` – how the steps should read it, put above the document (e.g. memory's: follow the lessons unless told
+  otherwise; an `Issue <url>` section only applies to that issue).
+
+The documents are kept in the `<release>-state` ConfigMap (key `<step>__<file>`, kept across `helm upgrade`, or
+`state.existingConfigMap` to survive `helm uninstall`); locally in `harness.state/` beside the settings file, or
+`$RANCHER_HARNESS_STATE_DIR`. `npm run state:list`, `npm run state:show -- <step>` and `npm run state:clear [-- <step>]`
+show or remove them.
+
+*Memory* (`memory`, `state: MEMORY.md`, `shares: steps`) is the first built-in agent. Its `SKILL.md` makes it keep what
+a developer would remember from a run – first what made a failing check pass (above all after a rerun), then the
+user's decisions and preferences, the code's patterns and conventions, requirements of the task – leaving out file
+lists, run narration and environment problems, merging with what is already there, with a section per issue. Since the
+document is shared, every agent of the next runs gets it. Its **Level** setting (`MEMORY_LEVEL`, Agents page) says how
+much it keeps: `1` very little (only what fixed failing checks and your explicit decisions), `2` normal, `3` (default)
+complete – its `SKILL.md` reads it, like any agent setting.
 
 **One checkout per run.** In the cluster (`workspaces.perRun`, on by default) each run works in its own `git worktree`
 of the target checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
@@ -177,7 +210,7 @@ do elsewhere in the cluster; none by default.
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
 `RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
 `RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
-`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_MEMORY_CONFIGMAP` / `_FILE`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
+`_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_STATE_CONFIGMAP` / `_DIR`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
 (the folder of the per-run worktrees). `GET /healthz` answers probes.
 
 ## API for other agents (REST + MCP)
@@ -193,7 +226,7 @@ Other agents and services drive the harness through its API – the same one the
   are the config `inputs`: `GET /api/v1/config` lists them (key, label, type, `required`), `POST /api/v1/runs` takes them
   as `inputs: { <key>: <value> }`, and the served description (and the MCP `startRun` tool) has their schema.
   `POST /api/v1/runs` with `from: <run id>` starts a run again as a new run – the same inputs, prompt, runner,
-  iterations, agents and memory choice, overridable (e.g. `enabled`, `memory`) – like **Rerun** on a finished run in
+  iterations and agents (built-in steps included), overridable (e.g. `enabled`) – like **Rerun** on a finished run in
   the dashboard; `rerunRun` restarts the same run from one step.
 - **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as
   tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`, `getRunFile` – and
@@ -231,7 +264,6 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
 | `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
-| `memory` | `false` turns the cross-run memory off by default for new runs (unset = on) |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.
@@ -277,7 +309,7 @@ node src/cli.ts rerun <run-id> --from <step> [--prompt <text>] [--verbose]
 node src/cli.ts delete <run-id>... [--force] | --finished
 node src/cli.ts agents
 node src/cli.ts mcp list | login <server> | logout <server>
-node src/cli.ts memory list | clear
+node src/cli.ts state list | show <step> | clear [step]   # documents kept by the built-in steps
 node src/cli.ts install --target <repo> [--force]
 node src/cli.ts settings [show|init|set|unset|test] [--live]
 node src/cli.ts prepare                       # clone the config's target.repo when the target checkout is missing
@@ -322,6 +354,7 @@ src/
   config/
     AgentCatalog.ts              agent manifests + SKILL.md files (cached)
     ConfigLoader.ts              loads and validates harness.config.json
+    Builtins.ts                  the engine's built-in agents and steps (builtins/), loaded like a configuration
     ConfigBundle.ts              a config folder as flat ConfigMap keys (`bundle`) and back (RANCHER_HARNESS_CONFIG_BUNDLE)
     McpConfig.ts                 reads mcp/mcp.json entries, their variables, strips harness-only fields
   pipeline/
@@ -344,6 +377,7 @@ src/
   storage/
     RunStore.ts                  writes one run folder (.runs/<id>/…)
     RunRepository.ts             lists/reads/cancels/deletes runs, path-traversal safe
+    StateStore.ts                the documents built-in steps keep across runs (`state`): a folder, or a ConfigMap
   server/                        Express app
     DashboardServer.ts           app assembly (/api, /api/v1, /mcp), listen/close, static Vue app
     McpEndpoint.ts               /mcp: the x-mcp-tool operations of openapi.yaml as MCP tools, calling the REST API

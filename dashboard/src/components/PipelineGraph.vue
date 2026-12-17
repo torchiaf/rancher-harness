@@ -14,6 +14,8 @@ const loopLabel = ref<{ x: number; y: number; text: string } | null>(null);
 const size = ref({ w: 0, h: 0 });
 const columns = computed(() => levels(props.config.steps));
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
+// The engine's built-in steps (run after the pipeline), in their own column at the end.
+const builtins = computed(() => Object.values(props.run.builtins || {}));
 
 function draw(): void {
   const el = canvas.value;
@@ -162,6 +164,21 @@ onBeforeUnmount(() => observer?.disconnect());
             @rerun="$emit('rerun', $event)"
           />
         </div>
+        <div
+          v-if="builtins.length"
+          class="col engine"
+          data-testid="engine-steps"
+        >
+          <span class="engine-label"><i class="icon-gear" /> Builtin</span>
+          <StepNode
+            v-for="b in builtins"
+            :key="b.id"
+            :step="b"
+            :icon="b.icon"
+            :selected="selected === b.id"
+            @select="$emit('select', $event)"
+          />
+        </div>
       </div>
     </div>
     </div>
@@ -185,6 +202,8 @@ onBeforeUnmount(() => observer?.disconnect());
 .canvas { --loop: color-mix(in srgb, var(--warning) 55%, var(--body-text)); position: relative; min-width: max-content; }
 .columns { position: relative; z-index: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 280px; gap: 56px; align-items: center; }
 .col { display: flex; flex-direction: column; gap: 20px; }
+.col.engine { gap: 8px; padding-left: 28px; border-left: 1px dashed var(--border); }
+.engine-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 .edges { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
 .edges path { fill: none; stroke: var(--input-border); stroke-width: 2; }
 .edges path.done { stroke: var(--success); }

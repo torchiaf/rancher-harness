@@ -3,6 +3,7 @@ import { CommandRunner } from './CommandRunner.ts';
 import { SimulateRunner } from './SimulateRunner.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
 import { AgentScope } from '../settings/AgentScope.ts';
+import { Builtins } from '../config/Builtins.ts';
 import { McpConfig } from '../config/McpConfig.ts';
 import type { AgentCatalog } from '../config/AgentCatalog.ts';
 import type { McpOAuth } from '../oauth/McpOAuth.ts';
@@ -22,7 +23,7 @@ export class RunnerFactory {
 
   /** Who may receive which variables and MCP servers, from the agents' agent.json and mcp.json (re-read each time). */
   scope(): AgentScope | undefined {
-    return this.catalog ? new AgentScope(this.catalog.list(), McpConfig.read(this.mcpConfigPath)) : undefined;
+    return this.catalog ? new AgentScope([...this.catalog.list(), ...Builtins.default.agents()], McpConfig.read(this.mcpConfigPath)) : undefined;
   }
 
   get names(): string[] {

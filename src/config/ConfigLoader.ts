@@ -4,6 +4,7 @@ import { ConfigError } from '../errors.ts';
 import { defaultConfigFile } from '../paths.ts';
 import { directDependencies, downstream } from '../pipeline/dag.ts';
 import { AgentCatalog } from './AgentCatalog.ts';
+import { Builtins } from './Builtins.ts';
 import { McpConfig } from './McpConfig.ts';
 import { RunInputParser } from '../pipeline/RunInputParser.ts';
 import type { HarnessConfig } from '../types.ts';
@@ -11,9 +12,11 @@ import type { HarnessConfig } from '../types.ts';
 /** Loads and validates the committed pipeline definition (harness.config.json). */
 export class ConfigLoader {
   readonly catalog: AgentCatalog;
+  readonly builtins: Builtins;
 
-  constructor(catalog: AgentCatalog = new AgentCatalog()) {
+  constructor(catalog: AgentCatalog = new AgentCatalog(), builtins: Builtins = Builtins.default) {
     this.catalog = catalog;
+    this.builtins = builtins;
   }
 
   load(file: string = defaultConfigFile()): HarnessConfig {
@@ -36,7 +39,11 @@ export class ConfigLoader {
     if (setup !== undefined && (!Array.isArray(setup) || !setup.length || setup.some((a) => typeof a !== 'string'))) {
       errors.push('"target.setup" must be a non-empty array of strings (a command and its arguments)');
     }
+    const reserved = this.builtins.reserved();
+
     for (const s of steps) {
+      if (reserved.steps.has(s.id)) errors.push(`step id "${ s.id }" is used by a built-in step of the harness – rename the step`);
+      if (reserved.agents.has(s.agent)) errors.push(`agent name "${ s.agent }" is used by a built-in agent of the harness – rename the agent`);
       if (!s.id || !s.agent) errors.push(`step ${ JSON.stringify(s) } needs "id" and "agent"`);
       else if (!this.catalog.has(s.agent)) errors.push(`step "${ s.id }" uses unknown agent "${ s.agent }" (no agents/${ s.agent }/agent.json)`);
       if (ids.has(s.id)) errors.push(`duplicate step id "${ s.id }"`);

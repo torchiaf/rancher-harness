@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { Command, InvalidArgumentError } from 'commander';
 import { SettingsCommand } from './SettingsCommand.ts';
 import { ConfigLoader } from '../config/ConfigLoader.ts';
+import { Builtins } from '../config/Builtins.ts';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import { ConfigBundle } from '../config/ConfigBundle.ts';
 import { KubernetesClient } from '../kubernetes/KubernetesClient.ts';
@@ -163,17 +164,25 @@ export class HarnessCli {
       console.log(`✔ ${ name } disconnected`);
     });
 
-    const memory = program.command('memory').description('cross-run pipeline memory (ConfigMap in-cluster, harness.memory.json locally)');
+    // The documents built-in steps keep across runs (builtins.json `state`).
+    const state = program.command('state').description('documents the built-in steps keep across runs (a ConfigMap in-cluster, harness.state/ locally)');
 
-    memory.command('list').description('list stored memory entries').action(async() => {
-      const entries = await this.runs.memory.read();
+    state.command('list').description('list the kept documents').action(async() => {
+      const docs = await this.runs.stateStore.list();
 
-      if (!entries.length) return console.log('No memory entries yet.');
-      for (const e of entries) console.log(`[${ e.id }] (${ e.category }) ${ e.summary }${ e.detail ? ` — ${ e.detail }` : '' }`);
+      if (!docs.length) return console.log(`No state yet (${ this.runs.stateStore.backend.location }).`);
+      for (const d of docs) console.log(`${ d.step.padEnd(16) } ${ d.file.padEnd(20) } ${ `${ d.bytes } bytes`.padEnd(12) } ${ d.where }`);
     });
-    memory.command('clear').description('remove all stored memory entries').action(async() => {
-      await this.runs.memory.clear();
-      console.log('✔ Memory cleared');
+    state.command('show').description('print the document of a built-in step').argument('<step>').action(async(step: string) => {
+      const s = Builtins.default.steps.find((b) => b.id === step);
+
+      if (!s?.state) throw new Error(`built-in step "${ step }" keeps no state (see builtins/builtins.json)`);
+      console.log(await this.runs.stateStore.read(step, s.state) || `(${ s.state } is empty)`);
+    });
+    state.command('clear').description('remove the documents of a built-in step, or of all').argument('[step]').action(async(step?: string) => {
+      const removed = await this.runs.stateStore.clear(step);
+
+      console.log(`✔ removed ${ removed.length } document(s)`);
     });
 
     program.command('agents').alias('harnesses').description('list the agents and their skills').action(() => this.agents());
@@ -400,8 +409,8 @@ export class HarnessCli {
 
   agents(): void {
     void this.config; // a clear error when there is no config, before reading its agents
-    for (const a of this.catalog.list()) {
-      console.log(`${ a.icon } ${ a.name.padEnd(16) } ${ a.description }\n   skill: ${ path.join(a.dir, 'SKILL.md') }  mcp: ${ a.mcp.join(', ') || '-' }`);
+    for (const a of [...this.catalog.list(), ...Builtins.default.agents()]) {
+      console.log(`${ a.icon } ${ a.name.padEnd(16) } ${ a.builtin ? '[builtin] ' : '' }${ a.description }\n   skill: ${ path.join(a.dir, 'SKILL.md') }  mcp: ${ a.mcp.join(', ') || '-' }`);
     }
   }
 

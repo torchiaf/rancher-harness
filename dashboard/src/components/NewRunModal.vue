@@ -11,17 +11,19 @@ const emit = defineEmits<{ close: []; created: [id: string] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
-const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '', memory: true });
+const form = reactive({ notes: '', runner: '', maxIterations: 3, target: '' });
 const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
 const extra = reactive<Record<string, string>>({});
 // Steps to run, by step id: their default (Agents page) until changed here.
 const enabled = reactive<Record<string, boolean>>({});
 const titleOf = (agent: string) => props.config.agents.find((a) => a.name === agent)?.title || agent;
+// The steps a run can turn on or off: the pipeline's and the built-in ones.
+const allSteps = computed(() => [...props.config.steps, ...props.config.builtins || []]);
 const selectedSteps = computed({
-  get: () => props.config.steps.filter((s) => enabled[s.id]).map((s) => s.id),
+  get: () => allSteps.value.filter((s) => enabled[s.id]).map((s) => s.id),
   set: (ids: string[]) => {
-    for (const s of props.config.steps) enabled[s.id] = ids.includes(s.id);
+    for (const s of allSteps.value) enabled[s.id] = ids.includes(s.id);
   }
 });
 
@@ -29,24 +31,26 @@ watch(() => props.open, (open) => {
   if (open) {
     const from = props.from;
 
-    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3, memory: props.config.memory ?? true });
+    Object.assign(form, { notes: '', runner: props.config.runner, maxIterations: props.config.limits?.maxIterations ?? 3 });
     attachments.value = [];
     for (const k of Object.keys(extra)) delete extra[k];
-    for (const s of props.config.steps) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
+    for (const s of allSteps.value) enabled[s.id] = props.config.enabled?.[s.id] ?? true;
     if (from) {
       Object.assign(form, {
         notes:         from.inputs.notes || '',
         runner:        props.config.runners.includes(from.runner) ? from.runner : form.runner,
-        maxIterations: from.limits.maxIterations,
-        // Runs from before the option used the memory.
-        memory:        from.memory !== false
+        maxIterations: from.limits.maxIterations
       });
       for (const d of props.config.inputs || []) {
         const v = from.inputs[d.key];
 
         if (v?.length) extra[d.key] = Array.isArray(v) ? v.join('\n') : v;
       }
-      for (const s of props.config.steps) if (from.steps[s.id]) enabled[s.id] = !from.steps[s.id].disabled;
+      for (const s of allSteps.value) {
+        const st = from.steps[s.id] || from.builtins?.[s.id];
+
+        if (st) enabled[s.id] = !st.disabled;
+      }
     }
     error.value = '';
     dialog.value?.showModal();
@@ -62,7 +66,6 @@ async function submit(): Promise<void> {
     const { id } = await api.startRun({
       notes:         form.notes.trim() || undefined,
       attachments:   attachments.value.length ? attachments.value.map(({ name, type, content }) => ({ name, type, content })) : undefined,
-      memory:        form.memory,
       inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
       enabled:       { ...enabled },
       runner:        form.runner,
@@ -176,20 +179,9 @@ async function submit(): Promise<void> {
         id="new-run-steps"
         v-model="selectedSteps"
         label="Agents"
-        :options="config.steps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }` }))"
+        :options="allSteps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }${ 'phase' in s ? ' · builtin' : '' }` }))"
       />
 
-      <div class="labeled-input">
-        <label for="nr-memory">Memory</label>
-        <label class="checkbox">
-          <input
-            id="nr-memory"
-            v-model="form.memory"
-            type="checkbox"
-            data-testid="new-run-memory"
-          > Use lessons from earlier runs, and save this run's
-        </label>
-      </div>
 
       <div
         v-if="error"

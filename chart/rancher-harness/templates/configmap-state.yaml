@@ -1,0 +1,19 @@
+{{- /*
+The documents the built-in steps keep across runs (builtins.json `state`, one key per document, e.g. memory__MEMORY.md),
+read and written by the harness through the Kubernetes API. Existing documents are kept across `helm upgrade`. With
+state.existingConfigMap the harness uses that ConfigMap instead (the Role grants access to it).
+*/ -}}
+{{- if not .Values.state.existingConfigMap }}
+{{- $name := include "rancher-harness.stateConfigMap" . }}
+{{- $data := deepCopy ((lookup "v1" "ConfigMap" .Release.Namespace $name).data | default dict) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rancher-harness.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := $data }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}

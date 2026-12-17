@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import BadgeState from './BadgeState.vue';
-import { api, fileBase, markdown, type RunEvent, type RunState } from '../api.ts';
+import { api, fileBase, markdown, stepOf, type RunEvent, type RunState } from '../api.ts';
 
 type Tab = 'logs' | 'artifact' | 'prompt' | 'timeline' | 'summary';
 
@@ -18,9 +18,12 @@ const tab = ref<Tab>('logs');
 const picked = ref<string | null>(null);
 const content = ref<string | null>(null);
 const terminal = ref<HTMLElement | null>(null);
+const code = ref<HTMLElement | null>(null);
 const follow = ref(true);
+// Whether the Logs or Prompt body is scrolled to its end (the "scroll to bottom" button shows otherwise).
+const atBottom = ref(true);
 
-const step = computed(() => props.run.steps[props.stepId]);
+const step = computed(() => stepOf(props.run, props.stepId)!);
 // One entry per (rerun, iteration) this step ran in, oldest first; `key` names its log/prompt/artifact files.
 const iterations = computed(() => {
   const seen = new Map<string, { key: string; label: string }>();
@@ -96,12 +99,26 @@ watch([tab, key, () => step.value.status, () => props.run.status], () => {
 }, { immediate: true });
 watch(() => lines.value.length, () => nextTick(() => {
   if (follow.value && terminal.value) terminal.value.scrollTop = terminal.value.scrollHeight;
+  onScroll();
 }), { immediate: true });
+watch([tab, content], () => nextTick(onScroll));
+
+const scroller = () => (tab.value === 'logs' ? terminal.value : tab.value === 'prompt' ? code.value : null);
 
 function onScroll(): void {
-  const el = terminal.value;
+  const el = scroller();
 
-  if (el) follow.value = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  atBottom.value = !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  if (el && tab.value === 'logs') follow.value = atBottom.value;
+}
+
+function scrollToBottom(): void {
+  const el = scroller();
+
+  if (!el) return;
+  el.scrollTop = el.scrollHeight;
+  if (tab.value === 'logs') follow.value = true;
+  onScroll();
 }
 </script>
 
@@ -109,6 +126,11 @@ function onScroll(): void {
   <section class="box detail">
     <header class="detail-head">
       <h3><i :class="`icon-${ icon || 'gear' }`" /> {{ step.title }}</h3>
+      <span
+        v-if="step.builtin"
+        class="tag outline"
+        title="A step of the engine, run after the pipeline"
+      >builtin</span>
       <BadgeState :state="step.status" />
       <BadgeState
         v-if="warnings.length"
@@ -151,49 +173,64 @@ function onScroll(): void {
       </button>
     </nav>
 
-    <pre
-      v-if="tab === 'logs'"
-      ref="terminal"
-      class="terminal"
-      @scroll="onScroll"
-    ><template v-if="lines.length"><span
-      v-for="(l, i) in lines"
-      :key="i"
-      :class="lineClass(l)"
-    >{{ l }}
-</span></template><span
-      v-else
-      class="dim"
-    >Waiting for output…</span></pre>
-
-    <ul
-      v-else-if="tab === 'timeline'"
-      class="timeline"
-    >
-      <li
-        v-for="(e, i) in events"
+    <div class="body">
+      <pre
+        v-if="tab === 'logs'"
+        ref="terminal"
+        class="terminal"
+        @scroll="onScroll"
+      ><template v-if="lines.length"><span
+        v-for="(l, i) in lines"
         :key="i"
+        :class="lineClass(l)"
+      >{{ l }}
+</span></template><span
+        v-else
+        class="dim"
+      >Waiting for output…</span></pre>
+
+      <ul
+        v-else-if="tab === 'timeline'"
+        class="timeline"
       >
-        <span class="text-muted">{{ new Date(e.ts).toLocaleTimeString() }}</span>
-        <span class="text-muted"><template v-if="e.pass">r{{ e.pass }} · </template>it {{ e.iteration }}</span>
-        <span
-          class="type"
-          :class="eventClass(e)"
-        >{{ e.type }}<template v-if="e.step"> · {{ e.step }}</template></span>
-        <span>{{ eventInfo(e) }}</span>
-      </li>
-    </ul>
+        <li
+          v-for="(e, i) in events"
+          :key="i"
+        >
+          <span class="text-muted">{{ new Date(e.ts).toLocaleTimeString() }}</span>
+          <span class="text-muted"><template v-if="e.pass">r{{ e.pass }} · </template>it {{ e.iteration }}</span>
+          <span
+            class="type"
+            :class="eventClass(e)"
+          >{{ e.type }}<template v-if="e.step"> · {{ e.step }}</template></span>
+          <span>{{ eventInfo(e) }}</span>
+        </li>
+      </ul>
 
-    <div
-      v-else-if="tab === 'summary' && content"
-      class="markdown"
-      v-html="markdown(content)"
-    />
+      <div
+        v-else-if="tab === 'summary' && content"
+        class="markdown"
+        v-html="markdown(content)"
+      />
 
-    <pre
-      v-else
-      class="code"
-    >{{ content ?? 'Not available yet' }}</pre>
+      <pre
+        v-else
+        ref="code"
+        class="code"
+        @scroll="onScroll"
+      >{{ content ?? 'Not available yet' }}</pre>
+
+      <button
+        v-if="(tab === 'logs' || tab === 'prompt') && !atBottom"
+        class="to-bottom"
+        title="Scroll to bottom"
+        aria-label="Scroll to bottom"
+        data-testid="scroll-to-bottom"
+        @click="scrollToBottom"
+      >
+        <i class="icon-chevron-down" />
+      </button>
+    </div>
   </section>
 </template>
 
@@ -204,6 +241,15 @@ function onScroll(): void {
 .head-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .iteration { padding: 4px 8px; border: 1px solid var(--input-border); border-radius: var(--border-radius); background: var(--input-bg); color: var(--input-text); font: inherit; }
 .tabs { padding: 0 8px; }
+.body { position: relative; }
+.to-bottom {
+  position: absolute; right: 20px; bottom: 16px;
+  display: flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--border); background: var(--body-bg); color: var(--body-text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); opacity: 0.85;
+}
+.to-bottom:hover { opacity: 1; border-color: var(--body-text); }
 /* Every tab body has the same fixed height and scrolls inside: switching tabs or loading content
    never changes the page height, so the page does not jump. */
 .terminal, .code, .timeline, .markdown { height: 440px; overflow: auto; box-sizing: border-box; }

@@ -12,15 +12,13 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   workspaces?: boolean;
   /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
   enabled?: Record<string, boolean>;
-  /** Whether new runs use the cross-run memory by default (the Settings page). */
-  memory?: boolean;
+  /** The engine's built-in steps (the harness's builtins/), run by every pipeline; their agents are in `agents` (`builtin`). */
+  builtins?: { id: string; agent: string; phase: 'after'; state?: string; shares?: 'steps'; shareNote?: string }[];
 };
 
 export interface NewRunRequest {
   notes?: string;
   attachments?: AttachmentInput[];
-  /** Use and add to the cross-run memory (default: the setting). */
-  memory?: boolean;
   /** Values of the run inputs declared in the config (`inputs`), by key. */
   inputs?: Record<string, string>;
   /** Steps turned on or off for this run, by step id. */
@@ -205,4 +203,9 @@ export function markdown(md: string): string {
 /** The agent of a step; runs saved before the harness → agent rename stored it as `harness`. */
 export function agentOf(step?: StepState): string {
   return step?.agent ?? step?.harness ?? '';
+}
+
+/** A step of the pipeline, or a built-in step of the engine (run after the pipeline, e.g. `memory`). */
+export function stepOf(run: RunState, id: string): StepState | undefined {
+  return run.steps[id] || run.builtins?.[id];
 }

@@ -31,7 +31,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
       </div>
       <table class="sortable-table">
         <thead>
-          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Requires</th><th>Optional</th><th>Enabled</th></tr>
+          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th></tr>
         </thead>
         <tbody>
           <tr
@@ -59,6 +59,36 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
                 v-else
                 class="text-muted"
               >off</span>
+            </td>
+            <td />
+          </tr>
+          <tr
+            v-for="s in config.builtins || []"
+            :key="s.id"
+            class="builtin"
+            :data-testid="`pipeline-builtin-${ s.id }`"
+          >
+            <td><code>{{ s.id }}</code></td>
+            <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
+            <td class="text-muted">
+              {{ s.phase === 'after' ? 'after the pipeline' : s.phase }}<template v-if="s.state">
+                · keeps <code>{{ s.state }}</code>{{ s.shares === 'steps' ? ', shared with every step' : '' }}
+              </template>
+            </td>
+            <td>–</td>
+            <td />
+            <td :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`">
+              <i
+                v-if="config.enabled?.[s.id] !== false"
+                class="icon-checkmark"
+              />
+              <span
+                v-else
+                class="text-muted"
+              >off</span>
+            </td>
+            <td title="A built-in step of the engine (the harness's builtins/ folder): every pipeline runs it, after its steps – passed or failed, and again after each rerun. It never changes the run's result.">
+              <i class="icon-checkmark" />
             </td>
           </tr>
         </tbody>

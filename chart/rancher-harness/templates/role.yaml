@@ -1,4 +1,4 @@
-# The harness reads and writes its settings ConfigMap/Secret and its memory ConfigMap, and nothing else.
+# The harness reads and writes its settings ConfigMap/Secret and its state ConfigMap, and nothing else.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -10,7 +10,7 @@ rules:
     resources: ["configmaps"]
     resourceNames:
       - "{{ include "rancher-harness.fullname" . }}-settings"
-      - "{{ include "rancher-harness.memoryConfigMap" . }}"
+      - "{{ include "rancher-harness.stateConfigMap" . }}"
     verbs: ["get", "patch"]
   - apiGroups: [""]
     resources: ["secrets"]

@@ -181,6 +181,13 @@ onBeforeUnmount(() => {
             >{{ h.name }}</code>
             <span class="spacer" />
             <span
+              v-if="h.builtin"
+              class="tag outline"
+              title="A built-in agent of the engine (the harness's builtins/ folder): every pipeline runs it"
+              data-testid="agent-builtin"
+            ><i class="icon-gear" />&nbsp;builtin</span>
+            <span
+              v-else
               class="tag outline"
               :title="h.args?.rerunEnabled === false ? 'args.rerunEnabled: false – the run cannot restart from this agent, and reruns wait until it has finished' : 'args.rerunEnabled: true – the run can restart from this agent'"
             ><i :class="h.args?.rerunEnabled === false ? 'icon-lock' : 'icon-refresh'" />&nbsp;{{ h.args?.rerunEnabled === false ? 'no rerun' : 'rerunnable' }}</span>

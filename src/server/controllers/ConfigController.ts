@@ -3,6 +3,7 @@ import { SettingsService } from '../../settings/SettingsService.ts';
 import { StepSwitches } from '../../pipeline/StepSwitches.ts';
 import { Workspaces } from '../../pipeline/Workspaces.ts';
 import type { AgentCatalog } from '../../config/AgentCatalog.ts';
+import { Builtins } from '../../config/Builtins.ts';
 import type { HarnessConfig } from '../../types.ts';
 
 /** GET /api/config – the pipeline, agents and run defaults (settings applied) for the dashboard. */
@@ -11,11 +12,13 @@ export class ConfigController {
   readonly #config: HarnessConfig;
   readonly #settings: SettingsService;
   readonly #catalog: AgentCatalog;
+  readonly #builtins: Builtins;
 
-  constructor(config: HarnessConfig, settings: SettingsService, catalog: AgentCatalog) {
+  constructor(config: HarnessConfig, settings: SettingsService, catalog: AgentCatalog, builtins: Builtins = Builtins.default) {
     this.#config = config;
     this.#settings = settings;
     this.#catalog = catalog;
+    this.#builtins = builtins;
     // A caller (e.g. an agent through MCP) gets a summary; the dashboard asks for view=full (skills, settings, tools…).
     this.router.get('/', (req, res) => {
       res.json(req.query.view === 'full' ? this.describe() : this.summary());
@@ -26,7 +29,7 @@ export class ConfigController {
   summary() {
     const { agents, workspaces: _w, ...rest } = this.describe();
 
-    return { ...rest, agents: agents.map(({ name, title, description }) => ({ name, title, description })) };
+    return { ...rest, agents: agents.map(({ name, title, description, builtin }) => ({ name, title, description, ...(builtin ? { builtin } : {}) })) };
   }
 
   describe() {
@@ -44,14 +47,14 @@ export class ConfigController {
       steps:     config.steps,
       loop:      config.loop,
       inputs:    config.inputs || [],
-      // Whether each step runs by default; a run overrides it with `enabled`.
+      // Whether each step – the configuration's and the built-in ones – runs by default; a run overrides it with `enabled`.
       enabled:   StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
-      // Whether new runs use and add to the cross-run memory by default; a run overrides it with `memory`.
-      memory:    defaults.memory,
       // Each run gets its own checkout (no target path to choose).
       workspaces: !!Workspaces.fromEnv(),
-      agents:    this.#catalog.list().map(({ name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill }) => ({
-        name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill
+      // The engine's built-in steps (builtins/), run by every pipeline; their agents are in `agents`, flagged `builtin`.
+      builtins:  this.#builtins.steps,
+      agents:    [...this.#catalog.list(), ...this.#builtins.agents()].map(({ name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, builtin }) => ({
+        name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, ...(builtin ? { builtin } : {})
       }))
     };
   }

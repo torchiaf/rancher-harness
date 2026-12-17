@@ -1,0 +1,28 @@
+{
+  "name": "memory",
+  "title": "Memory",
+  "icon": "🧠",
+  "rancherIcon": "history",
+  "description": "Learns from each run: keeps the lessons the next runs get – what fixed a failing check, your decisions and preferences, the code's conventions.",
+  "args": {
+    "rerunEnabled": false
+  },
+  "settings": [
+    {
+      "key": "MEMORY_LEVEL",
+      "label": "Level",
+      "help": "How much it keeps: 1 – very little (only what fixed failing checks and your explicit decisions), 2 – normal, 3 – complete (fixes, preferences, conventions, requirements, per-issue details). Empty: 3.",
+      "default": "3"
+    }
+  ],
+  "mcp": [],
+  "tools": [
+    "git"
+  ],
+  "output": {
+    "required": [
+      "status",
+      "summary"
+    ]
+  }
+}

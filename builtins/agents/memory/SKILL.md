@@ -35,12 +35,17 @@ shorten them, and drop the least important first (from the bottom of the list be
    change in the target checkout (the branch or commit the steps report: `git log`, `git show`).
 4. **Requirements of the task** that will matter again, e.g. instructions of the issue.
 
+What the issue itself says, or how this run implemented it, is not a lesson: the next run on that issue reads the
+issue and the code. Keep what it would otherwise get wrong again.
+
 ## What to leave out
 
 - Lists of files or paths, run ids, step-by-step narration, summaries of what the run did.
 - Environment and infrastructure problems: servers down, ports in use, missing credentials or tools, timeouts, network
   errors. They teach nothing about the code.
-- Anything obvious, or already in the document.
+- Anything obvious, or already in the document – in any section, even in other words.
+- The design of the change: function-by-function descriptions of what was implemented.
+- The names of agents or pipeline steps: write "the checks", "the tests", "the review" instead.
 
 ## The document
 
@@ -60,11 +65,18 @@ Keep this structure (create it the first time; leave out empty sections and the 
 - Lessons that only apply to that issue (its own preferences, requirements and fixes).
 ```
 
-- One bullet per lesson, general enough to help a different task. Never truncate a sentence.
-- Merge, do not append: reword or extend an existing bullet instead of adding a near-duplicate; remove bullets that are
-  wrong, duplicated or not lessons (file lists, run outcomes, infrastructure errors).
+- **General sections are general.** Fixes, Preferences, Conventions and Requirements must help a task on another
+  issue: no function, variable or file names that only exist because of one issue – write the rule they illustrate,
+  or move the bullet to that issue's section.
+- **One idea, one bullet.** Before writing, look for a bullet in *any* section that already says the same thing, and
+  extend or reword that one instead; when two bullets overlap, merge them. Each bullet is at most two sentences.
+- **Issue sections are short**: at most 3 bullets, about the user's decisions for that issue and what went wrong there –
+  never a description of the solution. The heading is exactly `## Issue <issue URL>` (the plain URL, not a link).
+- Never truncate a sentence. Remove bullets that are wrong, duplicated or not lessons (file lists, run outcomes,
+  infrastructure errors).
 - Keep it within the size of its level. When it grows, merge and drop the least useful.
-- Never empty the document, and never rewrite it from scratch: change only what this run teaches.
+- Rewrite the document as a whole whenever that makes it shorter or clearer – reorder, merge, reword – but never drop
+  a lesson without merging it somewhere, and never empty the document.
 - Nothing worth keeping: leave the document as it is.
 - Do not change, commit or push anything in the target checkout.
 

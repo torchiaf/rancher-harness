@@ -484,6 +484,14 @@ test('an issue or PR numbered 401/403, or a check that could not be done, is not
     notes:  ['Could not read the Figma file']
   }), ['Could not read the Figma file']);
   assert.deepEqual(Orchestrator.accessWarnings({
+    status:  'done',
+    summary: 'saveAgentSettings throws aiConfig.form.save.forbidden before any write; the save is forbidden without canUpdate'
+  }), [], 'about the change itself, not an HTTP response');
+  assert.deepEqual(Orchestrator.accessWarnings({
+    status: 'done',
+    notes:  ['The API responded 403 Forbidden', 'got Unauthorized from Jira']
+  }), ['The API responded 403 Forbidden', 'got Unauthorized from Jira']);
+  assert.deepEqual(Orchestrator.accessWarnings({
     status: 'done',
     notes:  ['GitHub returned 403']
   }), ['GitHub returned 403']);

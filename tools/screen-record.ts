@@ -8,7 +8,8 @@
 //   node screen-record.ts status                             list the pages the browser has open
 //
 // The browser is the one at $BROWSER_CDP_URL (the harness's browser sidecar), else http://127.0.0.1:9222 – the same
-// browser the Playwright MCP server drives, so start recording once the page is open, then reproduce.
+// browser the Playwright MCP server drives, so start recording once the page is open, then reproduce. While it records,
+// the page shows a big dot where the mouse is, and a ripple on each click.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,6 +30,45 @@ async function pages(): Promise<Target[]> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// A big dot that follows the mouse – headless screencasts show no cursor – and a ripple on each click, so the viewer
+// sees where the actions happen. Added to the page (and to each page it navigates to) only while recording.
+const POINTER = `(() => {
+  if (window.__rhPointer) return;
+  const css = 'position:fixed;left:0;top:0;pointer-events:none;z-index:2147483647;border-radius:50%;';
+  const dot = document.createElement('div');
+  dot.id = '__rh-pointer';
+  dot.style.cssText = css + 'width:28px;height:28px;margin:-14px 0 0 -14px;background:rgba(255,72,72,.55);' +
+    'border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.5);display:none;transition:transform .1s;';
+  const show = () => (document.body || document.documentElement).appendChild(dot);
+  const move = (e) => {
+    dot.style.display = 'block';
+    dot.style.left = e.clientX + 'px';
+    dot.style.top = e.clientY + 'px';
+  };
+  const down = (e) => {
+    move(e);
+    dot.style.transform = 'scale(.7)';
+    const ring = document.createElement('div');
+    ring.style.cssText = css + 'width:28px;height:28px;margin:-14px 0 0 -14px;border:3px solid rgba(255,72,72,.9);' +
+      'left:' + e.clientX + 'px;top:' + e.clientY + 'px;transition:transform .5s ease-out,opacity .5s ease-out;';
+    (document.body || document.documentElement).appendChild(ring);
+    requestAnimationFrame(() => { ring.style.transform = 'scale(2.6)'; ring.style.opacity = '0'; });
+    setTimeout(() => ring.remove(), 600);
+  };
+  const up = () => { dot.style.transform = ''; };
+  window.__rhPointer = { remove: () => {
+    dot.remove();
+    removeEventListener('mousemove', move, true);
+    removeEventListener('mousedown', down, true);
+    removeEventListener('mouseup', up, true);
+    delete window.__rhPointer;
+  } };
+  addEventListener('mousemove', move, true);
+  addEventListener('mousedown', down, true);
+  addEventListener('mouseup', up, true);
+  if (document.body) show(); else addEventListener('DOMContentLoaded', show, { once: true });
+})();`;
+
 // Runs in the background: saves a PNG per screencast frame and its timestamp, until SIGTERM.
 async function record(dir: string, match: string): Promise<void> {
   const all = await pages();
@@ -40,11 +80,15 @@ async function record(dir: string, match: string): Promise<void> {
   const ws = new WebSocket(page.webSocketDebuggerUrl as string);
   const frames: { file: string; t: number }[] = [];
   let id = 0;
-  const send = (method: string, params: object = {}) => ws.send(JSON.stringify({
-    id: ++id,
-    method,
-    params
-  }));
+  const replies: Map<number, (result: Record<string, unknown>) => void> = new Map();
+  const send = (method: string, params: object = {}) => new Promise<Record<string, unknown>>((resolve) => {
+    replies.set(++id, resolve);
+    ws.send(JSON.stringify({
+      id,
+      method,
+      params
+    }));
+  });
 
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
@@ -53,6 +97,10 @@ async function record(dir: string, match: string): Promise<void> {
   ws.onmessage = (e) => {
     const msg = JSON.parse(String(e.data));
 
+    if (msg.id && replies.has(msg.id)) {
+      replies.get(msg.id)?.(msg.result || {});
+      replies.delete(msg.id);
+    }
     if (msg.method === 'Page.screencastFrame') {
       const file = `frame-${ String(frames.length).padStart(5, '0') }.png`;
 
@@ -64,7 +112,10 @@ async function record(dir: string, match: string): Promise<void> {
       send('Page.screencastFrameAck', { sessionId: msg.params.sessionId });
     }
   };
-  send('Page.enable');
+  await send('Page.enable');
+  const pointer = await send('Page.addScriptToEvaluateOnNewDocument', { source: POINTER });
+
+  await send('Runtime.evaluate', { expression: POINTER });
   send('Page.startScreencast', {
     format:        'png',
     maxWidth:      1280,
@@ -75,6 +126,9 @@ async function record(dir: string, match: string): Promise<void> {
 
   await new Promise<void>((resolve) => process.on('SIGTERM', () => resolve()));
   send('Page.stopScreencast');
+  // Leave the page as it was: the next actions are not recorded.
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pointer.identifier });
+  await send('Runtime.evaluate', { expression: 'window.__rhPointer?.remove()' });
   // A frame only arrives when the page changes: each one lasts until the next, the last one 1.5 s.
   const lines = frames.flatMap((f, i) => [`file '${ f.file }'`, `duration ${ Math.max(0.05, (frames[i + 1]?.t ?? f.t + 1.5) - f.t).toFixed(3) }`]);
 

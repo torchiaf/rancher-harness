@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 
 export const EXIT_MARK = '__EXIT__ ';
 // Decided by the sidecar itself (its binaries, libraries and caches).
-const LOCAL_ONLY = /^(PATH|HOME|NODE_OPTIONS|LD_.*|PWD|OLDPWD|SHLVL|_)$/;
+// Temporary folders too: the agent's may not exist in the sidecar, which only shares the checkout and the network.
+const LOCAL_ONLY = /^(PATH|HOME|NODE_OPTIONS|LD_.*|PWD|OLDPWD|SHLVL|_|TMPDIR|TMP|TEMP)$/;
 
 export function sidecarUrl(env: NodeJS.ProcessEnv = process.env): string {
   const url = env.BROWSER_SIDECAR_URL;

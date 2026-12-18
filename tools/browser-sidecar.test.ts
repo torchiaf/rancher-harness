@@ -21,16 +21,17 @@ test('commands run in the browser sidecar stream their output, keep their exit c
   await new Promise<void>((resolve) => server.stdout.once('data', () => resolve()));
 
   let out = '';
-  const code = await runInSidecar([process.execPath, '-e', 'console.log("api=" + process.env.API + " path-kept=" + (process.env.PATH !== "/evil")); process.exit(3)'], {
+  const code = await runInSidecar([process.execPath, '-e', 'console.log("api=" + process.env.API + " path-kept=" + (process.env.PATH !== "/evil") + " tmpdir=" + process.env.TMPDIR); process.exit(3)'], {
     url: `http://127.0.0.1:${ port }`,
     env: {
-      API:  'https://rancher.example',
-      PATH: '/evil'
+      API:    'https://rancher.example',
+      PATH:   '/evil',
+      TMPDIR: '/agent-only/tmp'
     },
     out: (text) => (out += text)
   });
 
   assert.equal(code, 3);
-  assert.match(out, /api=https:\/\/rancher\.example path-kept=true/);
+  assert.match(out, /api=https:\/\/rancher\.example path-kept=true tmpdir=(?!\/agent-only)/);
   assert.doesNotMatch(out, /__EXIT__/);
 });

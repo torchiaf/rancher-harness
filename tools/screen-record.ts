@@ -34,10 +34,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // sees where the actions happen. Added to the page (and to each page it navigates to) only while recording.
 const POINTER = `(() => {
   if (window.__rhPointer) return;
-  const css = 'position:fixed;left:0;top:0;pointer-events:none;z-index:2147483647;border-radius:50%;';
+  const css = 'position:fixed;left:0;top:0;pointer-events:none;z-index:2147483647;border-radius:50%;box-sizing:border-box;';
   const dot = document.createElement('div');
   dot.id = '__rh-pointer';
-  dot.style.cssText = css + 'width:28px;height:28px;margin:-14px 0 0 -14px;background:rgba(255,72,72,.55);' +
+  dot.style.cssText = css + 'width:16px;height:16px;margin:-8px 0 0 -8px;background:rgba(255,72,72,.55);' +
     'border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.5);display:none;transition:transform .1s;';
   const show = () => (document.body || document.documentElement).appendChild(dot);
   const move = (e) => {
@@ -49,7 +49,7 @@ const POINTER = `(() => {
     move(e);
     dot.style.transform = 'scale(.7)';
     const ring = document.createElement('div');
-    ring.style.cssText = css + 'width:28px;height:28px;margin:-14px 0 0 -14px;border:3px solid rgba(255,72,72,.9);' +
+    ring.style.cssText = css + 'width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid rgba(255,72,72,.9);' +
       'left:' + e.clientX + 'px;top:' + e.clientY + 'px;transition:transform .5s ease-out,opacity .5s ease-out;';
     (document.body || document.documentElement).appendChild(ring);
     requestAnimationFrame(() => { ring.style.transform = 'scale(2.6)'; ring.style.opacity = '0'; });

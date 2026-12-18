@@ -464,7 +464,7 @@ test('a step reporting done while saying it could not read a source gets access 
   assert.ok(state.steps.side.warnings === undefined);
 });
 
-test('an issue or PR numbered 401/403 is not an access warning', () => {
+test('an issue or PR numbered 401/403, or a check that could not be done, is not an access warning', () => {
   const artifact = {
     status:  'done',
     summary: 'Issue #403 – Missing UI tools',
@@ -475,6 +475,14 @@ test('an issue or PR numbered 401/403 is not an access warning', () => {
   };
 
   assert.deepEqual(Orchestrator.accessWarnings(artifact, '# Issue #403 – Missing UI tools (bug)\nSee PR 401.'), []);
+  assert.deepEqual(Orchestrator.accessWarnings({
+    status:   'done',
+    verdicts: ['AC13 light/dark themes | could not check | needs a browser']
+  }), []);
+  assert.deepEqual(Orchestrator.accessWarnings({
+    status: 'done',
+    notes:  ['Could not read the Figma file']
+  }), ['Could not read the Figma file']);
   assert.deepEqual(Orchestrator.accessWarnings({
     status: 'done',
     notes:  ['GitHub returned 403']

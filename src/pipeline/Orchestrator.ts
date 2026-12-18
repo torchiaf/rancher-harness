@@ -82,7 +82,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   static readonly FAILURE_STATUSES = ['error', 'failed', 'blocked'];
   /** Phrases meaning an agent could not read a source; flagged when the agent still reports `done`. */
   // 401/403 only next to an HTTP word: a bare number is often an issue or PR number (e.g. issues/403, "Issue #403").
-  static readonly ACCESS_FAILURE = /\b(?:HTTP|status|error|code|returned|returns|got)\W{0,3}40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load|check)/i;
+  // "Could not check X" is a limit of the work (no browser, no role), not a source the agent could not reach.
+  static readonly ACCESS_FAILURE = /\b(?:HTTP|status|error|code|returned|returns|got)\W{0,3}40[13]\b|forbidden|unauthori[sz]ed|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load)\b/i;
 
   static readonly DEFAULT_LIMITS: Limits = {
     maxIterations:  3,

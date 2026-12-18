@@ -76,27 +76,32 @@ async function pick(e: Event): Promise<void> {
     return;
   }
   uploadError.value = '';
-  pending.value = {
+  const picked = {
     name:      file.name,
     documents: docs as Record<string, string>,
     data
   };
+
+  // Only a file that overwrites documents this harness already has needs confirming; new ones are imported at once.
+  if (Object.keys(picked.documents).some((name) => state.value?.documents[name] !== undefined)) {
+    pending.value = picked;
+  } else {
+    await upload(picked);
+  }
 }
 
-async function confirmUpload(): Promise<void> {
-  if (!pending.value) {
-    return;
-  }
+async function upload(file: { name: string; data: unknown }): Promise<void> {
   uploading.value = true;
   uploadError.value = '';
   try {
-    const { imported } = await api.uploadState(pending.value.data);
+    const { imported } = await api.uploadState(file.data);
 
-    notice.value = `Uploaded ${ imported.join(', ') } from ${ pending.value.name }`;
+    notice.value = `Uploaded ${ imported.join(', ') } from ${ file.name }`;
     pending.value = null;
     await load();
   } catch (e) {
-    uploadError.value = (e as Error).message;
+    // In the dialog when it is open, else under the buttons.
+    (pending.value ? uploadError : error).value = (e as Error).message;
   } finally {
     uploading.value = false;
   }
@@ -180,14 +185,14 @@ onMounted(load);
 
     <ConfirmDialog
       :open="!!pending"
-      :title="`Upload ${ pending?.name || '' }?`"
-      confirm-label="Upload"
-      confirm-icon="icon-upload"
+      :title="`Replace with ${ pending?.name || '' }?`"
+      confirm-label="Replace"
+      confirm-icon="icon-copy"
       testid="confirm-upload"
       :busy="uploading"
       :error="uploadError"
       @cancel="pending = null"
-      @confirm="confirmUpload"
+      @confirm="pending && upload(pending)"
     >
       <p>These documents of this harness will be replaced:</p>
       <ul class="replace">

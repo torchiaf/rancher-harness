@@ -190,10 +190,6 @@ function remove(index: number): void {
     gap: 6px;
   }
 
-  .attach-btn:not(:hover) {
-    background: transparent;
-  }
-
   .file-input {
     display: none;
   }

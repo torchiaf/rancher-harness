@@ -126,6 +126,7 @@ pre,
 
 .btn:disabled {
   background: var(--disabled-bg);
+  border-color: transparent;
   color: var(--disabled-text);
   cursor: not-allowed;
 }

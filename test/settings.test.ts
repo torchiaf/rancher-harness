@@ -134,6 +134,46 @@ for (const p of parts) { process.stdout.write(p); await new Promise((r) => setTi
   assert.deepEqual(logged.slice(1), ['The report is\n', ' in `artifacts/test-2.json` and `artifacts/test-2.md` ✔\n', 'no newline at end']);
 });
 
+test('stopping an agent stops everything it started, not only the agent CLI', { skip: process.platform === 'win32' }, async() => {
+  const dir = tmpDir('rh-tree-');
+  const agent = path.join(dir, 'agent.ts');
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Fake agent CLI: starts a long-running child (as a server or a test run would be) and waits.
+  fs.writeFileSync(agent, `import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+fs.writeFileSync(${ JSON.stringify(path.join(dir, 'child.pid')) }, String(child.pid));
+setInterval(() => {}, 1000);\n`);
+  const controller = new AbortController();
+  const done = CommandRunner.spawn(process.execPath, [agent], {
+    cwd:    dir,
+    signal: controller.signal,
+    log:    () => {}
+  }).catch(() => {});
+
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(dir, 'child.pid')); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const childPid = Number(fs.readFileSync(path.join(dir, 'child.pid'), 'utf8'));
+
+  assert.ok(alive(childPid));
+  controller.abort(new Error('cancelled'));
+  await done;
+  for (let i = 0; i < 30 && alive(childPid); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(!alive(childPid), 'the child the agent started is stopped with it');
+});
+
 test('each agent only receives its own declared variables and MCP servers, even when they are exported in the shell', async() => {
   const dir = tmpDir('rh-scope-');
   const agentCli = path.join(dir, 'agent.ts');

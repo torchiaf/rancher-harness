@@ -6,6 +6,47 @@ import { McpConfig } from '../config/McpConfig.ts';
 import type { AgentScope } from '../settings/AgentScope.ts';
 import type { McpServerEntry, Runner, RunnerContext } from '../types.ts';
 
+/**
+ * Agents run in a process group of their own (POSIX), so stopping one stops everything it started – shells, servers,
+ * MCP servers, browser-sidecar clients – not only the agent CLI. The groups still running are stopped when the harness
+ * exits, or on SIGINT/SIGTERM when nothing else handles them (the CLI's own handlers cancel the run instead).
+ */
+const GROUPS = process.platform !== 'win32';
+const running = new Set<number>();
+
+function stopGroup(pid: number, sig: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, sig);
+  } catch {
+    // Already gone.
+  }
+}
+
+function stopAll(): void {
+  for (const pid of running) {
+    stopGroup(pid, 'SIGKILL');
+  }
+}
+
+let cleanupInstalled = false;
+
+function installCleanup(): void {
+  if (cleanupInstalled) {
+    return;
+  }
+  cleanupInstalled = true;
+  process.on('exit', stopAll);
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+    process.on(sig, () => {
+      if (process.listenerCount(sig) > 1) {
+        return;
+      }
+      stopAll();
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    });
+  }
+}
+
 export interface CommandRunnerOptions {
   command: string[];
   /** Appended after the command template (model and extra args from settings). */
@@ -197,12 +238,24 @@ export class CommandRunner implements Runner {
           ...inherited,
           ...env
         },
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio:    ['ignore', 'pipe', 'pipe'],
+        detached: GROUPS
       });
+      const pid = child.pid;
       const kill = () => {
-        child.kill('SIGTERM');
-        setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 5000).unref();
+        if (GROUPS && pid) {
+          stopGroup(pid, 'SIGTERM');
+          setTimeout(() => stopGroup(pid, 'SIGKILL'), 5000).unref();
+        } else {
+          child.kill('SIGTERM');
+          setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 5000).unref();
+        }
       };
+
+      if (GROUPS && pid) {
+        installCleanup();
+        running.add(pid);
+      }
 
       if (signal.aborted) {
         kill();
@@ -221,6 +274,11 @@ export class CommandRunner implements Runner {
         stdout.flush();
         stderr.flush();
         signal.removeEventListener('abort', kill);
+        if (GROUPS && pid) {
+          // What the agent left running in the background (a server, a watcher) ends with it.
+          running.delete(pid);
+          stopGroup(pid, 'SIGTERM');
+        }
         if (signal.aborted) {
           return reject(signal.reason);
         }

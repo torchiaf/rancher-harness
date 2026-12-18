@@ -70,15 +70,31 @@ const server = http.createServer(async(req, res) => {
 
   for (const [k, v] of Object.entries(job.env || {})) if (!PROTECTED.test(k) && typeof v === 'string') env[k] = v;
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-  const child = spawn(job.argv[0], job.argv.slice(1), { cwd: job.cwd || process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // A process group of its own: stopping the command stops everything it started (e.g. Cypress, its browser and Xvfb),
+  // not only its first process.
+  const child = spawn(job.argv[0], job.argv.slice(1), { cwd: job.cwd || process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  const stopGroup = (sig) => {
+    try {
+      process.kill(-child.pid, sig);
+    } catch {
+      // Already gone.
+    }
+  };
 
   child.stdout.on('data', (c) => res.write(c));
   child.stderr.on('data', (c) => res.write(c));
   child.on('error', (e) => res.end(`${ e.message }\n__EXIT__ 127\n`));
-  child.on('close', (code, signal) => res.end(`\n__EXIT__ ${ code ?? (signal ? 128 : 1) }\n`));
-  // The client went away: stop the command.
+  child.on('close', (code, signal) => {
+    // What the command left running in the background ends with it.
+    stopGroup('SIGTERM');
+    res.end(`\n__EXIT__ ${ code ?? (signal ? 128 : 1) }\n`);
+  });
+  // The client went away (its agent was stopped, or the harness restarted): stop the command and everything it started.
   res.on('close', () => {
-    if (child.exitCode === null) child.kill('SIGTERM');
+    if (child.exitCode === null && child.pid) {
+      stopGroup('SIGTERM');
+      setTimeout(() => stopGroup('SIGKILL'), 5000).unref();
+    }
   });
 });
 

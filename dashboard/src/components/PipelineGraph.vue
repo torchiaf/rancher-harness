@@ -4,7 +4,7 @@ import {
 } from 'vue';
 import StepNode from './StepNode.vue';
 import {
-  directDeps, levels, rerunBlocker, type DashboardConfig, type RunState
+  directDeps, graphLayout, rerunBlocker, type DashboardConfig, type RunState
 } from '../api.ts';
 
 const props = defineProps<{ run: RunState; config: DashboardConfig; selected: string }>();
@@ -20,7 +20,10 @@ const size = ref({
   w: 0,
   h: 0
 });
-const columns = computed(() => levels(props.config.steps));
+const layout = computed(() => graphLayout(props.config.steps));
+const colOf = computed(() => Object.fromEntries(layout.value.cells.map((c) => [c.step.id, c.col])));
+/** Horizontal gap between columns (`.columns` column-gap). */
+const GAP = 56;
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
 // The engine's built-in steps (run after the pipeline), in their own column at the end.
 const builtins = computed(() => Object.values(props.run.builtins || {}));
@@ -53,6 +56,9 @@ function draw(): void {
       const x2 = b.left - origin.left - 6;
       const y2 = b.top + b.height / 2 - origin.top;
       const mx = (x1 + x2) / 2;
+      // An edge that skips columns bends in the gap after its source, then runs along its target's row, which the
+      // skipped columns leave empty (graphLayout).
+      const skips = colOf.value[step.id] - colOf.value[dep] > 1;
       const target = props.run.steps[step.id];
       const source = props.run.steps[dep];
       // Only a dependency produced in the target's current iteration feeds it: on a loop re-run the target
@@ -60,7 +66,7 @@ function draw(): void {
       const feeding = target.status === 'running' && source.iteration === target.iteration && (source.pass || 0) === (target.pass || 0);
 
       out.push({
-        d:   `M${ x1 },${ y1 } C${ mx },${ y1 } ${ mx },${ y2 } ${ x2 },${ y2 }`,
+        d:   skips ? `M${ x1 },${ y1 } C${ x1 + GAP / 2 },${ y1 } ${ x1 + GAP / 2 },${ y2 } ${ x1 + GAP },${ y2 } L${ x2 },${ y2 }` : `M${ x1 },${ y1 } C${ mx },${ y1 } ${ mx },${ y2 } ${ x2 },${ y2 }`,
         cls: feeding ? 'active' : source.status === 'done' || source.status === 'skipped' ? 'done' : ''
       });
     }
@@ -169,17 +175,16 @@ onBeforeUnmount(() => observer?.disconnect());
         </svg>
         <div class="columns">
           <div
-            v-for="(col, i) in columns"
-            :key="i"
-            class="col"
+            v-for="c in layout.cells"
+            :key="c.step.id"
+            class="cell"
+            :style="{ gridColumn: c.col + 1, gridRow: c.row + 1 }"
           >
             <StepNode
-              v-for="s in col"
-              :key="s.id"
-              :step="run.steps[s.id]"
-              :icon="icons[s.agent]"
-              :selected="selected === s.id"
-              :rerun-blocker="rerunBlocker(run, s.id)"
+              :step="run.steps[c.step.id]"
+              :icon="icons[c.step.agent]"
+              :selected="selected === c.step.id"
+              :rerun-blocker="rerunBlocker(run, c.step.id)"
               @select="$emit('select', $event)"
               @rerun="$emit('rerun', $event)"
             />
@@ -188,6 +193,7 @@ onBeforeUnmount(() => observer?.disconnect());
             v-if="builtins.length"
             class="col engine"
             data-testid="engine-steps"
+            :style="{ gridColumn: layout.cols + 1, gridRow: `1 / span ${ layout.rows }` }"
           >
             <span class="engine-label"><i class="icon-gear" /> Builtin</span>
             <StepNode
@@ -254,9 +260,8 @@ onBeforeUnmount(() => observer?.disconnect());
     position: relative;
     z-index: 1;
     display: grid;
-    grid-auto-flow: column;
     grid-auto-columns: 280px;
-    gap: 56px;
+    gap: 20px 56px;
     align-items: center;
   }
 

@@ -231,6 +231,59 @@ export function levels(steps: StepConfig[]): StepConfig[][] {
   return cols.filter(Boolean);
 }
 
+/** A step's place in the pipeline graph: its column (`levels`) and its row. */
+export interface GraphCell { step: StepConfig; col: number; row: number }
+
+/**
+ * Columns from `levels`, rows so the graph reads straight: the widest column takes rows in config order, and every
+ * other step the median row of its neighbours (the steps it is drawn connected to), nearest columns first. Chains then
+ * stay on one row, and an edge that skips columns runs along rows the skipped columns leave empty.
+ */
+export function graphLayout(steps: StepConfig[]): { cells: GraphCell[]; rows: number; cols: number } {
+  const cols = levels(steps);
+  const colOf = new Map(cols.flatMap((c, i) => c.map((s) => [s.id, i] as const)));
+  const neighbours = new Map<string, string[]>(steps.map((s) => [s.id, []]));
+
+  for (const s of steps) {
+    for (const d of directDeps(steps, s)) {
+      neighbours.get(s.id)?.push(d);
+      neighbours.get(d)?.push(s.id);
+    }
+  }
+  const row = new Map<string, number>();
+  const widest = cols.reduce((w, c, i) => (c.length > cols[w].length ? i : w), 0);
+  const median = (id: string): number => {
+    const r = (neighbours.get(id) || []).filter((n) => row.has(n)).map((n) => row.get(n) as number).sort((a, b) => a - b);
+
+    return r.length ? (r[Math.floor((r.length - 1) / 2)] + r[Math.ceil((r.length - 1) / 2)]) / 2 : 0;
+  };
+
+  cols[widest]?.forEach((s, i) => row.set(s.id, i));
+  for (const c of cols.map((_, i) => i).filter((i) => i !== widest).sort((a, b) => Math.abs(a - widest) - Math.abs(b - widest) || a - b)) {
+    let last = -1;
+
+    for (const w of cols[c].map((s, i) => ({
+      s,
+      i,
+      r: median(s.id)
+    })).sort((a, b) => a.r - b.r || a.i - b.i)) {
+      last = Math.max(Math.round(w.r), last + 1);
+      row.set(w.s.id, last);
+    }
+  }
+  const cells = steps.map((s) => ({
+    step: s,
+    col:  colOf.get(s.id) as number,
+    row:  row.get(s.id) as number
+  }));
+
+  return {
+    cells,
+    rows: Math.max(0, ...cells.map((c) => c.row)) + 1,
+    cols: cols.length
+  };
+}
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',

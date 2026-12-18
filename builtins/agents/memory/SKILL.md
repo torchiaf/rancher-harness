@@ -81,10 +81,11 @@ Keep this structure (create it the first time; leave out empty sections and the 
   issue: no function, variable or file names that only exist because of one issue – write the rule they illustrate,
   or move the bullet to that issue's section.
 - **One idea, one bullet.** Before writing, look for a bullet in *any* section that already says the same thing, and
-  reword that one instead; when two bullets overlap, merge them. A new detail that is a different idea gets its own
-  bullet – do not extend a bullet with it (e.g. with a semicolon).
-- **Short bullets**: one idea in at most about 40 words. Split a bullet that has grown past that into one bullet per
-  idea.
+  reword that one instead; when two bullets overlap, merge them. A detail of the same rule – how to apply it, its
+  exception, how to test it – can stay in that bullet; a different rule gets its own bullet, never appended to another
+  one (e.g. with a semicolon).
+- **Short bullets**: one rule in at most about 40 words. Split a bullet that has grown past that, or that holds two
+  rules, into one bullet per rule.
 - **Issue sections are short**: at most 3 bullets, about the user's decisions for that issue and what went wrong there –
   never a description of the solution. The heading is exactly `## Issue <issue URL>` (the plain URL, not a link).
 - Never truncate a sentence. Remove bullets that are wrong, duplicated or not lessons (file lists, run outcomes,

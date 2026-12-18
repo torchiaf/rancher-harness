@@ -79,7 +79,63 @@ function endPan(e: PointerEvent): void {
   }
   pan.value = null;
 }
+
+/** Zoom of the graph (CSS `zoom`, so its scroll area follows), kept across runs and reloads. */
+const ZOOM_MIN = 0.3;
+const ZOOM_MAX = 2;
+const ZOOM_KEY = 'rancher-harness.graph-zoom';
+const zoom = ref(clampZoom(Number(localStorage.getItem(ZOOM_KEY)) || 1));
+
+function clampZoom(z: number): number {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+}
+
+/** Zooms around `anchorX` (a viewport x inside the graph; default its middle), keeping what is under it in place. */
+function setZoom(z: number, anchorX?: number): void {
+  const el = wrap.value;
+  const next = clampZoom(z);
+
+  if (next === zoom.value) {
+    return;
+  }
+  if (el) {
+    const box = el.getBoundingClientRect();
+    const x = (anchorX ?? box.left + box.width / 2) - box.left;
+    const scrollLeft = (el.scrollLeft + x) * (next / zoom.value) - x;
+
+    nextTick(() => {
+      el.scrollLeft = scrollLeft;
+    });
+  }
+  zoom.value = next;
+  localStorage.setItem(ZOOM_KEY, String(next));
+}
+
+/** The whole graph in the panel's width (never above 100%). */
+function fitZoom(): void {
+  const el = wrap.value;
+  const c = canvas.value;
+
+  if (!el || !c) {
+    return;
+  }
+  const style = getComputedStyle(el);
+  const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+
+  setZoom(Math.min(1, room / c.offsetWidth));
+}
+
+/** Ctrl/⌘ + wheel (and a trackpad pinch, which browsers report as one) zooms; a plain wheel still scrolls the page. */
+function onWheel(e: WheelEvent): void {
+  if (!e.ctrlKey && !e.metaKey) {
+    return;
+  }
+  e.preventDefault();
+  setZoom(zoom.value * Math.exp(-e.deltaY / 300), e.clientX);
+}
 const edges = ref<Edge[]>([]);
+/** Width of the graph's vertical scrollbar, when it has one: the actions keep the same gap from it as from the top. */
+const scrollbar = ref(0);
 const loopLabel = ref<{ x: number; y: number; text: string } | null>(null);
 const size = ref({
   w: 0,
@@ -99,14 +155,28 @@ function draw(): void {
   if (!el) {
     return;
   }
-  const origin = el.getBoundingClientRect();
-  const box = (id: string) => el.querySelector(`[data-step="${ id }"]`)?.getBoundingClientRect();
+  const zoomed = el.getBoundingClientRect();
+  // Client rects are zoomed (in browsers that standardized CSS zoom), the edges are drawn inside the zoomed canvas:
+  // measure in its own units.
+  const k = zoomed.width / el.offsetWidth || 1;
+  const unzoom = (r: DOMRect) => new DOMRect(r.left / k, r.top / k, r.width / k, r.height / k);
+  const origin = unzoom(zoomed);
+  const box = (id: string) => {
+    const r = el.querySelector(`[data-step="${ id }"]`)?.getBoundingClientRect();
+
+    return r && unzoom(r);
+  };
   const out: Edge[] = [];
 
   size.value = {
     w: el.scrollWidth,
     h: el.scrollHeight
   };
+  if (wrap.value) {
+    const style = getComputedStyle(wrap.value);
+
+    scrollbar.value = wrap.value.offsetWidth - wrap.value.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+  }
 
   for (const step of props.config.steps) {
     for (const dep of directDeps(props.config.steps, step)) {
@@ -170,10 +240,14 @@ const redraw = () => nextTick(() => requestAnimationFrame(draw));
 let observer: ResizeObserver | null = null;
 
 watch(() => props.run, redraw, { deep: true });
+watch(zoom, redraw);
 onMounted(() => {
   observer = new ResizeObserver(redraw);
   if (canvas.value) {
     observer.observe(canvas.value);
+  }
+  if (wrap.value) {
+    observer.observe(wrap.value);
   }
   redraw();
 });
@@ -183,10 +257,56 @@ onBeforeUnmount(() => observer?.disconnect());
 <template>
   <div class="graph-panel">
     <div
-      v-if="$slots.actions"
       class="graph-actions"
+      :style="{ right: `${ 12 + scrollbar }px` }"
     >
-      <slot name="actions" />
+      <div
+        v-if="$slots.actions"
+        class="run-actions"
+      >
+        <slot name="actions" />
+      </div>
+      <div
+        class="graph-zoom"
+        data-testid="graph-zoom"
+        @click.stop
+      >
+        <button
+          class="btn btn-sm role-secondary"
+          aria-label="Zoom out"
+          title="Zoom out (Ctrl/⌘ + wheel)"
+          :disabled="zoom <= ZOOM_MIN"
+          @click="setZoom(zoom - 0.1)"
+        >
+          <i class="icon-minus" />
+        </button>
+        <button
+          class="btn btn-sm role-secondary level"
+          aria-label="Reset zoom"
+          title="Reset zoom to 100%"
+          data-testid="graph-zoom-level"
+          @click="setZoom(1)"
+        >
+          {{ Math.round(zoom * 100) }}%
+        </button>
+        <button
+          class="btn btn-sm role-secondary"
+          aria-label="Zoom in"
+          title="Zoom in (Ctrl/⌘ + wheel)"
+          :disabled="zoom >= ZOOM_MAX"
+          @click="setZoom(zoom + 0.1)"
+        >
+          <i class="icon-plus" />
+        </button>
+        <button
+          class="btn btn-sm role-secondary"
+          aria-label="Fit to width"
+          title="Fit the whole graph in the panel"
+          @click="fitZoom"
+        >
+          Fit
+        </button>
+      </div>
     </div>
     <div
       ref="wrap"
@@ -196,10 +316,12 @@ onBeforeUnmount(() => observer?.disconnect());
       @pointermove="movePan"
       @pointerup="endPan"
       @pointercancel="endPan"
+      @wheel="onWheel"
     >
       <div
         ref="canvas"
         class="canvas"
+        :style="{ zoom }"
       >
         <svg
           class="edges"
@@ -293,21 +415,45 @@ onBeforeUnmount(() => observer?.disconnect());
     background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 20px 20px, var(--box-bg);
   }
 
-  /* Outside the horizontally scrolling area, so the actions stay in the panel's top-right corner. */
+  /* Outside the horizontally scrolling area, so the zoom and run actions stay in the panel's top-right corner (its top
+     does not move when zooming changes its height). */
   .graph-actions {
     position: absolute;
     top: 12px;
     right: 12px;
     z-index: 2;
     display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .run-actions,
+  .graph-zoom {
+    display: flex;
     gap: 8px;
     background: var(--box-bg);
     border-radius: var(--border-radius);
+    pointer-events: auto;
+  }
+
+  .graph-zoom {
+    gap: 4px;
+  }
+
+  .graph-zoom .btn {
+    min-width: 32px;
+    padding: 0 8px;
+  }
+
+  .graph-zoom .level {
+    min-width: 56px;
   }
 
   .graph-wrap {
     overflow-x: auto;
-    padding: 20px 16px 64px;
+    padding: 96px 16px 64px;
     cursor: grab;
   }
 
@@ -320,12 +466,13 @@ onBeforeUnmount(() => observer?.disconnect());
     cursor: pointer;
   }
 
-  .graph-actions + .graph-wrap {
-    padding-top: 56px;
-  }
-
   .graph-actions :slotted(.btn) {
     gap: 6px;
+  }
+
+  /* The row's gap spaces them; a margin of the parent's buttons would push them off the zoom row's right edge. */
+  .graph-actions .run-actions :slotted(.btn.btn-sm) {
+    margin-right: 0;
   }
 
   .graph-actions :slotted(.btn .label) {

@@ -178,6 +178,8 @@ test('GET /api/v1/runs: summaries by default, filtered by status and limited; vi
         }
       }
     }));
+    // A run being executed keeps its heartbeat fresh (else it reads as interrupted).
+    fs.writeFileSync(path.join(runsDir, id, 'HEARTBEAT'), new Date().toISOString());
   };
 
   fakeRun('20200101-000001-aaaa', 'passed', '2020-01-01T00:00:01Z');

@@ -16,6 +16,7 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
  *   <runsDir>/<runId>/prompts/        exact prompts sent to the agent (<step>-<iteration>.md)
  *   <runsDir>/<runId>/logs/           raw agent output (<step>-<iteration>.log)
  *   <runsDir>/<runId>/CANCEL          created to request cancellation
+ *   <runsDir>/<runId>/HEARTBEAT       touched every few seconds by the process executing the run
  *   <runsDir>/<runId>/SUMMARY.md      final report
  */
 export class RunStore {
@@ -101,6 +102,16 @@ export class RunStore {
     }
 
     return saved;
+  }
+
+  /** Tells readers (any process) that the run is still being executed: see RunRepository's interrupted runs. */
+  heartbeat(): void {
+    try {
+      fs.writeFileSync(this.path('HEARTBEAT'), new Date().toISOString());
+    } catch {
+      // Called from a timer: a failed write (e.g. a full disk) must not crash the harness. Readers then see the run as
+      // interrupted, which a full disk makes true soon anyway.
+    }
   }
 
   cancelRequested(): boolean {

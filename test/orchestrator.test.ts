@@ -721,3 +721,41 @@ test('turning a step off also turns off the steps that require it (step `require
   assert.deepEqual(StepSwitches.withRequirements(steps, ['a']), ['a', 'b', 'c']);
   assert.deepEqual(StepSwitches.withRequirements(steps, ['c']), ['c'], 'required steps stay on');
 });
+
+test('a run whose process stopped (stale HEARTBEAT) is reported failed with its running steps interrupted', async() => {
+  const manager = runManager({ runner: fakeRunner({ check: checker(1) }) });
+
+  await manager.settings.update({ env: { REPORT_URL: 'https://r' } }, manager.config);
+  const state = await manager.start({
+    inputs,
+    runnerName: 'cli-a'
+  }).done;
+  const dir = manager.repository.runDir(state.id)!;
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+
+  // As the harness leaves it when it is killed mid-run: running, a step running, a heartbeat from long ago.
+  Object.assign(saved, {
+    status:     'running',
+    finishedAt: undefined
+  });
+  Object.assign(saved.steps.check, {
+    status:     'running',
+    finishedAt: undefined
+  });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(saved));
+  const old = new Date(Date.now() - 5 * 60_000);
+
+  fs.utimesSync(path.join(dir, 'HEARTBEAT'), old, old);
+  const recovered = manager.repository.get(state.id)!;
+
+  assert.equal(recovered.status, 'failed');
+  assert.match(recovered.error!, /interrupted/);
+  assert.equal(recovered.steps.check.status, 'cancelled');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).status, 'failed', 'written back');
+
+  // A fresh heartbeat: still executing somewhere, left alone.
+  Object.assign(saved, { status: 'running' });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(saved));
+  fs.writeFileSync(path.join(dir, 'HEARTBEAT'), 'now');
+  assert.equal(manager.repository.get(state.id)!.status, 'running');
+});

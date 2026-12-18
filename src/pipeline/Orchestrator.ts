@@ -240,11 +240,21 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     if (this.state.status !== 'pending' && !this.#pendingRerun) {
       throw new Error(`run ${ this.state.id } already ${ this.state.status }`);
     }
-    const runTimer = setTimeout(() => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)), runTimeoutSec * 1000);
-    const cancelPoll = setInterval(() => this.#store.cancelRequested() && this.cancel(), 500);
-
     this.begin();
 
+    // Started right before the `try`, so its `finally` always clears them.
+    const runTimer = setTimeout(() => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)), runTimeoutSec * 1000);
+    let polls = 0;
+    const cancelPoll = setInterval(() => {
+      if (polls++ % 10 === 0) {
+        this.#store.heartbeat();
+      }
+      if (this.#store.cancelRequested()) {
+        this.cancel();
+      }
+    }, 500);
+
+    this.#store.heartbeat();
     try {
       await this.#lifecycle.beforeRun?.();
       let input: Partial<HarnessGraphState> = { inputs: this.state.inputs };

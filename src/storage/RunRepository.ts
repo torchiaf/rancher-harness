@@ -45,10 +45,50 @@ export class RunRepository {
       return null;
     }
     try {
-      return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as RunState;
+      return RunRepository.interrupted(dir, JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as RunState);
     } catch {
       return null;
     }
+  }
+
+  /** A run is dead once its HEARTBEAT is this old: no process executes it any more. */
+  static readonly STALE_MS = 60_000;
+
+  /**
+   * A run still marked running whose process stopped (the harness restarted, ran out of memory or was killed): its
+   * HEARTBEAT is stale. It is marked failed, its running steps interrupted, so it can be rerun from a step.
+   */
+  static interrupted(dir: string, state: RunState): RunState {
+    if (state.status !== 'running') {
+      return state;
+    }
+    const beat = path.join(dir, 'HEARTBEAT');
+    const last = fs.existsSync(beat) ? fs.statSync(beat).mtimeMs : Date.parse(state.startedAt || state.createdAt);
+
+    if (Date.now() - last < RunRepository.STALE_MS) {
+      return state;
+    }
+    const at = new Date().toISOString();
+    const reason = 'interrupted: the process executing the run stopped (the harness restarted, ran out of memory or was killed) – rerun it from a step';
+
+    for (const st of [...Object.values(state.steps), ...Object.values(state.builtins || {})]) {
+      if (st.status === 'running') {
+        Object.assign(st, {
+          status:     'cancelled',
+          error:      reason,
+          finishedAt: at
+        });
+      }
+    }
+    Object.assign(state, {
+      status:     'failed',
+      error:      reason,
+      finishedAt: at
+    });
+    fs.writeFileSync(path.join(dir, 'state.json.tmp'), JSON.stringify(state, null, 2));
+    fs.renameSync(path.join(dir, 'state.json.tmp'), path.join(dir, 'state.json'));
+
+    return state;
   }
 
   /** Newest first. */

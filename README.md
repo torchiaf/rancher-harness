@@ -352,6 +352,7 @@ tools/                   bundled tools any configuration's agents can list in ag
   figma.ts               Figma REST API: node tree, styles, text, PNG/SVG exports (FIGMA_TOKEN)
   storybook.ts           the published Rancher Storybook: search components, stories, args, import paths
   browser-sidecar.ts     runs a command in the chart's browser sidecar ($BROWSER_SIDECAR_URL)
+  screen-record.ts       records a browser page over CDP ($BROWSER_CDP_URL) into an animated GIF and a .webm
   deploy-rancher.sh      a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally)
 src/
   cli.ts                         entry point → cli/HarnessCli

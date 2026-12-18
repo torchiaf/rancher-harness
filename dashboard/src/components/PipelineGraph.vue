@@ -14,6 +14,71 @@ defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 interface Edge { d: string; cls: string }
 
 const canvas = ref<HTMLElement | null>(null);
+const wrap = ref<HTMLElement | null>(null);
+/** Dragging the background pans the graph: sideways its own scroll, up and down the page's (the nearest scrolling parent). */
+const pan = ref<{ x: number; y: number; left: number; top: number; scroller: HTMLElement; moved: boolean } | null>(null);
+
+function scrollParent(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) {
+      return p;
+    }
+  }
+
+  return document.scrollingElement as HTMLElement;
+}
+
+function startPan(e: PointerEvent): void {
+  const el = wrap.value;
+
+  // Only the background: cards, buttons and links keep their clicks.
+  if (!el || e.button !== 0 || (e.target as HTMLElement).closest('.node, button, a, input, select, textarea')) {
+    return;
+  }
+  const scroller = scrollParent(el);
+
+  pan.value = {
+    x:     e.clientX,
+    y:     e.clientY,
+    left:  el.scrollLeft,
+    top:   scroller.scrollTop,
+    scroller,
+    moved: false
+  };
+  el.setPointerCapture(e.pointerId);
+  e.preventDefault();
+}
+
+function movePan(e: PointerEvent): void {
+  const p = pan.value;
+
+  if (!p || !wrap.value) {
+    return;
+  }
+  p.moved ||= Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 4;
+  wrap.value.scrollLeft = p.left - (e.clientX - p.x);
+  p.scroller.scrollTop = p.top - (e.clientY - p.y);
+}
+
+function endPan(e: PointerEvent): void {
+  const el = wrap.value;
+
+  if (pan.value && el?.hasPointerCapture(e.pointerId)) {
+    el.releasePointerCapture(e.pointerId);
+  }
+  // Releasing the button after a drag still fires a click: swallow it, so the graph is not re-centred like after a
+  // real click on the background.
+  if (pan.value?.moved && el) {
+    const swallow = (c: MouseEvent) => c.stopPropagation();
+
+    el.addEventListener('click', swallow, {
+      capture: true,
+      once:    true
+    });
+    setTimeout(() => el.removeEventListener('click', swallow, { capture: true }), 0);
+  }
+  pan.value = null;
+}
 const edges = ref<Edge[]>([]);
 const loopLabel = ref<{ x: number; y: number; text: string } | null>(null);
 const size = ref({
@@ -123,7 +188,15 @@ onBeforeUnmount(() => observer?.disconnect());
     >
       <slot name="actions" />
     </div>
-    <div class="graph-wrap">
+    <div
+      ref="wrap"
+      class="graph-wrap"
+      :class="{ panning: !!pan }"
+      @pointerdown="startPan"
+      @pointermove="movePan"
+      @pointerup="endPan"
+      @pointercancel="endPan"
+    >
       <div
         ref="canvas"
         class="canvas"
@@ -235,6 +308,16 @@ onBeforeUnmount(() => observer?.disconnect());
   .graph-wrap {
     overflow-x: auto;
     padding: 20px 16px 64px;
+    cursor: grab;
+  }
+
+  .graph-wrap.panning {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  .graph-wrap :deep(.node) {
+    cursor: pointer;
   }
 
   .graph-actions + .graph-wrap {

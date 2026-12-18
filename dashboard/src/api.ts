@@ -170,7 +170,7 @@ export function ago(iso: string, nowMs = Date.now()): string {
 }
 
 export function issueLabel(url: string): string {
-  const m = url.match(/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)/);
+  const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(?:issues|pull)\/(\d+)/);
 
   return m ? `${ m[1] }#${ m[2] }` : url;
 }

@@ -7,6 +7,7 @@ import { AgentCatalog } from './AgentCatalog.ts';
 import { Builtins } from './Builtins.ts';
 import { McpConfig } from './McpConfig.ts';
 import { RunInputParser } from '../pipeline/RunInputParser.ts';
+import { HarnessState, LOOP_GATE } from '../pipeline/HarnessGraphBuilder.ts';
 import type { HarnessConfig } from '../types.ts';
 
 /** Loads and validates the committed pipeline definition (harness.config.json). */
@@ -42,8 +43,13 @@ export class ConfigLoader {
       errors.push('"target.setup" must be a non-empty array of strings (a command and its arguments)');
     }
     const reserved = this.builtins.reserved();
+    // Step ids are LangGraph node names: they cannot be one of the graph's state fields or nodes.
+    const graphNames = new Set([...Object.keys(HarnessState.spec), LOOP_GATE, '__start__', '__end__']);
 
     for (const s of steps) {
+      if (graphNames.has(s.id)) {
+        errors.push(`step id "${ s.id }" is reserved by the pipeline graph (${ [...graphNames].join(', ') }) – rename the step`);
+      }
       if (reserved.steps.has(s.id)) {
         errors.push(`step id "${ s.id }" is used by a built-in step of the harness – rename the step`);
       }

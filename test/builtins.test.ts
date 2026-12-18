@@ -224,7 +224,7 @@ test('the built-ins are a config-shaped folder of the harness: memory runs after
   assert.equal(agent.settings?.[0].key, 'MEMORY_ENABLED', 'switched like any agent');
 });
 
-test('a configuration may not reuse the step ids or agent names of the built-ins', () => {
+test('a configuration may not use the step ids or agent names of the built-ins, nor the names of the pipeline graph', () => {
   const steps = [...config.steps, {
     id:    'memory',
     agent: 'intake'
@@ -234,6 +234,13 @@ test('a configuration may not reuse the step ids or agent names of the built-ins
     ...config,
     steps
   }), /step id "memory" is used by a built-in step/);
+  assert.throws(() => new ConfigLoader(catalog).validate({
+    ...config,
+    steps: [...config.steps, {
+      id:    'reuse',
+      agent: 'intake'
+    }]
+  }), /step id "reuse" is reserved by the pipeline graph/, 'a LangGraph state field, rejected before a run fails on it');
 });
 
 test('a shared document is nested in its prompt section: headings one level down, code fences untouched', () => {

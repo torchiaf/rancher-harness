@@ -35,10 +35,12 @@ export interface NewRunRequest {
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const isJson = res.headers.get('content-type')?.includes('json');
-  const body = isJson ? await res.json() : await res.text();
+  const body: unknown = isJson ? await res.json() : await res.text();
 
   if (!res.ok) {
-    throw new Error(isJson && body?.error ? body.error : `${ res.status } ${ res.statusText }`);
+    const error = isJson ? (body as { error?: string } | null)?.error : undefined;
+
+    throw new Error(error || `${ res.status } ${ res.statusText }`);
   }
 
   return body as T;
@@ -170,9 +172,9 @@ export function ago(iso: string, nowMs = Date.now()): string {
 }
 
 export function issueLabel(url: string): string {
-  const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(?:issues|pull)\/(\d+)/);
+  const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(?:issues|pull)\/(\d+)(?:\/commits\/([0-9a-f]{7,40}))?/);
 
-  return m ? `${ m[1] }#${ m[2] }` : url;
+  return m ? `${ m[1] }#${ m[2] }${ m[3] ? `@${ m[3].slice(0, 7) }` : '' }` : url;
 }
 
 /** What a run is about: its issue (e.g. rancher-ai-ui#123), otherwise its title, otherwise its id. */

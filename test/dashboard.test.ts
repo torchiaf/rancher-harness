@@ -6,6 +6,7 @@ import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
 import type { Runner, RunState } from '../src/types.ts';
+import { issueLabel } from '../dashboard/src/api.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -648,4 +649,9 @@ test('POST /api/runs and /rerun save prompt attachments into the run folder and 
 
   assert.equal(afterRerun.attachments?.length, 2);
   assert.ok(prompts.some((p) => p.includes('attachments/extra.txt')));
+});
+
+test('issueLabel: a pull request commit URL shows the short commit', () => {
+  assert.equal(issueLabel('https://github.com/rancher/dashboard/pull/20009'), 'dashboard#20009');
+  assert.equal(issueLabel('https://github.com/rancher/dashboard/pull/20009/commits/079cbd32a341e72ea24803937a2ae2bcadd284a0'), 'dashboard#20009@079cbd3');
 });

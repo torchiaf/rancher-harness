@@ -16,8 +16,8 @@ Read `$MEMORY_LEVEL` first (`echo "$MEMORY_LEVEL"`): how much the document keeps
 
 | Level | Keeps | Size of the document |
 | --- | --- | --- |
-| `1` – very little | Only point 1 below (what made a failing check pass) and the user's explicit decisions (point 2). No conventions, no requirements, no issue sections. | at most about 8 bullets, one sentence each |
-| `2` – normal | Points 1 and 2, plus the conventions (point 3) that a check enforced or the user asked for. Issue sections only for requirements likely to matter again. | at most about 20 bullets, one or two sentences each |
+| `1` – very little | Only point 1 below (what made a failing check pass) and the user's explicit decisions (point 2). No conventions, no requirements, no issue sections. | at most about 8 bullets of about 25 words |
+| `2` – normal | Points 1 and 2, plus the conventions (point 3) that a check enforced or the user asked for. Issue sections only for requirements likely to matter again. | at most about 20 bullets |
 | `3` – complete | Everything below, with the details that make a rule applicable (APIs, names, how to test it). | at most about 40 bullets |
 
 When the document holds more than its level allows (e.g. the level was lowered), condense it to fit: merge bullets,
@@ -38,6 +38,18 @@ shorten them, and drop the least important first (from the bottom of the list be
 What the issue itself says, or how this run implemented it, is not a lesson: the next run on that issue reads the
 issue and the code. Keep what it would otherwise get wrong again.
 
+## Only what is relevant
+
+The document is not a log of the runs: most runs teach nothing new, and then the right update is no change at all.
+
+- **Ask before adding:** would an agent working on a *different* task get this wrong without the bullet? If not, or if
+  an existing bullet already leads to the right result, do not add it.
+- **At most one new bullet per run.** Prefer making an existing bullet more general, or more precise, over adding one;
+  a detail only belongs in a bullet when the rule cannot be applied without it.
+- **One concept, once.** Bullets that express the same concept – even in other words, with other examples, or in
+  other sections – become one bullet with the general rule; drop the examples that add nothing to it.
+- Keep the document's size stable: when you add a bullet, look for one to merge or drop.
+
 ## What to leave out
 
 - Lists of files or paths, run ids, step-by-step narration, summaries of what the run did.
@@ -53,7 +65,7 @@ Keep this structure (create it the first time; leave out empty sections and the 
 
 ```markdown
 ## Fixes
-- One complete sentence: the rule. Optionally one or two sentences with the why or the how.
+- The rule, then optionally the why or the how – one idea, at most about 40 words.
 
 ## Preferences
 
@@ -69,7 +81,10 @@ Keep this structure (create it the first time; leave out empty sections and the 
   issue: no function, variable or file names that only exist because of one issue – write the rule they illustrate,
   or move the bullet to that issue's section.
 - **One idea, one bullet.** Before writing, look for a bullet in *any* section that already says the same thing, and
-  extend or reword that one instead; when two bullets overlap, merge them. Each bullet is at most two sentences.
+  reword that one instead; when two bullets overlap, merge them. A new detail that is a different idea gets its own
+  bullet – do not extend a bullet with it (e.g. with a semicolon).
+- **Short bullets**: one idea in at most about 40 words. Split a bullet that has grown past that into one bullet per
+  idea.
 - **Issue sections are short**: at most 3 bullets, about the user's decisions for that issue and what went wrong there –
   never a description of the solution. The heading is exactly `## Issue <issue URL>` (the plain URL, not a link).
 - Never truncate a sentence. Remove bullets that are wrong, duplicated or not lessons (file lists, run outcomes,

@@ -168,9 +168,11 @@ function draw(): void {
   };
   const out: Edge[] = [];
 
+  // The cards' box, not scrollWidth/scrollHeight: those include this SVG (64px taller than what it measured), so each
+  // redraw of a live run would grow it again.
   size.value = {
-    w: el.scrollWidth,
-    h: el.scrollHeight
+    w: el.offsetWidth,
+    h: el.offsetHeight
   };
   if (wrap.value) {
     const style = getComputedStyle(wrap.value);

@@ -86,6 +86,11 @@ pre,
   border-radius: 4px;
 }
 
+/* Where a vertical and a horizontal scrollbar meet: otherwise the browser paints it white. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }

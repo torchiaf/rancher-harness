@@ -257,6 +257,47 @@ onBeforeUnmount(() => observer?.disconnect());
 <template>
   <div class="graph-panel">
     <div
+      class="graph-zoom"
+      data-testid="graph-zoom"
+      @click.stop
+    >
+      <button
+        class="btn btn-sm role-tertiary"
+        aria-label="Zoom out"
+        title="Zoom out (Ctrl/⌘ + wheel)"
+        :disabled="zoom <= ZOOM_MIN"
+        @click="setZoom(zoom - 0.1)"
+      >
+        <i class="icon-minus" />
+      </button>
+      <button
+        class="btn btn-sm role-tertiary level"
+        aria-label="Reset zoom"
+        title="Reset zoom to 100%"
+        data-testid="graph-zoom-level"
+        @click="setZoom(1)"
+      >
+        {{ Math.round(zoom * 100) }}%
+      </button>
+      <button
+        class="btn btn-sm role-tertiary"
+        aria-label="Zoom in"
+        title="Zoom in (Ctrl/⌘ + wheel)"
+        :disabled="zoom >= ZOOM_MAX"
+        @click="setZoom(zoom + 0.1)"
+      >
+        <i class="icon-plus" />
+      </button>
+      <button
+        class="btn btn-sm role-tertiary"
+        aria-label="Fit to width"
+        title="Fit the whole graph in the panel"
+        @click="fitZoom"
+      >
+        Fit
+      </button>
+    </div>
+    <div
       class="graph-actions"
       :style="{ right: `${ 12 + scrollbar }px` }"
     >
@@ -265,47 +306,6 @@ onBeforeUnmount(() => observer?.disconnect());
         class="run-actions"
       >
         <slot name="actions" />
-      </div>
-      <div
-        class="graph-zoom"
-        data-testid="graph-zoom"
-        @click.stop
-      >
-        <button
-          class="btn btn-sm role-secondary"
-          aria-label="Zoom out"
-          title="Zoom out (Ctrl/⌘ + wheel)"
-          :disabled="zoom <= ZOOM_MIN"
-          @click="setZoom(zoom - 0.1)"
-        >
-          <i class="icon-minus" />
-        </button>
-        <button
-          class="btn btn-sm role-secondary level"
-          aria-label="Reset zoom"
-          title="Reset zoom to 100%"
-          data-testid="graph-zoom-level"
-          @click="setZoom(1)"
-        >
-          {{ Math.round(zoom * 100) }}%
-        </button>
-        <button
-          class="btn btn-sm role-secondary"
-          aria-label="Zoom in"
-          title="Zoom in (Ctrl/⌘ + wheel)"
-          :disabled="zoom >= ZOOM_MAX"
-          @click="setZoom(zoom + 0.1)"
-        >
-          <i class="icon-plus" />
-        </button>
-        <button
-          class="btn btn-sm role-secondary"
-          aria-label="Fit to width"
-          title="Fit the whole graph in the panel"
-          @click="fitZoom"
-        >
-          Fit
-        </button>
       </div>
     </div>
     <div
@@ -422,11 +422,6 @@ onBeforeUnmount(() => observer?.disconnect());
     top: 12px;
     right: 12px;
     z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-    pointer-events: none;
   }
 
   .run-actions,
@@ -435,10 +430,15 @@ onBeforeUnmount(() => observer?.disconnect());
     gap: 8px;
     background: var(--box-bg);
     border-radius: var(--border-radius);
-    pointer-events: auto;
   }
 
+  /* Top-left corner, as far from the panel's left edge as from its top; its top does not move when zooming changes
+     the panel's height, so the buttons stay under the pointer. */
   .graph-zoom {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
     gap: 4px;
   }
 
@@ -453,7 +453,7 @@ onBeforeUnmount(() => observer?.disconnect());
 
   .graph-wrap {
     overflow-x: auto;
-    padding: 96px 16px 64px;
+    padding: 56px 16px 64px;
     cursor: grab;
   }
 

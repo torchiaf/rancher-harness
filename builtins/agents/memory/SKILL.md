@@ -17,7 +17,7 @@ Read `$MEMORY_LEVEL` first (`echo "$MEMORY_LEVEL"`): how much the document keeps
 | Level | Keeps | Size of the document |
 | --- | --- | --- |
 | `1` – very little | Only point 1 below (what made a failing check pass) and the user's explicit decisions (point 2). No conventions, no requirements, no issue sections. | at most about 8 bullets of about 25 words |
-| `2` – normal | Points 1 and 2, plus the conventions (point 3) that a check enforced or the user asked for. Issue sections only for requirements likely to matter again. | at most about 20 bullets |
+| `2` – normal | Points 1 to 3, plus the conventions (point 4) that a check enforced or the user asked for. Issue sections only for requirements likely to matter again. | at most about 20 bullets |
 | `3` – complete | Everything below, with the details that make a rule applicable (APIs, names, how to test it). | at most about 40 bullets |
 
 When the document holds more than its level allows (e.g. the level was lowered), condense it to fit: merge bullets,
@@ -30,10 +30,14 @@ shorten them, and drop the least important first (from the bottom of the list be
    the next time. Compare the failing and the passing artifacts; read the change in the code.
 2. **The user's decisions and preferences**: the prompts of the run, the rerun prompts first – they correct what the
    agents did. Keep their meaning, in full.
-3. **Patterns, conventions and rules of the code** that the change applied or that the checks enforced: how the code is
+3. **A step's result that did not hold** – any step, not only the checks: one the user corrected in a rerun, that a
+   later step contradicted or had to work around, or that made the change fail later (e.g. a design mapping, a
+   component choice, a requirement that was missed, a publish or deploy that failed because of the change). Read the
+   artifacts of every step that ran, not only their summaries; write what the step should have done.
+4. **Patterns, conventions and rules of the code** that the change applied or that the checks enforced: how the code is
    structured, which APIs and components to use, how tests are written, performance or reactivity practices. Read the
    change in the target checkout (the branch or commit the steps report: `git log`, `git show`).
-4. **Requirements of the task** that will matter again, e.g. instructions of the issue.
+5. **Requirements of the task** that will matter again, e.g. instructions of the issue.
 
 What the issue itself says, or how this run implemented it, is not a lesson: the next run on that issue reads the
 issue and the code. Keep what it would otherwise get wrong again.

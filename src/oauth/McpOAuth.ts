@@ -46,18 +46,26 @@ export class McpOAuth {
   readonly store: JsonStore<Record<string, StoredServer>>;
   readonly mcpConfigFile: string;
   readonly #fetch: Fetch;
+  /** The variables `${VAR}` / `${VAR:-default}` in a server's URL are filled from (the agents' environment). */
+  readonly #env: () => Record<string, string | undefined>;
   readonly #pending = new Map<string, PendingFlow>();
 
   /** `store` (e.g. a Kubernetes Secret) or `file` (a local JSON file, mode 600) keeps the tokens. */
   constructor({
-    file, store, mcpConfigFile, fetch: fetchImpl = globalThis.fetch
-  }: { file?: string; store?: JsonStore<Record<string, StoredServer>>; mcpConfigFile: string; fetch?: Fetch }) {
+    file, store, mcpConfigFile, fetch: fetchImpl = globalThis.fetch, env = () => process.env
+  }: { file?: string; store?: JsonStore<Record<string, StoredServer>>; mcpConfigFile: string; fetch?: Fetch; env?: () => Record<string, string | undefined> }) {
     if (!store && !file) {
       throw new Error('McpOAuth needs a token store or file');
     }
     this.store = store || new FileJsonStore<Record<string, StoredServer>>(file as string);
     this.mcpConfigFile = mcpConfigFile;
     this.#fetch = fetchImpl;
+    this.#env = env;
+  }
+
+  /** The URL of a server entry with its variables filled in (`${VAR:-default}`: the default when VAR is not set). */
+  url(entry: McpServerEntry, env: Record<string, string | undefined> = this.#env()): string {
+    return (entry.url || '').replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_m, k: string, d = '') => env[k] || d);
   }
 
   // ── servers and status ─────────────────────────────────────────────────
@@ -69,8 +77,10 @@ export class McpOAuth {
   list(): McpServerView[] {
     const store = this.#load();
 
+    const env = this.#env();
+
     return Object.entries(this.entries()).map(([name, e]) => {
-      const saved = store[name]?.url === e.url ? store[name] : undefined;
+      const saved = store[name]?.url === this.url(e, env) ? store[name] : undefined;
       const tokens = saved?.tokens;
       const expired = !!tokens?.expiresAt && tokens.expiresAt <= Date.now() && !tokens.refreshToken;
 
@@ -96,9 +106,13 @@ export class McpOAuth {
   async begin(server: string, redirectUri: string, env: Record<string, string | undefined> = process.env): Promise<string> {
     const entry = this.#entry(server);
     const store = this.#load();
-    const saved: StoredServer = store[server]?.url === entry.url ? store[server] : {
-      url: entry.url!,
-      ...await this.discover(entry.url!)
+    const serverUrl = this.url(entry, {
+      ...this.#env(),
+      ...env
+    });
+    const saved: StoredServer = store[server]?.url === serverUrl ? store[server] : {
+      url: serverUrl,
+      ...await this.discover(serverUrl)
     };
     const pre = entry.oauth?.clientId ? McpOAuth.expandEnv(entry.oauth, env) : null;
 
@@ -178,7 +192,7 @@ export class McpOAuth {
     const saved = store[server];
     const entry = this.entries()[server];
 
-    if (!saved?.tokens || !entry || saved.url !== entry.url) {
+    if (!saved?.tokens || !entry || saved.url !== this.url(entry)) {
       return null;
     }
     const { tokens } = saved;

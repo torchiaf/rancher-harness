@@ -85,13 +85,21 @@ export class RunManager {
     this.catalog = catalog;
     const mcpConfigFile = config.mcpConfig ? path.resolve(config.dir || '.', config.mcpConfig) : '';
 
+    // A server's URL may use settings variables, like the agents' mcp.json: shell-exported ones take precedence.
+    const oauthEnv = () => ({
+      ...settings.load().env,
+      ...process.env
+    });
+
     // Next to the settings: the settings Secret in Kubernetes, harness.oauth.json beside the settings file locally.
     this.oauth = oauth || new McpOAuth(settings.store instanceof KubernetesSettingsStore ? {
       store: new KubernetesOAuthStore(settings.store.backend),
-      mcpConfigFile
+      mcpConfigFile,
+      env:   oauthEnv
     } : {
       file: path.join(path.dirname(settings.file), 'harness.oauth.json'),
-      mcpConfigFile
+      mcpConfigFile,
+      env:  oauthEnv
     });
     this.stateStore = stateStore || StateStore.fromEnv(path.dirname(settings.file));
     this.#runners = new RunnerFactory(config, this.oauth, catalog);

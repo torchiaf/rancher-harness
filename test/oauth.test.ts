@@ -208,3 +208,28 @@ test('MCP API: lists servers, starts sign-in with a localhost callback, and the 
   assert.match(await done.text(), /Connected to remote/);
   assert.equal(((await (await fetch(`${ base }/api/mcp`)).json()) as { auth: string }[])[0].auth, 'connected');
 });
+
+test('MCP OAuth: a server URL with ${VAR:-default} is filled from the settings before sign-in, else its default', async(t) => {
+  const { base } = await fakeAuthServer(t);
+  const dir = tmpDir('rh-oauth-');
+  const mcpConfigFile = path.join(dir, 'mcp.json');
+
+  fs.writeFileSync(mcpConfigFile, JSON.stringify({
+    mcpServers: {
+      remote: {
+        type: 'http',
+        url:  '${REMOTE_URL:-http://localhost:1}/mcp'
+      }
+    }
+  }));
+  const env: Record<string, string> = { REMOTE_URL: base };
+  const oauth = new McpOAuth({
+    file: path.join(dir, 'oauth.json'),
+    mcpConfigFile,
+    env:  () => env
+  });
+  const authUrl = new URL(await oauth.begin('remote', 'http://localhost:4848/api/mcp/oauth/callback'));
+
+  assert.equal(authUrl.searchParams.get('resource'), `${ base }/mcp`);
+  assert.equal(oauth.url(oauth.entries().remote, {}), 'http://localhost:1/mcp');
+});

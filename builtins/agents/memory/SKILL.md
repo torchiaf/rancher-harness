@@ -46,6 +46,12 @@ issue and the code. Keep what it would otherwise get wrong again.
 
 The document is not a log of the runs: most runs teach nothing new, and then the right update is no change at all.
 
+- **Only confirmed lessons.** A lesson needs evidence beyond an agent's own output: the user said it (a prompt, a
+  rerun prompt, a reply), a check failed and then passed because of it, or the people the work was for accepted it (a
+  finding they kept or the author fixed, a change that was merged). A claim an agent made – a finding, a diagnosis, a
+  conclusion – that nobody confirmed is not a lesson, however convincing it reads. Where you can see what happened to
+  an earlier run's output (e.g. on its pull request), learn from that too: what was dropped or rejected is a lesson as
+  much as what was kept.
 - **Ask before adding:** would an agent working on a *different* task get this wrong without the bullet? If not, or if
   an existing bullet already leads to the right result, do not add it.
 - **At most one new bullet per run.** Prefer making an existing bullet more general, or more precise, over adding one;

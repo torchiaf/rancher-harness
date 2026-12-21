@@ -67,6 +67,13 @@ const server = http.createServer(async(req, res) => {
     return;
   }
   const env = { ...process.env };
+  // Tools the harness installed for the user (e.g. kubectl and helm, downloaded by deploy-rancher.sh) live in
+  // $HOME/.local/bin, and HOME is the volume both containers share: commands run here find them too.
+  const localBin = `${ process.env.HOME }/.local/bin`;
+
+  if (process.env.HOME && !(env.PATH || '').split(':').includes(localBin)) {
+    env.PATH = `${ env.PATH || '' }:${ localBin }`;
+  }
 
   for (const [k, v] of Object.entries(job.env || {})) if (!PROTECTED.test(k) && typeof v === 'string') env[k] = v;
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });

@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { RunnerFactory } from '../src/runners/RunnerFactory.ts';
 import { CommandRunner } from '../src/runners/CommandRunner.ts';
+import { ConnectionTester } from '../src/runners/ConnectionTester.ts';
 import { AgentScope } from '../src/settings/AgentScope.ts';
 import { KubernetesBackend, KubernetesOAuthStore, KubernetesSettingsStore } from '../src/settings/SettingsStore.ts';
 import { KubernetesClient } from '../src/kubernetes/KubernetesClient.ts';
@@ -581,4 +582,52 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
     ...config,
     target: { setup: [] }
   }), /"target.setup" must be a non-empty array/);
+});
+
+test('the connection test gives the CLI the MCP config a run would, and shows what the CLI printed', async() => {
+  const dir = tmpDir('rh-connection-');
+  const cli = path.join(dir, 'cli.ts');
+
+  // Fake agent CLI: like a real one, it refuses an MCP server whose URL is not valid, on its first line of output.
+  fs.writeFileSync(cli, `#!/usr/bin/env node
+import fs from 'node:fs';
+if (process.argv.includes('--version')) {
+  console.log('Fake CLI 1.2.3\\nRun update to check for updates.');
+} else {
+  const { mcpServers } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+  for (const [name, s] of Object.entries(mcpServers)) {
+    if (!URL.canParse(s.url)) {
+      console.error('mcpServers.' + name + '.url: Invalid url');
+      process.exit(1);
+    }
+  }
+  console.log(process.argv[2].match(/RANCHER_HARNESS_OK/)[0]);
+}
+`, { mode: 0o755 });
+  const check = async(url: string) => {
+    fs.writeFileSync(path.join(dir, 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        api: {
+          type: 'http',
+          url
+        }
+      }
+    }));
+
+    return new ConnectionTester({
+      ...config,
+      dir,
+      mcpConfig: 'mcp.json',
+      runners:   { fake: { command: [cli, '{prompt}', '{mcpConfig}'] } }
+    } as HarnessConfig).test('fake', {}, { live: true });
+  };
+  const valid = await check('${RH_TEST_UNSET_URL:-http://localhost:4850}/mcp');
+
+  assert.equal(valid.ok, true, valid.output);
+  assert.match(valid.checks.find((c) => c.name === 'cli')?.detail || '', /Fake CLI 1\.2\.3$/);
+
+  const invalid = await check('not a url');
+
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.output || '', /mcpServers\.api\.url: Invalid url/);
 });

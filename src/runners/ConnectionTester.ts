@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CommandRunner } from './CommandRunner.ts';
@@ -50,7 +51,7 @@ export class ConnectionTester {
     checks.push({
       name:   'cli',
       ok:     version.ok,
-      detail: version.ok ? `${ bin } ${ version.output.replace(/^\$.*\n/, '').trim().split('\n')[0] }` : version.output.split('\n').at(-1) || 'failed'
+      detail: version.ok ? `${ bin } ${ version.output.trim().split('\n')[0] }` : version.output.split('\n').at(-1) || 'failed'
     });
 
     for (const f of SettingsService.runnerFields(this.config).filter((x) => x.runner === name && x.secret)) {
@@ -71,19 +72,33 @@ export class ConnectionTester {
     let output: string | undefined;
 
     if (live && version.ok) {
-      const tmp = os.tmpdir();
-      const [, ...args] = CommandRunner.expand([...opts.command, ...SettingsService.runnerArgs(this.config, name, settings)], {
-        prompt:     `Reply with exactly ${ LIVE_TOKEN } and nothing else. Do not use any tools.`,
-        mcpConfig:  this.#runners.mcpConfigPath,
-        runDir:     tmp,
-        agentDir:   path.join(this.config.dir || '.', 'agents'),
-        toolsDir:   Orchestrator.toolsDir(this.config),
-        cwd:        tmp
-      });
-      const res = await ConnectionTester.capture(bin, args, env, 180_000);
-      const ok = res.ok && res.output.includes(LIVE_TOKEN);
+      let ok = false;
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-connection-'));
 
-      output = res.output.replace(/^\$.*\n/, '').slice(-2000);
+      try {
+        // The MCP config as a run's agents get it: variables filled in, harness-only fields removed.
+        const mcpConfig = this.#runners.mcpConfigPath ? await CommandRunner.resolveMcpConfig(this.#runners.mcpConfigPath, {
+          ...process.env,
+          ...env
+        }, tmp) : '';
+        const [, ...args] = CommandRunner.expand([...opts.command, ...SettingsService.runnerArgs(this.config, name, settings)], {
+          prompt:   `Reply with exactly ${ LIVE_TOKEN } and nothing else. Do not use any tools.`,
+          mcpConfig,
+          runDir:   tmp,
+          agentDir: path.join(this.config.dir || '.', 'agents'),
+          toolsDir: Orchestrator.toolsDir(this.config),
+          cwd:      tmp
+        });
+        const res = await ConnectionTester.capture(bin, args, env, 180_000);
+
+        ok = res.ok && res.output.includes(LIVE_TOKEN);
+        output = res.output.slice(-2000);
+      } finally {
+        fs.rmSync(tmp, {
+          recursive: true,
+          force:     true
+        });
+      }
       checks.push({
         name:   'prompt',
         ok,
@@ -100,24 +115,26 @@ export class ConnectionTester {
   }
 
   static async capture(bin: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<{ ok: boolean; output: string }> {
-    let output = '';
+    const logged: string[] = [];
+    // The first entry is the command line itself, not something the CLI printed.
+    const printed = () => logged.slice(1).join('');
 
     try {
       await CommandRunner.spawn(bin, args, {
         cwd:    os.tmpdir(),
         env,
         signal: AbortSignal.timeout(timeoutMs),
-        log:    (t) => (output += t)
+        log:    (t) => logged.push(t)
       });
 
       return {
-        ok: true,
-        output
+        ok:     true,
+        output: printed()
       };
     } catch (e) {
       return {
         ok:     false,
-        output: `${ output }\n${ (e as Error).message }`.trim()
+        output: `${ printed() }\n${ (e as Error).message }`.trim()
       };
     }
   }

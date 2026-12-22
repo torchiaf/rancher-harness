@@ -354,7 +354,6 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
   .prompt-dialog[open] {
     display: flex;
     flex-direction: column;
-    overflow: auto;
   }
 
   .prompt-dialog header {
@@ -388,10 +387,16 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     font-size: 12px;
   }
 
+  /* Same as the SKILL.md dialog's content. */
   .prompt-dialog pre {
-    flex: none;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
     margin: 0;
+    padding: 12px;
     border-radius: 0;
+    background: var(--yaml-editor-bg);
+    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

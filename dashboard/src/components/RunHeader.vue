@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import BadgeState from './BadgeState.vue';
 import { duration, runLabel, type DashboardConfig, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
@@ -20,11 +20,16 @@ const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 
 }));
 
 const now = useNow();
+// A long prompt is clamped to two lines in the header; "Show more" opens all of it, and the earlier ones, in a dialog.
+const PROMPT_PREVIEW = 160;
+const promptDialog = ref<HTMLDialogElement | null>(null);
 // Prompts replaced by reruns, oldest first (the header shows the current one).
-const promptHistory = computed(() => {
-  const earlier = (props.run.reruns || []).filter((r) => r.previousPrompt && r.previousPrompt !== r.prompt).map((r) => `• ${ r.previousPrompt } (replaced at rerun ${ r.pass })`);
+const earlierPrompts = computed(() => (props.run.reruns || []).filter((r) => r.previousPrompt && r.previousPrompt !== r.prompt));
+const promptHistory = computed(() => (earlierPrompts.value.length ? `Run prompt. Earlier prompts:\n${ earlierPrompts.value.map((r) => `• ${ r.previousPrompt } (replaced at rerun ${ r.pass })`).join('\n') }` : 'Run prompt, sent to every card'));
+const promptIsLong = computed(() => {
+  const notes = props.run.inputs.notes || '';
 
-  return earlier.length ? `Run prompt. Earlier prompts:\n${ earlier.join('\n') }` : 'Run prompt, sent to every card';
+  return notes.length > PROMPT_PREVIEW || notes.split('\n').length > 2 || earlierPrompts.value.length > 0;
 });
 const elapsed = computed(() => duration(props.run.startedAt, props.run.finishedAt, now.value));
 // A rerun restarts the implement ⇄ test loop at iteration 1.
@@ -73,10 +78,24 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         <span><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
         <span><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
         <span><i class="icon-repository" /> <code>{{ run.target.repo || run.target.path }}</code></span>
-        <span
+        <div
           v-if="run.inputs.notes"
+          class="prompt"
           :title="promptHistory"
-        ><i class="icon-comment" /> {{ run.inputs.notes }}</span>
+          data-testid="run-prompt"
+        >
+          <i class="icon-comment" />
+          <span class="prompt-text">{{ run.inputs.notes }}</span>
+          <button
+            v-if="promptIsLong"
+            type="button"
+            class="link-btn"
+            data-testid="run-prompt-toggle"
+            @click="promptDialog?.showModal()"
+          >
+            <i class="icon-document" /> <span class="link-label">Show more</span>
+          </button>
+        </div>
         <template
           v-for="x in extraInputs"
           :key="x.key"
@@ -126,6 +145,39 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     >
       <i class="icon-error" /> {{ run.error }}
     </div>
+    <dialog
+      ref="promptDialog"
+      class="prompt-dialog"
+      data-testid="run-prompt-dialog"
+      @click.self="promptDialog?.close()"
+    >
+      <template v-if="run.inputs.notes">
+        <header>
+          <h2><i class="icon-comment" /> Run prompt <span class="text-muted">sent to every card</span></h2>
+          <button
+            type="button"
+            class="btn btn-sm role-link"
+            title="Close"
+            @click="promptDialog?.close()"
+          >
+            <i class="icon-close" />
+          </button>
+        </header>
+        <pre>{{ run.inputs.notes }}</pre>
+        <template v-if="earlierPrompts.length">
+          <h3>Earlier prompts, replaced by reruns</h3>
+          <template
+            v-for="r in earlierPrompts"
+            :key="r.pass"
+          >
+            <p class="earlier text-muted">
+              Until rerun {{ r.pass }}
+            </p>
+            <pre>{{ r.previousPrompt }}</pre>
+          </template>
+        </template>
+      </template>
+    </dialog>
   </div>
 </template>
 
@@ -163,6 +215,46 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  /* The run prompt takes its own line, clamped to two lines; the whole of it is in the dialog. */
+  .meta .prompt {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .meta .prompt-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Like the SKILL.md link of the agent cards. */
+  .meta .link-btn {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    cursor: pointer;
+    font: inherit;
+    white-space: nowrap;
+  }
+
+  .meta .link-btn:hover .link-label {
+    text-decoration: underline;
   }
 
   .banner {
@@ -241,5 +333,66 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
 
   .icon-error {
     margin-right: 4px;
+  }
+
+  /* Like the SKILL.md dialog of the Agents page. */
+  .prompt-dialog {
+    width: min(960px, 94vw);
+    max-height: 88vh;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--modal-bg);
+    color: var(--body-text);
+    box-shadow: 0 8px 32px var(--shadow);
+  }
+
+  .prompt-dialog::backdrop {
+    background: var(--overlay-bg);
+  }
+
+  .prompt-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .prompt-dialog header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .prompt-dialog h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .prompt-dialog h3 {
+    margin: 0;
+    padding: 14px 20px 8px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .prompt-dialog .earlier {
+    margin: 0;
+    padding: 0 20px 6px;
+    font-size: 12px;
+  }
+
+  .prompt-dialog pre {
+    flex: none;
+    margin: 0;
+    border-radius: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

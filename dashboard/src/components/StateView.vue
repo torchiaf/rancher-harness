@@ -149,7 +149,6 @@ onMounted(load);
         <button
           type="button"
           class="btn btn-sm role-secondary"
-          :disabled="!documents.length"
           data-testid="state-download"
           @click="download"
         >

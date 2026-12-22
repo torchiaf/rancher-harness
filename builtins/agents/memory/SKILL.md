@@ -42,6 +42,21 @@ shorten them, and drop the least important first (from the bottom of the list be
 What the issue itself says, or how this run implemented it, is not a lesson: the next run on that issue reads the
 issue and the code. Keep what it would otherwise get wrong again.
 
+## The principle, not the instance
+
+A correction is usually met in one place but meant everywhere. Write the lesson at the level it applies to, so it
+helps a different task – not bound to the case where it came up.
+
+- **Keep the rule as broad as its source.** When the user forbids or asks for something in general terms, the bullet
+  says it in general terms – never narrowed to the file, feature, API or situation of this run.
+- **Rule first, instance as an example.** Lead with the general rule and why; the case of this run may follow as a short
+  "e.g." only when it makes the rule clearer – it is never the rule itself.
+- **A workaround is not the rule.** How this run got around a problem in one place is at most an example of the rule,
+  not the lesson; say what to do in general (e.g. "wait for a signal the system gives" rather than the one call that
+  gave it here).
+- **No exceptions nobody confirmed.** An agent's conclusion that the rule cannot apply in some case ("here it has to be
+  done differently") does not become part of the rule unless the user or a check confirmed it.
+
 ## Only what is relevant
 
 The document is not a log of the runs: most runs teach nothing new, and then the right update is no change at all.

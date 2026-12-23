@@ -2,8 +2,8 @@
 import ThemeToggle from './ThemeToggle.vue';
 import type { View } from '../composables/useRoute.ts';
 
-/** `chat`: the open run's chat, when it has one; `waiting`: how many questions wait for a reply, shown while it is closed. */
-defineProps<{ view: View; subtitle: string; subtitleUrl?: string; chat?: { open: boolean; waiting: number } }>();
+/** `chat`: the open run's chat, when it has one; `unread`: the messages that came since the user closed it. */
+defineProps<{ view: View; subtitle: string; subtitleUrl?: string; chat?: { open: boolean; unread: number } }>();
 defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
 </script>
 
@@ -92,16 +92,17 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
         class="chat-toggle"
         :class="{ active: chat.open }"
         :aria-pressed="chat.open"
-        :aria-label="chat.waiting ? `Chat, ${ chat.waiting } waiting for your reply` : 'Chat'"
+        :aria-label="chat.unread ? `Chat, ${ chat.unread } new` : 'Chat'"
         :title="chat.open ? 'Close the chat' : 'Open the chat of this run'"
         data-testid="chat-toggle"
         @click="$emit('toggleChat')"
       >
         <i class="icon-comment" /> <span class="label">Chat</span>
         <span
-          v-if="chat.waiting && !chat.open"
-          class="waiting"
-        >{{ chat.waiting }}</span>
+          v-if="chat.unread"
+          class="unread"
+          title="New messages"
+        >{{ chat.unread }}</span>
       </button>
       <button
         class="btn role-primary"
@@ -247,7 +248,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
     outline-offset: 1px;
   }
 
-  .waiting {
+  .unread {
     position: absolute;
     top: -7px;
     right: -7px;

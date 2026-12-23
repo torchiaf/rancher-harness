@@ -464,7 +464,7 @@ To remove an agent, delete its step from the config (and from other steps' `depe
 ## Chat
 
 Every run has a chat at the right of its page, while it runs and after it ended. **Chat** in the header opens and closes
-it; drag its left edge to resize it.
+it, for each run on its own; drag its left edge to resize it.
 
 - **Ask the harness** anything about the run – "why did this fail?", "why did you do that?", "is the tester stuck?". It
   reads the run's logs, prompts, artifacts and files, the code, the configuration and the other runs. It is told to only
@@ -498,7 +498,7 @@ the agents can ask you a question when only you can answer it.
 
 - The question appears in the run's [chat](#chat), with the agent's avatar and colour. Click one of the
   suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; the chat
-  opens by itself for each question.
+  opens by itself for each question, and a click on that card or run brings you back to it.
 - The agent waits for your reply, and no later step starts meanwhile. A step that was already running in parallel
   finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
 - Your answers also go to the steps that run afterwards, and to the Memory agent.

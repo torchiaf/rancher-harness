@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  computed, onBeforeUnmount, onMounted, ref, watch
+  computed, nextTick, onBeforeUnmount, onMounted, ref, watch
 } from 'vue';
 import AppHeader from './components/AppHeader.vue';
 import ChatPanel from './components/ChatPanel.vue';
@@ -19,6 +19,7 @@ import {
   agentOf, api, isLive, openQuestions, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunListItem, type RunState
 } from './api.ts';
 import { noticesBetween, type RunNotice } from './notifications.ts';
+import { useChatPanel } from './composables/useChatPanel.ts';
 import { useNotifications } from './composables/useNotifications.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
@@ -80,16 +81,45 @@ const icons = computed(() => Object.fromEntries((config.value?.agents || []).map
 
 // Every run has its chat, next to it.
 const hasChat = computed(() => view.value === 'runs' && !!config.value && !!run.value);
-// It stays open or closed as the user left it, but a new question of an agent opens it: `chatClosed` is the last question
-// there was when it was closed ('none' without one), empty while it is open. A small window starts with it closed.
-const CHAT_KEY = 'rancher-harness-chat-closed';
-const chatClosed = ref(localStorage.getItem(CHAT_KEY) ?? (window.innerWidth > 1200 ? '' : 'none'));
-const lastQuestion = computed(() => run.value?.questions?.at(-1)?.id || 'none');
-const chatOpen = computed(() => !chatClosed.value || (lastQuestion.value !== 'none' && lastQuestion.value !== chatClosed.value));
-const toggleChat = () => {
-  chatClosed.value = chatOpen.value ? lastQuestion.value : '';
-  localStorage.setItem(CHAT_KEY, chatClosed.value);
-};
+const {
+  open: chatOpen, unread, show: showChat, toggle: toggleChat
+} = useChatPanel(run, chat);
+const chatPanel = ref<InstanceType<typeof ChatPanel> | null>(null);
+
+/** The run whose chat takes the focus as soon as it is shown: another run has to load first. */
+let focusChatOf = '';
+
+function focusChat(): void {
+  if (chatPanel.value && run.value?.id === focusChatOf) {
+    focusChatOf = '';
+    chatPanel.value.focus();
+  }
+}
+
+/** Brings the user to the chat of a run, to reply. */
+async function goToChat(id: string): Promise<void> {
+  focusChatOf = id;
+  showChat(id);
+  await nextTick();
+  focusChat();
+}
+
+/** The card of an agent that waits for the user also brings them to its question. */
+function selectStep(id: string): void {
+  selectedStep.value = id;
+  if (run.value && openQuestions(run.value).some((q) => q.step === id)) {
+    void goToChat(run.value.id);
+  }
+}
+
+/** So does a run that waits for them. */
+function selectRun(id: string): void {
+  openRun(id);
+  if (runs.value.some((r) => r.id === id && openQuestions(r).length)) {
+    void goToChat(id);
+  }
+}
+
 const stepIcons = computed(() => Object.fromEntries([...Object.values(run.value?.steps || {}), ...Object.values(run.value?.builtins || {})]
   .map((s) => [s.id, s.builtin ? s.icon : icons.value[agentOf(s)]])));
 
@@ -104,7 +134,7 @@ let lastRead: RunListItem[] | null = null;
 function openNotice({ run: id, source }: RunNotice): void {
   openRun(id);
   if (source === 'chat') {
-    chatClosed.value = '';
+    void goToChat(id);
   }
 }
 
@@ -312,7 +342,7 @@ function centerPanel(e: MouseEvent): void {
     :view="view"
     :subtitle="subtitle"
     :subtitle-url="subtitleUrl"
-    :chat="hasChat && run ? { open: chatOpen, waiting: openQuestions(run).length } : undefined"
+    :chat="hasChat && run ? { open: chatOpen, unread } : undefined"
     @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'state' ? openState() : v === 'settings' ? openSettings() : openRuns(runId))"
     @new-run="openNewRun()"
     @toggle-chat="toggleChat"
@@ -325,7 +355,7 @@ function centerPanel(e: MouseEvent): void {
     <RunList
       :runs="runs"
       :active-id="runId"
-      @select="openRun"
+      @select="selectRun"
       @delete="(r) => askDelete([r])"
       @rerun="openNewRun"
       @clear-finished="askDelete(runs.filter((r) => !isLive(r)))"
@@ -366,7 +396,7 @@ function centerPanel(e: MouseEvent): void {
             :run="run"
             :config="config"
             :selected="activeStep"
-            @select="(id) => (selectedStep = id)"
+            @select="selectStep"
             @rerun="askRerun"
             @click="centerPanel"
           >
@@ -442,11 +472,13 @@ function centerPanel(e: MouseEvent): void {
     <ChatPanel
       v-if="hasChat && chatOpen && run"
       :key="run.id"
+      ref="chatPanel"
       class="chat-panel"
       :run="run"
       :messages="chat"
       :icons="stepIcons"
       @close="toggleChat"
+      @ready="focusChat"
     />
   </div>
 

@@ -1,16 +1,16 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useStored } from './useStored.ts';
 import type { RunNotice } from '../notifications.ts';
 
-const KEY = 'rancher-harness-notifications';
 const supported = 'Notification' in window;
-const on = ref(localStorage.getItem(KEY) === 'on');
+const stored = useStored<'on' | 'off'>('rancher-harness-notifications', 'off');
+const on = computed(() => stored.value === 'on');
 const permission = ref<NotificationPermission>(supported ? Notification.permission : 'denied');
 
 /** Desktop notifications, as in rancher-ai-ui. The setting is kept per browser; they also need the browser's permission. */
 export function useNotifications() {
   function save(value: boolean): void {
-    on.value = value;
-    localStorage.setItem(KEY, value ? 'on' : 'off');
+    stored.value = value ? 'on' : 'off';
   }
 
   /** Call it from a click: browsers only ask then. */

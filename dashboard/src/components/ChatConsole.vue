@@ -82,6 +82,8 @@ async function focus(caret?: number): Promise<void> {
   }
 }
 
+defineExpose({ focus: () => focus() });
+
 /** "+" → Tag an agent: the same as typing `#`. */
 async function startTag(): Promise<void> {
   menuOpen.value = false;

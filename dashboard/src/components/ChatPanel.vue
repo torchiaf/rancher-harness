@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import ChatConsole, { type ChatAgent, type ChatDraft } from './ChatConsole.vue';
 import ContextTag from './ContextTag.vue';
 import { toInput } from '../attachments.ts';
+import { useStored } from '../composables/useStored.ts';
 import {
   agentOf, api, markdown, openQuestions, stepOf, type ChatMessage, type RunAttachment, type RunQuestion, type RunState
 } from '../api.ts';
@@ -13,13 +14,18 @@ import {
  */
 const props = defineProps<{ run: RunState; messages: ChatMessage[]; icons: Record<string, string | undefined> }>();
 
-defineEmits<{ close: [] }>();
+/** `ready`: it is shown, and can take the focus. */
+const emit = defineEmits<{ close: []; ready: [] }>();
 
-const WIDTH_KEY = 'rancher-harness-chat-width';
+onMounted(() => emit('ready'));
+
 const panel = ref<HTMLElement | null>(null);
 /** Width in px, kept in the browser; the CSS holds it within its limits. */
-const width = ref(Number(localStorage.getItem(WIDTH_KEY)) || 380);
+const width = useStored<number>('rancher-harness-chat-width', 380);
 const error = ref('');
+const chatConsole = ref<InstanceType<typeof ChatConsole> | null>(null);
+
+defineExpose({ focus: () => chatConsole.value?.focus() });
 
 /** One bubble. `agent`: who speaks, or whom the user speaks to ('' is the harness). */
 interface Entry {
@@ -90,7 +96,6 @@ function colorOf(agent: string): Record<string, string> {
 
 function resize(px: number): void {
   width.value = Math.round(px);
-  localStorage.setItem(WIDTH_KEY, String(width.value));
 }
 
 function grab(e: PointerEvent): void {
@@ -323,6 +328,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
         </button>
       </div>
       <ChatConsole
+        ref="chatConsole"
         :agents="agents"
         :waiting="waiting && askerOf(waiting)"
         :send="send"

@@ -3,6 +3,7 @@ import {
   computed, nextTick, onBeforeUnmount, onMounted, ref, watch
 } from 'vue';
 import StepNode from './StepNode.vue';
+import { useStored } from '../composables/useStored.ts';
 import {
   directDeps, graphLayout, openQuestions, rerunBlocker, type DashboardConfig, type RunState
 } from '../api.ts';
@@ -83,8 +84,7 @@ function endPan(e: PointerEvent): void {
 /** Zoom of the graph (CSS `zoom`, so its scroll area follows), kept across runs and reloads. */
 const ZOOM_MIN = 0.3;
 const ZOOM_MAX = 2;
-const ZOOM_KEY = 'rancher-harness.graph-zoom';
-const zoom = ref(clampZoom(Number(localStorage.getItem(ZOOM_KEY)) || 1));
+const zoom = useStored<number>('rancher-harness.graph-zoom', 1);
 
 function clampZoom(z: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
@@ -108,7 +108,6 @@ function setZoom(z: number, anchorX?: number): void {
     });
   }
   zoom.value = next;
-  localStorage.setItem(ZOOM_KEY, String(next));
 }
 
 /** The whole graph in the panel's width (never above 100%). */

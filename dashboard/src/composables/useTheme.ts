@@ -1,10 +1,11 @@
 import { ref, watchEffect } from 'vue';
+import { useStored } from './useStored.ts';
 
 export type ThemePref = 'auto' | 'light' | 'dark';
 
-const KEY = 'rancher-harness-theme';
 const media = window.matchMedia('(prefers-color-scheme: dark)');
-const pref = ref<ThemePref>((localStorage.getItem(KEY) as ThemePref) || 'auto');
+// index.html reads it too, before Vue starts.
+const pref = useStored<ThemePref>('rancher-harness-theme', 'auto');
 const systemDark = ref(media.matches);
 
 media.addEventListener('change', (e) => {
@@ -15,10 +16,8 @@ media.addEventListener('change', (e) => {
 watchEffect(() => {
   if (pref.value === 'auto') {
     delete document.documentElement.dataset.theme;
-    localStorage.removeItem(KEY);
   } else {
     document.documentElement.dataset.theme = pref.value;
-    localStorage.setItem(KEY, pref.value);
   }
 });
 

@@ -16,8 +16,10 @@ import StateView from './components/StateView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
 import {
-  agentOf, api, isLive, openQuestions, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState
+  agentOf, api, isLive, openQuestions, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunListItem, type RunState
 } from './api.ts';
+import { noticesBetween, type RunNotice } from './notifications.ts';
+import { useNotifications } from './composables/useNotifications.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
 import { useServerStatus } from './composables/useServerStatus.ts';
@@ -96,9 +98,26 @@ async function reloadConfig(): Promise<void> {
   config.value = await api.config();
 }
 
+const { notify } = useNotifications();
+let lastRead: RunListItem[] | null = null;
+
+function openNotice({ run: id, source }: RunNotice): void {
+  openRun(id);
+  if (source === 'chat') {
+    chatClosed.value = '';
+  }
+}
+
 async function refreshRuns(): Promise<void> {
   try {
-    runs.value = await api.runs();
+    const read = await api.runs();
+
+    // Compared with the last reading, not with `runs` (a copy): the stream of the open run updates that one in between.
+    if (lastRead) {
+      notify(noticesBetween(lastRead, read), openNotice);
+    }
+    lastRead = read;
+    runs.value = [...read];
   } catch (e) {
     loadError.value = (e as Error).message;
   }

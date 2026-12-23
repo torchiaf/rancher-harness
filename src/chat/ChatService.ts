@@ -7,7 +7,7 @@ import { ChatRejected, errorMessage } from '../errors.ts';
 import { Orchestrator } from '../pipeline/Orchestrator.ts';
 import type { RunManager } from '../pipeline/RunManager.ts';
 import type {
-  Agent, AttachmentInput, ChatMessage, Runner, RunState
+  Agent, AttachmentInput, ChatMessage, ChatReply, Runner, RunState
 } from '../types.ts';
 
 export interface ChatInput {
@@ -45,6 +45,16 @@ export class ChatService {
       status: 'failed',
       error:  'interrupted: the harness restarted'
     } : m)) : [];
+  }
+
+  /** The replies that ended, shortened; not the ones the user stopped. */
+  replies(runId: string): ChatReply[] {
+    return this.messages(runId).filter((m) => m.role === 'agent' && (m.status === 'done' || m.status === 'failed')).map((m) => ({
+      id:    m.id,
+      agent: m.agent,
+      text:  (m.text || m.error || '').slice(0, 200),
+      ...(m.status === 'failed' ? { failed: true } : {})
+    }));
   }
 
   /** Adds the user's message and starts the reply; null for an unknown run. */

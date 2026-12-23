@@ -482,6 +482,14 @@ its own settings and MCP servers only, as in a run; the harness has none. The ch
 [API for other agents](#api-for-other-agents-rest--mcp). Its messages, and the prompt and log of each reply, are in the
 run's folder (`chat/`).
 
+## Desktop notifications
+
+**Settings → Desktop notifications** (off by default) tells you what happens while you are not looking at the dashboard:
+a run that passed or failed (not one you cancelled), a question of an agent, a reply in a chat – of any run, not only the
+open one. Click a notification to open its run. Turning it on asks for the browser's permission; both belong to that
+browser. The dashboard must be open in a tab – a browser may check a tab in the background only once a minute – and be
+served over HTTPS or from localhost.
+
 ## Interrupt Mode
 
 Interrupt Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in

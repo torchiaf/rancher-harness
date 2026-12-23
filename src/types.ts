@@ -267,6 +267,9 @@ export interface ChatMessage {
   replyTo?: string;
 }
 
+/** A finished reply of a run's chat, in the list of runs: enough to notify the user. */
+export interface ChatReply { id: string; agent?: string; text: string; failed?: boolean }
+
 export interface RunState {
   id: string;
   pipeline: string;

@@ -6,7 +6,7 @@ export type {
   AttachmentInput, ChatMessage, ConnectionResult, EnvView, RunAttachment, RunEvent, RunQuestion, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
 } from '../../src/types.ts';
 import type {
-  ChatMessage, ConnectionResult, McpServerView, SettingsUpdate, SettingsView
+  ChatMessage, ChatReply, ConnectionResult, McpServerView, SettingsUpdate, SettingsView
 } from '../../src/types.ts';
 
 export type { McpServerView } from '../../src/types.ts';
@@ -23,6 +23,9 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   /** The engine's built-in steps (the harness's builtins/), run by every pipeline; their agents are in `agents` (`builtin`). */
   builtins?: { id: string; agent: string; phase: 'after'; state?: string; shares?: 'steps'; shareNote?: string }[];
 };
+
+/** `replies`: those in its chat. */
+export type RunListItem = RunState & { replies?: ChatReply[] };
 
 export interface NewRunRequest {
   notes?: string;
@@ -69,7 +72,7 @@ export interface HarnessState {
 
 export const api = {
   config:           () => request<DashboardConfig>('api/config?view=full'),
-  runs:             () => request<RunState[]>('api/runs?view=full'),
+  runs:             () => request<RunListItem[]>('api/runs?view=full'),
   startRun:         (body: NewRunRequest) => post<{ id: string }>('api/runs', body),
   cancelRun:        (id: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/cancel`, {}),
   rerunRun:         (id: string, step: string, prompt: string, { attachments }: { attachments?: AttachmentInput[] } = {}) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/rerun`, {

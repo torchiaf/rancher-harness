@@ -2,7 +2,7 @@
 import ThemeToggle from './ThemeToggle.vue';
 import type { View } from '../composables/useRoute.ts';
 
-/** `chat`: the open run's chat, when it has one; `waiting`: how many questions wait for a reply. */
+/** `chat`: the open run's chat, when it has one; `waiting`: how many questions wait for a reply, shown while it is closed. */
 defineProps<{ view: View; subtitle: string; subtitleUrl?: string; chat?: { open: boolean; waiting: number } }>();
 defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
 </script>
@@ -99,7 +99,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
       >
         <i class="icon-comment" /> <span class="label">Chat</span>
         <span
-          v-if="chat.waiting"
+          v-if="chat.waiting && !chat.open"
           class="waiting"
         >{{ chat.waiting }}</span>
       </button>

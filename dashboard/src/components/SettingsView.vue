@@ -6,6 +6,7 @@ import {
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
 import MultiSelect from './MultiSelect.vue';
+import { useNotifications } from '../composables/useNotifications.ts';
 import {
   api, enabledKey, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView
 } from '../api.ts';
@@ -24,8 +25,14 @@ const form = reactive({
   target:          '',
   maxIterations:   3,
   interruptMode: false,
+  notifications: false,
   runners:         {} as Record<string, { model: string; extraArgs: string }>
 });
+// Kept in the browser, not in the settings file, but saved and discarded with the rest of the page.
+const {
+  on: notifications, permission: notificationPermission, save: saveNotifications, askPermission
+} = useNotifications();
+
 const env = reactive<Record<string, string | null | undefined>>({});
 const custom = ref<{ key: string; value: string }[]>([]);
 const testing = reactive<Record<string, 'cli' | 'live' | ''>>({});
@@ -87,7 +94,8 @@ const dirty = computed(() => {
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
   return form.defaultRunner !== (s.defaultRunner || '') || form.target !== (s.target || '') ||
-    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interruptMode !== v.defaults.interruptMode || runnersChanged ||
+    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interruptMode !== v.defaults.interruptMode ||
+    form.notifications !== notifications.value || runnersChanged ||
     Object.values(env).some((x) => x !== undefined) || custom.value.some((c) => c.key);
 });
 
@@ -98,6 +106,7 @@ function load(v: SettingsView): void {
     target:          v.settings.target || '',
     maxIterations:   v.settings.maxIterations ?? v.defaults.maxIterations,
     interruptMode: v.defaults.interruptMode,
+    notifications: notifications.value,
     runners:         Object.fromEntries(v.runners.map((r) => [r.name, {
       model:     v.settings.runners[r.name]?.model || '',
       extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ')
@@ -197,7 +206,10 @@ async function save(): Promise<void> {
   error.value = '';
   notice.value = '';
   try {
-    load(await api.saveSettings(buildUpdate()));
+    const saved = await api.saveSettings(buildUpdate());
+
+    saveNotifications(form.notifications);
+    load(saved);
     notice.value = `Saved to ${ view.value?.file }`;
     emit('saved');
   } catch (e) {
@@ -550,6 +562,44 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </section>
 
     <section
+      v-show="shows('Desktop notifications')"
+      class="box section"
+    >
+      <h2><i class="icon-notify-bell" /> <span data-match>Desktop notifications</span></h2>
+      <div class="labeled-input">
+        <label class="checkbox">
+          <input
+            v-model="form.notifications"
+            type="checkbox"
+            aria-label="Desktop notifications"
+            data-testid="settings-notifications"
+            @change="form.notifications && askPermission()"
+          >
+          {{ form.notifications ? 'On' : 'Off' }}
+        </label>
+        <span class="text-muted">
+          While you are not on this page: when a run passes or fails, when an agent asks you something, and when you get a reply in a chat. Applies to this browser only.
+        </span>
+        <span
+          v-if="form.notifications && notificationPermission !== 'granted'"
+          class="permission"
+          data-testid="settings-notifications-permission"
+        >
+          <i class="icon-warning" /> They only work once you allow notifications for this page in your browser.
+          <button
+            v-if="notificationPermission === 'default'"
+            type="button"
+            class="allow"
+            data-testid="settings-notifications-allow"
+            @click="askPermission"
+          >
+            Allow
+          </button>
+        </span>
+      </div>
+    </section>
+
+    <section
       v-show="shows('Other environment variables', ...fieldNames(customSaved), ...custom.map((c) => c.key))"
       class="box section"
     >
@@ -649,6 +699,23 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 <style scoped>
   .run-default {
     margin-top: 14px;
+  }
+
+  .permission {
+    color: color-mix(in srgb, var(--warning) 35%, var(--body-text));
+  }
+
+  .allow {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .allow:hover {
+    text-decoration: underline;
   }
 
   .from-shell {

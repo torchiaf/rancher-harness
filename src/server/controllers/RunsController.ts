@@ -48,13 +48,21 @@ export class RunsController {
     router.param('id', (_req, _res, next, id: string) => next(RunRepository.isValidId(id) ? undefined : HttpError.badRequest('bad run id')));
 
     // Summaries by default (an agent asking "what is running?" needs a few lines per run); `view=full` returns the
-    // whole state of every run, for the dashboard.
+    // whole state of every run, for the dashboard – which also gets the replies in their chats, to notify the user.
     router.get('/', (req, res) => {
       const full = req.query.view === 'full';
       const statuses = typeof req.query.status === 'string' ? req.query.status.split(',').filter(Boolean) : [];
       const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : full ? Infinity : 20;
       const runs = this.#repository.list().filter((r) => !statuses.length || statuses.includes(r.status)).slice(0, limit);
 
+      if (full && !RunsController.#isAgentApi(req)) {
+        res.json(runs.map((r) => ({
+          ...r,
+          replies: this.#chat.replies(r.id)
+        })));
+
+        return;
+      }
       res.json(full ? runs : runs.map((r) => RunResult.summary(r)));
     });
     router.post('/', (req, res) => {

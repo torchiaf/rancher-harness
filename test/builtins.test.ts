@@ -325,3 +325,106 @@ test('the dashboard downloads the state as a file and uploads one', async(t) => 
   assert.equal(bad.status, 400);
   assert.match((await bad.json() as { error: string }).error, /not a state document/);
 });
+
+/** A run whose Memory agent works until `release`, or until it is stopped. */
+function heldRun({ fails = false } = {}) {
+  let release = () => {};
+  const memory: RunnerContext[] = [];
+  const manager = runManager({
+    runner: {
+      async execute(ctx) {
+        if (ctx.step.id === 'memory') {
+          memory.push(ctx);
+          await new Promise<void>((resolve, reject) => {
+            release = resolve;
+            ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason as Error));
+          });
+        }
+        if (fails && ctx.step.id === 'make') {
+          throw new Error('make broke');
+        }
+        fs.writeFileSync(ctx.artifactPath, JSON.stringify(pipelineArtifact(ctx)));
+      }
+    }
+  });
+  const { orchestrator: { state }, done } = manager.start({
+    inputs: { issue },
+    limits: { retries: 0 }
+  });
+  const atMemory = async(times = 1) => {
+    for (const end = Date.now() + 10_000; memory.length < times;) {
+      assert.ok(Date.now() < end, 'timed out');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  return {
+    manager,
+    state,
+    done,
+    memory,
+    atMemory,
+    release: () => release()
+  };
+}
+
+test('a run is still running while the built-ins work; then it gets the result of its pipeline', async() => {
+  for (const [fails, outcome] of [[false, 'passed'], [true, 'failed']] as const) {
+    const run = heldRun({ fails });
+
+    await run.atMemory();
+    const { status, finishedAt, error } = run.manager.repository.get(run.state.id)!;
+
+    assert.deepEqual([status, finishedAt, error], ['running', undefined, undefined]);
+    assert.ok(run.memory[0].prompt.includes(`- Status: **${ outcome }**`), 'the agent knows how the pipeline ended');
+    assert.equal(run.manager.repository.delete(run.state.id), 'running', 'it is still being written to');
+    run.release();
+    const final = await run.done;
+
+    assert.deepEqual([final.status, !!final.error, final.outcome, final.builtins!.memory.status], [outcome, fails, undefined, 'done']);
+    assert.ok(final.finishedAt! >= final.builtins!.memory.finishedAt!);
+  }
+});
+
+test('cancelling a run while the built-ins work only stops them', async() => {
+  const run = heldRun();
+
+  await run.atMemory();
+  run.manager.cancel(run.state.id);
+  const final = await run.done;
+
+  assert.deepEqual([final.status, final.error, final.builtins!.memory.status], ['passed', undefined, 'cancelled']);
+});
+
+test('a rerun while the built-ins work stops them, and they run again after it', async() => {
+  const run = heldRun();
+
+  await run.atMemory();
+  await assert.rejects(run.manager.rerun(run.state.id, 'nothing'), /unknown step/);
+  assert.equal(run.state.builtins!.memory.status, 'running', 'a refused rerun stops nothing');
+  const again = await run.manager.rerun(run.state.id, 'make');
+
+  assert.ok(again && again !== 'restarted');
+  await run.atMemory(2);
+  run.release();
+  const final = await again.done;
+
+  assert.deepEqual([final.status, final.reruns?.length, final.builtins!.memory.status], ['passed', 1, 'done']);
+});
+
+test('a run whose process died while the built-ins worked keeps the result of its pipeline', async() => {
+  const run = heldRun();
+
+  await run.atMemory();
+  const { repository } = run.manager;
+  const dir = repository.runDir(run.state.id)!;
+  const dead = path.join(repository.dir, '20200101-000000-dead');
+
+  fs.cpSync(dir, dead, { recursive: true });
+  fs.utimesSync(path.join(dead, 'HEARTBEAT'), 0, 0);
+  const { status, error, builtins } = repository.get('20200101-000000-dead')!;
+
+  assert.deepEqual([status, error, builtins!.memory.status], ['passed', undefined, 'cancelled']);
+  run.release();
+  await run.done;
+});

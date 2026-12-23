@@ -60,7 +60,8 @@ export class RunResult {
     const sent = new Set(messages.filter((m) => m.via).map((m) => m.id));
     const ended = messages.filter((m) => sent.has(m.replyTo!) && m.status !== 'pending');
     const open = (state.questions || []).filter((q) => q.status === 'open');
-    const changes = Object.values(state.steps)
+    const steps = [...Object.values(state.steps), ...Object.values(state.builtins || {})];
+    const changes = steps
       .filter((s) => FINISHED.includes(s.status) && s.finishedAt && s.finishedAt > since)
       .sort((a, b) => a.finishedAt!.localeCompare(b.finishedAt!))
       .map((s) => ({
@@ -77,7 +78,7 @@ export class RunResult {
       id:        state.id,
       status:    state.status,
       ...(state.error ? { error: state.error } : {}),
-      cursor:    [...Object.values(state.steps).map((s) => s.finishedAt || ''), ...open.map((q) => q.askedAt), ...ended.map((m) => m.at)].reduce((t, at) => (at > t ? at : t), since),
+      cursor:    [...steps.map((s) => s.finishedAt || ''), ...open.map((q) => q.askedAt), ...ended.map((m) => m.at)].reduce((t, at) => (at > t ? at : t), since),
       changes,
       questions: open.map((q) => ({
         id:       q.id,
@@ -107,7 +108,7 @@ export class RunResult {
       iteration:  state.iteration,
       createdAt:  state.createdAt,
       ...(state.finishedAt ? { finishedAt: state.finishedAt } : {}),
-      running:    Object.values(state.steps || {}).filter((s) => s.status === 'running').map((s) => s.title),
+      running:    [...Object.values(state.steps || {}), ...Object.values(state.builtins || {})].filter((s) => s.status === 'running').map((s) => s.title),
       ...(state.summary ? { summary: state.summary } : {}),
       ...(state.error ? { error: state.error } : {})
     };
@@ -139,7 +140,7 @@ export class RunResult {
       startedAt:  state.startedAt,
       finishedAt: state.finishedAt,
       iteration:  state.iteration,
-      steps:      Object.fromEntries(Object.values(state.steps).map((s) => [s.id, {
+      steps:      Object.fromEntries([...Object.values(state.steps), ...Object.values(state.builtins || {})].map((s) => [s.id, {
         status:    s.status,
         iteration: s.iteration,
         ...(s.summary ? { summary: s.summary } : {}),

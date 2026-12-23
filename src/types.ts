@@ -278,7 +278,10 @@ export interface ChatReply { id: string; agent?: string; text: string; failed?: 
 export interface RunState {
   id: string;
   pipeline: string;
+  /** `running` until the built-in steps are done too, not only the pipeline. */
   status: RunStatus;
+  /** How the pipeline ended, while the built-in steps run after it: the result the run will have. */
+  outcome?: { status: 'passed' | 'failed' | 'cancelled'; error?: string };
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;

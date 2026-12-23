@@ -185,7 +185,15 @@ export class RunManager {
   async rerun(id: string, step: string, prompt?: string, { attachments, interruptMode, answerTimeoutSec }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
 
-    if (active?.orchestrator.state.status === 'running') {
+    if (active?.orchestrator.state.outcome) {
+      const blocker = active.orchestrator.rerunBlocker(step);
+
+      if (blocker) {
+        throw new RerunRejected(blocker);
+      }
+      // Only the built-in steps are left: they stop here, and run again after the rerun.
+      active.orchestrator.cancel(`restarting from ${ step }`);
+    } else if (active?.orchestrator.state.status === 'running') {
       const saved = attachments?.length ? active.store.saveAttachments(attachments) : undefined;
 
       active.orchestrator.rerunFrom(step, prompt, {
@@ -370,7 +378,7 @@ export class RunManager {
     return this.#active.has(id);
   }
 
-  /** Cancels a run executing here immediately, and signals any other process through the CANCEL file. */
+  /** Cancels a run executing here immediately (see Orchestrator.cancel), and signals any other process through the CANCEL file. */
   cancel(id: string): boolean {
     this.#active.get(id)?.orchestrator.cancel();
 

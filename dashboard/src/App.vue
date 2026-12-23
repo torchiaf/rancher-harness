@@ -564,7 +564,10 @@ function centerPanel(e: MouseEvent): void {
     <p v-if="toCancel">
       <b>{{ runLabel(toCancel) }}</b> · <code>{{ toCancel.id }}</code>
     </p>
-    <p>
+    <p v-if="run?.outcome">
+      The pipeline has already ended: this only stops the built-in agents, and the run ends as <b>{{ run.outcome.status }}</b>.
+    </p>
+    <p v-else>
       This stops the running agent and ends the run as <b>cancelled</b>. It cannot be resumed: start a new run to try again.
       Logs, artifacts and any code the agents already changed in the target repo are kept.
     </p>

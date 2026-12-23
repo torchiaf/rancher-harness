@@ -57,6 +57,7 @@ export class RunRepository {
   /**
    * A run still marked running whose process stopped (the harness restarted, ran out of memory or was killed): its
    * HEARTBEAT is stale. It is marked failed, its running steps interrupted, so it can be rerun from a step.
+   * When only its built-in steps were left, it keeps the result of its pipeline.
    */
   static interrupted(dir: string, state: RunState): RunState {
     if (state.status !== 'running') {
@@ -69,7 +70,8 @@ export class RunRepository {
       return state;
     }
     const at = new Date().toISOString();
-    const reason = 'interrupted: the process executing the run stopped (the harness restarted, ran out of memory or was killed) – rerun it from a step';
+    const stopped = 'interrupted: the process executing the run stopped (the harness restarted, ran out of memory or was killed)';
+    const reason = state.outcome ? stopped : `${ stopped } – rerun it from a step`;
 
     for (const st of [...Object.values(state.steps), ...Object.values(state.builtins || {})]) {
       if (st.status === 'running') {
@@ -84,8 +86,9 @@ export class RunRepository {
       q.status = 'closed';
     }
     Object.assign(state, {
-      status:     'failed',
-      error:      reason,
+      status:     state.outcome?.status || 'failed',
+      error:      state.outcome ? state.outcome.error : reason,
+      outcome:    undefined,
       finishedAt: at
     });
     fs.writeFileSync(path.join(dir, 'state.json.tmp'), JSON.stringify(state, null, 2));

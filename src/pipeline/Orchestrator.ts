@@ -16,7 +16,7 @@ import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
-  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunQuestion, RunState, RunStatus,
+  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunQuestion, RunState,
   StepConfig, StepState, UpstreamContext
 } from '../types.ts';
 
@@ -35,7 +35,7 @@ export interface OrchestratorOptions {
   resume?: RunState;
   /** Steps turned off for this run: reported skipped without running their agent. */
   disabled?: string[];
-  /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished. */
+  /** Called by run(): `beforeRun` once the run started (a failure fails the run), `afterRun` when it finished, built-in steps included. */
   lifecycle?: { beforeRun?: () => Promise<void>; afterRun?: (state: RunState) => Promise<void> };
   /** Where built-in steps keep their `state` documents across runs (default: StateStore.fromEnv()). */
   stateStore?: StateStore;
@@ -90,6 +90,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #pass: AbortController | null = null;
   #pendingRerun: PendingRerun | null = null;
   readonly #questions: Questions;
+  /** Stops the built-in steps. Not the run's own signal: a run timeout has already aborted that one when they start. */
+  readonly #builtinsStop = new AbortController();
   /** The attempts running now, by the id their questions carry (`RunnerContext.questions.asker`). */
   readonly #askers = new Map<string, { step: string; pass?: number; iteration: number; timer: PausableTimer }>();
   #runTimer: PausableTimer | null = null;
@@ -200,8 +202,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return this.#controller.signal;
   }
 
+  /** Once the pipeline has ended, this only stops the built-in steps: the run keeps the result of its pipeline. */
   cancel(reason = 'cancelled by user'): void {
-    if (!this.signal.aborted) {
+    if (this.state.outcome) {
+      this.#builtinsStop.abort(new CancelledError(reason));
+    } else if (!this.signal.aborted) {
       this.#controller.abort(new CancelledError(reason));
     }
   }
@@ -329,28 +334,33 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       if (this.#config.loop && final.verdict !== 'pass') {
         throw new StepError(`pipeline ended without a "${ this.#config.loop.from }" verdict`);
       }
-      this.end();
+      this.#endPipeline();
     } catch (err) {
-      this.end(this.signal.aborted ? this.signal.reason : err);
+      this.#endPipeline(this.signal.aborted ? this.signal.reason : err);
     } finally {
       runTimer.clear();
-      clearInterval(cancelPoll);
     }
-    await this.#runBuiltins();
+    try {
+      await this.#runBuiltins();
+    } finally {
+      clearInterval(cancelPoll);
+      this.#finish();
+    }
     await this.#lifecycle.afterRun?.(this.state).catch(() => {});
 
     return this.state;
   }
 
   /**
-   * Runs the built-in steps (the harness's builtins/ folder) of the `after` phase once the pipeline has ended – before
-   * afterRun, which may remove the run's checkout. Each is an agent like a configuration's (SKILL.md, output contract),
+   * Runs the built-in steps (the harness's builtins/ folder) of the `after` phase once the pipeline has ended, while the
+   * run is still `running` – before afterRun, which may remove the run's checkout. Each is an agent like a configuration's (SKILL.md, output contract),
    * run with the run's runner, given the run's material. A step with `state` gets its document from the state store in
    * its folder of the run, edits it in place, and the engine saves it when the agent succeeds (StateStore.check guards
    * the update). Built-in steps are shown on the run like steps, but never change its result.
    */
   async #runBuiltins(): Promise<void> {
     const pass = this.#passNo || undefined;
+    const stop = this.#builtinsStop.signal;
 
     for (const step of this.#builtins.steps.filter((s) => s.phase === 'after')) {
       const agent = this.#builtins.catalog.get(step.agent);
@@ -365,7 +375,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           text:      text.slice(0, 4000)
         });
       };
-      const finish = (status: 'done' | 'skipped' | 'failed', text: string) => {
+      const finish = (status: 'done' | 'skipped' | 'failed' | 'cancelled', text: string) => {
+        const ok = status === 'done' || status === 'skipped';
         const artifact = fs.existsSync(artifactPath) ? `artifacts/${ base }.json` : undefined;
         const st = this.state.builtins![step.id];
 
@@ -373,13 +384,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           pass,
           iteration: 1,
           status,
-          ...(status === 'failed' ? { error: text } : { summary: text }),
+          ...(ok ? { summary: text } : { error: text }),
           artifact
         });
         Object.assign(st, {
           status,
-          summary:    status === 'failed' ? undefined : text,
-          error:      status === 'failed' ? text : undefined,
+          summary:    ok ? text : undefined,
+          error:      ok ? undefined : text,
           artifact,
           finishedAt: new Date().toISOString()
         });
@@ -387,11 +398,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         this.#emit(status === 'done' ? 'step.completed' : status === 'skipped' ? 'step.skipped' : 'step.failed', {
           step:      step.id,
           iteration: 1,
-          ...(status === 'failed' ? { error: text } : { summary: text })
+          ...(ok ? { summary: text } : { error: text })
         });
       };
       // A disabled built-in is skipped like any step: its agent does not start, no LLM is called.
-      const skip = this.state.builtins![step.id].disabled ? 'disabled for this run' : this.state.status === 'cancelled' ? 'the run was cancelled' : null;
+      const skip = this.state.builtins![step.id].disabled ? 'disabled for this run' : this.state.outcome?.status === 'cancelled' || stop.aborted ? 'the run was cancelled' : null;
 
       if (skip) {
         finish('skipped', skip);
@@ -414,9 +425,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         iteration: 1,
         builtin:   true
       });
-      const release = step.state ? await this.#stateStore.lock(step.id, step.state) : () => {};
+      const lock = step.state ? this.#stateStore.lock(step.id, step.state) : Promise.resolve(() => {});
 
       try {
+        // Another run may hold it for minutes: a cancel does not wait for that.
+        await Promise.race([lock, new Promise((_, reject) => stop.addEventListener('abort', () => reject(stop.reason as Error), { once: true }))]);
         const statePath = step.state ? this.#store.path('builtins', step.id, step.state) : '';
         const previous = step.state ? await this.#stateStore.read(step.id, step.state) : '';
 
@@ -464,9 +477,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           cwd:       this.#targetPath,
           runDir:    this.#store.dir,
           toolsDir:  Orchestrator.toolsDir(this.#config),
-          signal:    AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000),
+          signal:    AbortSignal.any([stop, AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000)]),
           log
         });
+        stop.throwIfAborted();
         const artifact = Orchestrator.readArtifact(artifactPath);
         const missing = agent.output.required.filter((f) => !(f in artifact));
 
@@ -490,9 +504,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         }
         finish('done', summary);
       } catch (err) {
-        finish('failed', errorMessage(err));
+        finish(stop.aborted ? 'cancelled' : 'failed', errorMessage(stop.aborted ? stop.reason : err));
       } finally {
-        release();
+        void lock.then((release) => release());
       }
     }
   }
@@ -518,7 +532,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return [
       '## The run', '',
       `- Pipeline: \`${ config.name }\`${ config.target?.repo ? `, target repository \`${ config.target.repo }\`` : '' }`,
-      `- Status: **${ state.status }**${ state.error ? ` – ${ state.error }` : '' }`,
+      `- Status: **${ state.outcome?.status }**${ state.outcome?.error ? ` – ${ state.outcome.error }` : '' }`,
       ...(loop ? [`- ${ loop }`] : []), '',
       '### Task inputs', Orchestrator.fence(state.inputs), '',
       '### Prompts of the user', '', ...prompts, '',
@@ -699,10 +713,17 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     };
   }
 
-  /** Finalises the run: passed without `error`, cancelled for CancelledError, failed otherwise. */
+  /** Ends the run, for an external driver (LangGraph Studio): run() has the built-in steps in between. */
   end(error?: unknown): void {
+    this.#endPipeline(error);
+    this.#finish();
+  }
+
+  /** The pipeline has ended: passed without `error`, cancelled for CancelledError, failed otherwise. */
+  #endPipeline(error?: unknown): void {
+    this.#closeQuestions();
     if (error === undefined) {
-      return this.#finish('passed');
+      return this.#setOutcome({ status: 'passed' });
     }
     // Steps still running were stopped by the run ending; the step that failed it has already been marked failed.
     const reason = error instanceof CancelledError ? errorMessage(error) : `stopped because the run failed: ${ errorMessage(error) }`;
@@ -716,7 +737,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         });
       }
     }
-    this.#finish(error instanceof CancelledError ? 'cancelled' : 'failed', errorMessage(error));
+    this.#setOutcome({
+      status: error instanceof CancelledError ? 'cancelled' : 'failed',
+      error:  errorMessage(error)
+    });
   }
 
   buildPrompt(step: StepConfig, ctx: { iteration: number; context: UpstreamContext[]; feedback: Feedback | null; artifactPath: string; markdownPath: string }): string {
@@ -1187,11 +1211,19 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#persist();
   }
 
-  #finish(status: RunStatus, error?: string): void {
-    this.#closeQuestions();
+  #setOutcome(outcome: RunState['outcome']): void {
+    this.state.outcome = outcome;
+    this.#persist();
+  }
+
+  /** The run has ended, with the outcome of its pipeline. */
+  #finish(): void {
+    const { status, error } = this.state.outcome!;
+
     Object.assign(this.state, {
       status,
       error,
+      outcome:    undefined,
       finishedAt: new Date().toISOString()
     });
     this.state.summary = this.#summary();

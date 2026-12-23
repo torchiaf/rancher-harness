@@ -159,7 +159,9 @@ configuration's agents everywhere:
   `builtin`) and their defaults in `enabled`. A disabled built-in step is skipped: its agent does not start, no LLM is
   called. Rerunning a run from a step keeps the steps it turned off; `from` copies them.
 - **Running**: with the run's runner, in the run's checkout, with its `SKILL.md` and output contract; it never changes
-  the run's result.
+  the run's result. The run stays **running** meanwhile: it is only passed or failed – with its
+  notification, callback and result – once the built-in steps are done. Cancelling then stops only them; a rerun
+  stops them too, and they run again after it.
 - **Shown**: in a **Builtin** column after the pipeline's steps (logs, prompt and artifact, like any step), tagged
   *builtin* in the steps table of the **Pipeline** page and on the **Agents** page; `node src/cli.ts agents` lists
   them too.

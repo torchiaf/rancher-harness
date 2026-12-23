@@ -179,7 +179,7 @@ paths:
       - $ref: '#/components/parameters/RunId'
     post:
       operationId: cancelRun
-      summary: Cancel a running run
+      summary: Cancel a running run (when only its built-in steps are left, they stop and the run keeps its result)
       x-mcp-tool: true
       responses:
         '202': { description: Cancel requested }

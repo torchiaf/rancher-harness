@@ -93,7 +93,7 @@ export class ChatPrompt {
     return [
       '## The run', '',
       `- Now: ${ new Date().toISOString() }`,
-      `- Status: **${ run.status }**${ run.error ? ` – ${ run.error }` : '' }; started ${ run.startedAt || run.createdAt }${ run.finishedAt ? `, finished ${ run.finishedAt }` : '' }`,
+      `- Status: **${ run.status }**${ run.outcome ? ` (the pipeline ${ run.outcome.status }; the built-in steps are at work)` : '' }${ run.error ? ` – ${ run.error }` : '' }; started ${ run.startedAt || run.createdAt }${ run.finishedAt ? `, finished ${ run.finishedAt }` : '' }`,
       `- Runner: \`${ run.runner }\`${ run.model ? ` (${ run.model })` : '' }; iteration ${ run.iteration } of ${ run.limits.maxIterations }; limits: ${ run.limits.stepTimeoutSec }s per step, ${ run.limits.runTimeoutSec }s per run`,
       ...(loop ? [`- Loop: \`${ loop.to }\` ⇄ \`${ loop.from }\`, until \`${ loop.from }\` reports \`${ loop.until.field }: ${ loop.until.equals }\``] : []),
       `- Inputs: \`${ JSON.stringify(run.inputs) }\``,

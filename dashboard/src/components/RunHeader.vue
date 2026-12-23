@@ -393,7 +393,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     min-height: 0;
     max-height: none;
     margin: 0;
-    padding: 12px;
+    padding: 20px;
     border-radius: 0;
     background: var(--yaml-editor-bg);
     overflow: auto;

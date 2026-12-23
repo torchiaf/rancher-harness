@@ -580,6 +580,7 @@ onBeforeUnmount(() => {
     min-height: 0;
     max-height: none;
     margin: 0;
+    padding: 20px;
     border-radius: 0;
     overflow: auto;
     white-space: pre-wrap;

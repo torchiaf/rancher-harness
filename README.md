@@ -269,6 +269,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
 | `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
+| `interactiveMode` | `false` (default): the agents never ask you anything. `true`: they can (see [Interactive Mode](#interactive-mode)). A run can override it. |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.
@@ -292,12 +293,13 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 | `npm run harness:run -- --issue <url> [...]` | `node src/cli.ts run …`: run the pipeline |
 | `npm run harness:runs` | list runs |
 | `npm run harness:cancel -- <run-id>` | cancel a run |
+| `npm run harness -- answer <run-id> <question-id> <answer>` | reply to an agent that asked a question (see [Interactive Mode](#interactive-mode)) |
 | `npm run harness:rerun -- <run-id> --from <step> [--prompt <text>]` | restart a finished run from a step (see [Rerunning from a card](#rerunning-from-a-card)) |
 | `npm run harness:delete -- <run-id>... [--force]` / `-- --finished` | delete runs; `--force` also deletes runs still marked running (e.g. left by a crashed process), `--finished` deletes every passed/failed/cancelled run |
 | `npm run harness:list` | list agents and their skills |
 | `npm run harness:install -- --target <repo>` | install skills + agent into a repo |
 | `npm start` / `npm run dashboard` | build + start the dashboard on :4848 |
-| `npm run demo` | simulated run + dashboard (always uses the `simulate` runner) |
+| `npm run demo` | simulated run + dashboard (always uses the `simulate` runner); `npm run demo -- --interactive-mode` adds an example conversation in the chat (your replies are simulated too) |
 | `npm run setup` / `settings` / `settings:test` | LLM connection, see above |
 | `npm run chart:values` | `chart.values.json` for `helm install -f`: your config and settings (see [Deploying to Rancher (Helm)](#deploying-to-rancher-helm)) |
 | `npm run harness -- <any command>` | the raw CLI |
@@ -306,9 +308,10 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
                     [--disable <step…>] [--enable <step…>]
                     [--runner <runner>] [--target <repo-path>]
-                    [--max-iterations 3] [--dashboard] [--verbose]
+                    [--max-iterations 3] [--interactive-mode | --no-interactive-mode] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
 node src/cli.ts runs
+node src/cli.ts answer <run-id> <question-id> [<answer>] [--dismiss]
 node src/cli.ts cancel <run-id>
 node src/cli.ts rerun <run-id> --from <step> [--prompt <text>] [--verbose]
 node src/cli.ts delete <run-id>... [--force] | --finished
@@ -353,6 +356,7 @@ tools/                   bundled tools any configuration's agents can list in ag
   storybook.ts           the published Rancher Storybook: search components, stories, args, import paths
   browser-sidecar.ts     runs a command in the chart's browser sidecar ($BROWSER_SIDECAR_URL)
   screen-record.ts       records a browser page over CDP ($BROWSER_CDP_URL) into an animated GIF and a .webm
+  ask-user.ts            asks the user a question and waits for the answer (given to every agent of a run in interactive mode)
   deploy-rancher.sh      a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally)
 src/
   cli.ts                         entry point → cli/HarnessCli
@@ -367,6 +371,8 @@ src/
   pipeline/
     HarnessGraphBuilder.ts       LangGraph StateGraph (nodes, joins, loop gate, retry/timeout policies)
     Orchestrator.ts              graph hooks: prompts, runner calls, artifact validation, state + events
+    Questions.ts                 the questions agents ask the user and the answers, as files of the run folder
+    PausableTimer.ts             the step and run timeouts, stopped while an agent waits for the user
     RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them; callbacks, idempotency
     RunResult.ts                 a run's outcome for API callers (status, steps, every step's latest artifact)
     Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), created and removed with the run
@@ -448,6 +454,27 @@ After retries run out, an optional step is marked skipped and a required step fa
 
 To remove an agent, delete its step from the config (and from other steps' `dependsOn` and from `loop`). Validation reports any dangling reference. The folder itself can stay.
 
+## Interactive Mode
+
+Interactive Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in
+the New-run form (for one run), in Settings (the default for every run), or with `--interactive-mode` in the CLI – and
+the agents can ask you a question when only you can answer it.
+
+- The question appears in the **chat** at the right of the run, with the agent's avatar and colour. Click one of the
+  suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; **Chat** in the
+  header opens and closes the panel.
+- The agent waits for your reply, and no later step starts meanwhile. A step that was already running in parallel
+  finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
+- Your answers also go to the steps that run afterwards, and to the Memory agent.
+- From a terminal: the run prints the question; reply with `node src/cli.ts answer <run-id> <question-id> "<answer>"`.
+- It is always off, whatever the setting, for runs started or rerun through the
+  [API for other agents](#api-for-other-agents-rest--mcp) (REST `/api/v1`, MCP), for LangGraph Studio's runs and for the
+  built-in agents.
+
+Any agent of any configuration can ask: the harness tells it how in its prompt, so its `SKILL.md` needs nothing. API of
+the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>" }` or `{ "dismiss": true }` (409 when
+the agent is no longer waiting).
+
 ## Rerunning from a card
 
 In the dashboard, hover a card and click its edit icon (or use `rerun --from <step>` in the CLI). The dialog lets you change the **run prompt**: the new prompt replaces the previous one, is sent to every card that reruns (as a "Developer prompt" section that takes precedence over older instructions in upstream artifacts) and is shown in the run header. Earlier prompts stay in the rerun history (header tooltip). Skills and agent files are not changed. The icon is disabled, with the reason as tooltip, when the rerun is not allowed.
@@ -527,7 +554,7 @@ is the harness's built-in offline runner. The runners of [rancher-ai-ui-harness-
 |---|---|
 | `copilot` | `copilot -p <prompt> --allow-all-tools --allow-all-paths --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts: `--allow-all-paths` lets commands use any path (newer CLIs otherwise refuse e.g. `2>/dev/null`), and `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Credentials and MCP servers](#credentials-and-mcp-servers)). |
 | `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
-| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
+| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. In [Interactive Mode](#interactive-mode) the loop target asks two example questions and, unless you reply first, answers them in your place after a few seconds. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
 
 If your CLI version takes the model differently, change `modelArgs` for that runner in the config's `harness.config.json` (for example `["--model", "{model}"]`). Check with `copilot --help` or `claude --help`.
 

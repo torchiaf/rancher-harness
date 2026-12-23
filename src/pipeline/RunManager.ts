@@ -12,6 +12,7 @@ import { McpOAuth } from '../oauth/McpOAuth.ts';
 import type { AgentScope } from '../settings/AgentScope.ts';
 import type { DeleteResult, RunRepository } from '../storage/RunRepository.ts';
 import { StepSwitches } from './StepSwitches.ts';
+import { Questions, type QuestionReply } from './Questions.ts';
 import { StateStore } from '../storage/StateStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
@@ -32,12 +33,16 @@ export interface StartOptions {
   enabled?: Record<string, boolean>;
   /** Files attached to the run prompt/notes (base64-encoded). */
   attachments?: AttachmentInput[];
+  /** True: the agents may ask the user questions while they run. Default: the `interactiveMode` setting, else false. */
+  interactiveMode?: boolean;
 }
 
 /** What a rerun may change besides the prompt. */
 export interface RerunRequest {
   /** Files to attach to the run prompt (base64-encoded). */
   attachments?: AttachmentInput[];
+  /** Turns the run's interactive mode on or off from this rerun on. */
+  interactiveMode?: boolean;
 }
 
 /** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
@@ -108,7 +113,7 @@ export class RunManager {
   }
 
   start({
-    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments
+    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, interactiveMode
   }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
@@ -144,11 +149,12 @@ export class RunManager {
         ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}),
         ...limits
       },
-      targetPath:  target,
+      targetPath:      target,
       disabled,
-      lifecycle:   this.#workspaceLifecycle(base, target),
-      stateStore:  this.stateStore,
-      attachments: savedAttachments
+      lifecycle:       this.#workspaceLifecycle(base, target),
+      stateStore:      this.stateStore,
+      attachments:     savedAttachments,
+      interactiveMode: interactiveMode ?? defaults.interactiveMode
     });
 
     return this.#launch(orchestrator, store);
@@ -164,13 +170,16 @@ export class RunManager {
    * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
    * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
    */
-  async rerun(id: string, step: string, prompt?: string, { attachments }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
+  async rerun(id: string, step: string, prompt?: string, { attachments, interactiveMode }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
 
     if (active?.orchestrator.state.status === 'running') {
       const saved = attachments?.length ? active.store.saveAttachments(attachments) : undefined;
 
-      active.orchestrator.rerunFrom(step, prompt, { attachments: saved });
+      active.orchestrator.rerunFrom(step, prompt, {
+        attachments: saved,
+        interactiveMode
+      });
 
       return 'restarted';
     }
@@ -212,7 +221,10 @@ export class RunManager {
 
     const saved = attachments?.length ? store.saveAttachments(attachments) : undefined;
 
-    orchestrator.rerunFrom(step, prompt, { attachments: saved });
+    orchestrator.rerunFrom(step, prompt, {
+      attachments: saved,
+      interactiveMode
+    });
 
     return this.#launch(orchestrator, store);
   }
@@ -349,6 +361,18 @@ export class RunManager {
     this.#active.get(id)?.orchestrator.cancel();
 
     return this.repository.requestCancel(id);
+  }
+
+  /** Replies to a question an agent of the run is waiting on (the run may execute in any process). */
+  answer(id: string, questionId: string, reply: Omit<QuestionReply, 'at'>): 'answered' | 'not-found' | 'closed' {
+    const question = this.repository.get(id)?.questions?.find((q) => q.id === questionId);
+    const dir = this.repository.runDir(id);
+
+    if (!question || !dir) {
+      return 'not-found';
+    }
+
+    return question.status === 'open' && new Questions(path.join(dir, 'questions')).answer(questionId, reply) ? 'answered' : 'closed';
   }
 
   /** A run executing in this process must be cancelled first ('active'); see RunRepository.delete for `force`. */

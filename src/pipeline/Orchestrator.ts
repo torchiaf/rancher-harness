@@ -4,16 +4,18 @@ import { EventEmitter } from 'node:events';
 import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { AgentCatalog } from '../config/AgentCatalog.ts';
 import {
-  AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError
+  AgentFailure, CancelledError, errorMessage, RerunInterrupt, RerunRejected, StepError, StepTimeout
 } from '../errors.ts';
 import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
 import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
 import { downstream } from './dag.ts';
+import { PausableTimer } from './PausableTimer.ts';
+import { Questions } from './Questions.ts';
 import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
-  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunState, RunStatus,
+  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunQuestion, RunState, RunStatus,
   StepConfig, StepState, UpstreamContext
 } from '../types.ts';
 
@@ -40,12 +42,16 @@ export interface OrchestratorOptions {
   builtins?: Builtins;
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
+  /** Whether agents may ask the user questions while they run (default false). */
+  interactiveMode?: boolean;
 }
 
 /** What a rerun may change besides the prompt. */
 export interface RerunOptions {
   /** Files to add to the run's attachments (already saved in the run folder). */
   attachments?: RunAttachment[];
+  /** Turns the run's interactive mode on or off from this rerun on. */
+  interactiveMode?: boolean;
 }
 
 interface PendingRerun extends RerunOptions { step: string; prompt?: string }
@@ -53,12 +59,14 @@ interface PendingRerun extends RerunOptions { step: string; prompt?: string }
 /**
  * Runs a harness pipeline as a LangGraph StateGraph (see HarnessGraphBuilder):
  *  - steps are graph nodes; independent steps run in parallel in the same superstep
- *  - LangGraph retryPolicy / timeout handle per-step retries and the `stepTimeoutSec` budget
+ *  - LangGraph's retryPolicy handles per-step retries; each attempt has a `stepTimeoutSec` budget
  *  - optional steps that exhaust their retries are marked skipped (inside the node, so joins still fire)
  *  - the loop gate re-runs `loop.to` until `loop.from` satisfies `loop.until`, at most `maxIterations`
  *  - the run is bounded by `runTimeoutSec` and can be cancelled (cancel() or the CANCEL file)
  *  - every graph superstep is checkpointed (thread_id = run id, plus `:<n>` for the n-th rerun pass)
  *  - rerunFrom() restarts the pipeline from a step, in the same run: the steps before it keep their results
+ *  - in interactive mode, agents can ask the user questions: the step waits for the answer, and the
+ *    step and run timeouts wait with it
  *
  * The Orchestrator implements the graph's side effects: it builds prompts, invokes the runner,
  * validates artifacts, and persists state + events to the RunStore for the CLI and the dashboard.
@@ -77,6 +85,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   readonly #controller = new AbortController();
   #pass: AbortController | null = null;
   #pendingRerun: PendingRerun | null = null;
+  readonly #questions: Questions;
+  /** The attempts running now, by the id their questions carry (`RunnerContext.questions.asker`). */
+  readonly #askers = new Map<string, { step: string; pass?: number; iteration: number; timer: PausableTimer }>();
+  #runTimer: PausableTimer | null = null;
 
   /** Artifact statuses meaning the agent could not do its job (see AgentFailure). */
   static readonly FAILURE_STATUSES = ['error', 'failed', 'blocked'];
@@ -100,7 +112,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #sharedContext = '';
 
   constructor({
-    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default
+    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interactiveMode = false
   }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
@@ -108,6 +120,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#builtins = builtins;
     this.#config = config;
     this.#store = store;
+    this.#questions = new Questions(store.path('questions'));
     this.#runner = runner;
     this.#targetPath = targetPath;
     this.limits = {
@@ -162,6 +175,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       createdAt: new Date().toISOString(),
       inputs,
       ...(attachments?.length ? { attachments } : {}),
+      interactiveMode,
       runner:    runnerName,
       model,
       target:    {
@@ -214,7 +228,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
    * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
    */
-  rerunFrom(stepId: string, prompt?: string, { attachments }: RerunOptions = {}): void {
+  rerunFrom(stepId: string, prompt?: string, { attachments, interactiveMode }: RerunOptions = {}): void {
     const blocker = this.rerunBlocker(stepId);
 
     if (blocker) {
@@ -226,7 +240,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#pendingRerun = {
       step: stepId,
       prompt,
-      attachments
+      attachments,
+      interactiveMode
     };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
@@ -243,7 +258,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.begin();
 
     // Started right before the `try`, so its `finally` always clears them.
-    const runTimer = setTimeout(() => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)), runTimeoutSec * 1000);
+    const runTimer = new PausableTimer(runTimeoutSec * 1000, () => this.#controller.abort(new StepError(`run timeout after ${ runTimeoutSec }s`)));
+
+    this.#runTimer = runTimer;
     let polls = 0;
     const cancelPoll = setInterval(() => {
       if (polls++ % 10 === 0) {
@@ -251,6 +268,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       }
       if (this.#store.cancelRequested()) {
         this.cancel();
+      }
+      try {
+        this.#syncQuestions();
+      } catch {
+        // Like heartbeat(): a failed write in a timer must not crash the harness; the next tick tries again.
       }
     }, 500);
 
@@ -305,7 +327,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     } catch (err) {
       this.end(this.signal.aborted ? this.signal.reason : err);
     } finally {
-      clearTimeout(runTimer);
+      runTimer.clear();
       clearInterval(cancelPoll);
     }
     await this.#runBuiltins();
@@ -489,6 +511,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       ...(loop ? [`- ${ loop }`] : []), '',
       '### Task inputs', Orchestrator.fence(state.inputs), '',
       '### Prompts of the user', '', ...prompts, '',
+      ...this.#answers('###'),
       '### Steps (artifacts are JSON files you can read)', '', ...steps, ''
     ].join('\n');
   }
@@ -568,7 +591,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
   #startRerun(): Partial<HarnessGraphState> {
-    const { step: from, prompt, attachments } = this.#pendingRerun!;
+    const {
+      step: from, prompt, attachments, interactiveMode = this.state.interactiveMode
+    } = this.#pendingRerun!;
     const { steps, loop } = this.#config;
     const states = this.state.steps;
     const hasResult = (id: string) => (states[id].status === 'done' || states[id].status === 'skipped') && !!states[id].artifact;
@@ -578,6 +603,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const statuses: Record<string, 'done' | 'skipped'> = {};
 
     this.#pendingRerun = null;
+    this.state.interactiveMode = interactiveMode;
     for (const id of keep) {
       outputs[id] = Orchestrator.readArtifact(this.#store.path(states[id].artifact!));
       statuses[id] = states[id].status as 'done' | 'skipped';
@@ -684,7 +710,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const parts = [
       `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
       'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
-      'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      this.#interactive ? 'Work autonomously, but the user follows this run and answers questions: see "Asking the user".' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
       `- Target repository: \`${ this.#config.target?.repo || '-' }\` checked out at \`${ this.#targetPath }\` (your working directory)`,
       `- Run directory: \`${ this.#store.dir }\``, '',
       '## Task inputs', Orchestrator.fence(this.state.inputs), ''
@@ -708,6 +734,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         ...this.state.attachments.map((f) => `- \`${ f.name }\` (${ f.type ? `${ f.type }, ` : '' }${ formatSize(f.size) }): \`${ this.#store.path(f.path) }\``), ''
       );
     }
+    parts.push(...this.#answers('##'));
     for (const d of this.#config.inputs || []) {
       const value = this.state.inputs[d.key];
 
@@ -733,6 +760,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     parts.push(
       '## Skill', '', a.skill, '',
+      ...(this.#interactive ? Orchestrator.ASKING : []),
       '## Output contract (mandatory)', '',
       `1. Write valid JSON to \`${ ctx.artifactPath }\`. Required fields: ${ a.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
       ...Object.entries(a.output.nonEmptyUnless || {}).map(([field, reason]) => `   \`${ field }\` must be a non-empty array, unless \`${ reason }\` explains why it is empty.`),
@@ -750,9 +778,131 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return parts.join('\n');
   }
 
+  // ── questions to the user ─────────────────────────────────────────────────
+
+  /** How an agent asks: told to every agent of a run in interactive mode. */
+  static readonly ASKING = [
+    '## Asking the user', '',
+    'When you need a decision, a preference or a fact that only the user can give, and a wrong guess would make your work',
+    'useless, ask instead of guessing or reporting `blocked` – also where your skill says to record an open question:', '',
+    '```bash',
+    `node ${ path.join(HARNESS_HOME, 'tools', 'ask-user.ts') } ask --option "<answer>" --option "<other answer>" <<'EOF'`,
+    '<the question>',
+    'EOF',
+    '```', '',
+    '- It blocks until they answer – maybe for a long time, which does not count against your time limit – and prints the',
+    '  answer. Run it in the foreground with the longest timeout your shell tool allows; when it ends or is cut off',
+    '  without an answer, run the `wait` command it printed. Never go on without the answer.',
+    '- They only see the question: say in a few sentences what you found, what you need and why it matters. One question',
+    '  at a time. `--option` is for clear alternatives (they can always answer something else); leave it out otherwise.',
+    '- Do not ask what your inputs, the code or your sources can tell you, what the user already answered, or for',
+    '  permission to do your task. Never ask for passwords or tokens: answers are stored with the run.',
+    '- Say in your output what they decided.', ''
+  ];
+
+  get #interactive(): boolean {
+    return this.state.interactiveMode === true;
+  }
+
+  /** What the user answered so far in this run, for the prompts: a decision taken once holds for every step. */
+  #answers(heading: string): string[] {
+    const answered = (this.state.questions || []).filter((q) => q.status === 'answered');
+
+    return answered.length ? [
+      `${ heading } What the user answered during this run`, '',
+      ...answered.flatMap((q) => [`- **${ this.state.steps[q.step]?.title || q.step } asked:** ${ q.question.replace(/\n/g, '\n  ') }`, `  **Answer:** ${ q.answer!.replace(/\n/g, '\n  ') }`]), ''
+    ] : [];
+  }
+
+  /**
+   * Takes the questions the running agents filed and the answers given to them into the run state, and stops the clocks
+   * of whatever waits for the user. Polled while the run executes: any process may write either file.
+   */
+  #syncQuestions(): void {
+    if (!this.#interactive) {
+      return;
+    }
+    const known = this.state.questions ||= [];
+    const news = this.#questions.ids().filter((id) => !known.some((q) => q.id === id)).map((id) => this.#questions.get(id)).filter((q) => q !== null)
+      .sort((a, b) => a.at.localeCompare(b.at));
+    let changed = false;
+
+    for (const {
+      id, asker, question, options, at
+    } of news) {
+      const by = this.#askers.get(asker);
+
+      if (!by) {
+        continue;
+      }
+      changed = true;
+      known.push({
+        id,
+        step:      by.step,
+        pass:      by.pass,
+        iteration: by.iteration,
+        question,
+        options,
+        status:    'open',
+        askedAt:   at
+      });
+      this.#emit('step.question', {
+        step: by.step,
+        question,
+        id
+      });
+    }
+    for (const q of known.filter((k) => k.status === 'open')) {
+      const reply = this.#questions.reply(q.id);
+
+      if (!reply) {
+        continue;
+      }
+      changed = true;
+      Object.assign(q, {
+        status:     reply.dismissed ? 'dismissed' : 'answered',
+        answer:     reply.answer,
+        answeredAt: reply.at
+      });
+      this.#emit('step.answer', {
+        step:   q.step,
+        id:     q.id,
+        answer: reply.dismissed ? '(left to the agent)' : reply.answer
+      });
+    }
+    if (changed) {
+      this.#persist();
+      this.#pauseClocks();
+    }
+  }
+
+  #pauseClocks(): void {
+    const open = (this.state.questions || []).filter((q) => q.status === 'open');
+
+    this.#runTimer?.set(open.length > 0);
+    for (const {
+      step, pass, iteration, timer
+    } of this.#askers.values()) {
+      timer.set(open.some((q) => q.step === step && q.pass === pass && q.iteration === iteration));
+    }
+  }
+
+  /** Nobody waits for these answers any more. */
+  #closeQuestions(which: (q: RunQuestion) => boolean = () => true): void {
+    const open = (this.state.questions || []).filter((q) => q.status === 'open' && which(q));
+
+    for (const q of open) {
+      q.status = 'closed';
+    }
+    if (open.length) {
+      this.#persist();
+      this.#pauseClocks();
+    }
+  }
+
   // ── GraphHooks (called from LangGraph nodes) ──────────────────────────────
 
-  async executeStep(step: StepConfig, graphState: HarnessGraphState, signal: AbortSignal): Promise<Artifact> {
+  async executeStep(step: StepConfig, graphState: HarnessGraphState, passSignal?: AbortSignal): Promise<Artifact> {
     const agent = this.#agents[step.id];
     const st = this.state.steps[step.id];
     const { iteration } = graphState;
@@ -821,8 +971,20 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     fs.writeFileSync(promptFile, prompt);
 
+    const { stepTimeoutSec } = this.limits;
+    const timeout = new AbortController();
+    const timer = new PausableTimer(stepTimeoutSec * 1000, () => timeout.abort(new StepTimeout(`step timeout after ${ stepTimeoutSec }s`)));
+    const signal = AbortSignal.any([...(passSignal ? [passSignal] : []), timeout.signal]);
+    const asker = `${ base }#${ attempt }`;
+
+    this.#askers.set(asker, {
+      step: step.id,
+      pass: pass || undefined,
+      iteration,
+      timer
+    });
     try {
-      await this.#runner.execute({
+      const work = this.#runner.execute({
         step,
         agent,
         prompt,
@@ -837,6 +999,12 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         cwd:      this.#targetPath,
         runDir:   this.#store.dir,
         toolsDir: Orchestrator.toolsDir(this.#config),
+        ...(this.#interactive ? {
+          questions: {
+            dir: this.#questions.dir,
+            asker
+          }
+        } : {}),
         signal,
         log:      (text) => {
           this.#store.appendLog(`${ base }.log`, text.endsWith('\n') ? text : `${ text }\n`);
@@ -849,6 +1017,15 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           });
         }
       });
+
+      // An agent that ignores the abort does not hold the step back.
+      await Promise.race([work, new Promise((_, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+        }
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      })]);
+      this.#syncQuestions();
       if (signal.aborted) {
         throw signal.reason;
       }
@@ -926,6 +1103,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         }
       }
       throw error;
+    } finally {
+      timer.clear();
+      this.#syncQuestions();
+      this.#askers.delete(asker);
+      this.#closeQuestions((q) => q.step === step.id && q.pass === (pass || undefined) && q.iteration === iteration);
     }
   }
 
@@ -981,6 +1163,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   }
 
   #finish(status: RunStatus, error?: string): void {
+    this.#closeQuestions();
     Object.assign(this.state, {
       status,
       error,

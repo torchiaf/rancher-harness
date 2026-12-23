@@ -19,10 +19,11 @@ const error = ref('');
 const notice = ref('');
 const saving = ref(false);
 const form = reactive({
-  defaultRunner: '',
-  target:        '',
-  maxIterations: 3,
-  runners:       {} as Record<string, { model: string; extraArgs: string }>
+  defaultRunner:   '',
+  target:          '',
+  maxIterations:   3,
+  interactiveMode: false,
+  runners:         {} as Record<string, { model: string; extraArgs: string }>
 });
 const env = reactive<Record<string, string | null | undefined>>({});
 const custom = ref<{ key: string; value: string }[]>([]);
@@ -63,17 +64,18 @@ const dirty = computed(() => {
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
   return form.defaultRunner !== (s.defaultRunner || '') || form.target !== (s.target || '') ||
-    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || runnersChanged ||
+    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interactiveMode !== v.defaults.interactiveMode || runnersChanged ||
     Object.values(env).some((x) => x !== undefined) || custom.value.some((c) => c.key);
 });
 
 function load(v: SettingsView): void {
   view.value = v;
   Object.assign(form, {
-    defaultRunner: v.settings.defaultRunner || '',
-    target:        v.settings.target || '',
-    maxIterations: v.settings.maxIterations ?? v.defaults.maxIterations,
-    runners:       Object.fromEntries(v.runners.map((r) => [r.name, {
+    defaultRunner:   v.settings.defaultRunner || '',
+    target:          v.settings.target || '',
+    maxIterations:   v.settings.maxIterations ?? v.defaults.maxIterations,
+    interactiveMode: v.defaults.interactiveMode,
+    runners:         Object.fromEntries(v.runners.map((r) => [r.name, {
       model:     v.settings.runners[r.name]?.model || '',
       extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ')
     }]))
@@ -155,10 +157,11 @@ function buildUpdate(): SettingsUpdate {
   }
 
   return {
-    defaultRunner: form.defaultRunner || null,
-    target:        form.target.trim() || null,
-    maxIterations: form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
-    runners:       Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, {
+    defaultRunner:   form.defaultRunner || null,
+    target:          form.target.trim() || null,
+    maxIterations:   form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
+    interactiveMode: form.interactiveMode,
+    runners:         Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, {
       model:     r.model.trim(),
       extraArgs: r.extraArgs.split(/\s+/).filter(Boolean)
     }])),
@@ -242,7 +245,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </div>
 
     <section
-      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations')"
+      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Interactive Mode')"
       class="box section"
     >
       <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
@@ -293,6 +296,24 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
             max="10"
           >
         </div>
+      </div>
+      <div class="labeled-input interactive">
+        <label
+          for="s-interactive"
+          data-match
+        >Interactive Mode</label>
+        <label class="checkbox">
+          <input
+            id="s-interactive"
+            v-model="form.interactiveMode"
+            type="checkbox"
+            data-testid="settings-interactive"
+          >
+          {{ form.interactiveMode ? 'On' : 'Off' }}
+        </label>
+        <span class="text-muted">
+          On: the agents can ask you questions in the chat of the run, which waits for your reply. Off: they never ask you anything. Each run can override it.
+        </span>
       </div>
     </section>
 
@@ -589,6 +610,10 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 </template>
 
 <style scoped>
+  .interactive {
+    margin-top: 14px;
+  }
+
   .settings {
     max-width: 1000px;
   }

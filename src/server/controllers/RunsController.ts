@@ -13,7 +13,7 @@ import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, interactiveMode?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -22,8 +22,12 @@ import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
+ * POST   /api/runs/:id/questions/:question  answer what an agent asked { answer } – or { dismiss: true }: it decides
  * POST   /api/runs/:id/rerun          restart from a step { step, prompt?, attachments? } (interrupts the run if executing)
  * GET    /api/runs/:id/files/*path    a file from the run folder (prompts, artifacts, logs, SUMMARY.md)
+ *
+ * Runs started or rerun through /api/v1 (other agents and services, MCP) never have interactive mode on: only the dashboard
+ * (/api) and the CLI have a person to answer the agents' questions.
  */
 export class RunsController {
   readonly router = Router();
@@ -127,6 +131,22 @@ export class RunsController {
       }
       res.status(202).json({ ok: true });
     });
+    router.post('/:id/questions/:question', (req, res) => {
+      const { answer, dismiss } = (req.body || {}) as Record<string, unknown>;
+
+      if (dismiss !== true && (typeof answer !== 'string' || !answer.trim())) {
+        throw HttpError.badRequest('"answer" must be a non-empty string (or send "dismiss": true to let the agent decide)');
+      }
+      const result = this.#runs.answer(req.params.id, req.params.question, dismiss === true ? { dismissed: true } : { answer: (answer as string).trim() });
+
+      if (result === 'not-found') {
+        throw HttpError.notFound('question not found');
+      }
+      if (result === 'closed') {
+        throw HttpError.conflict('the question is not waiting for an answer any more');
+      }
+      res.json({ ok: true });
+    });
     router.post('/:id/rerun', async(req, res) => {
       const body = (req.body || {}) as Record<string, unknown>;
 
@@ -139,7 +159,10 @@ export class RunsController {
       const attachments = this.#parseAttachments(body.attachments);
 
       try {
-        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, { attachments })) {
+        if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, {
+          attachments,
+          ...(RunsController.#isAgentApi(req) ? { interactiveMode: false } : {})
+        })) {
           throw HttpError.notFound('run not found');
         }
       } catch (err) {
@@ -162,6 +185,11 @@ export class RunsController {
         dotfiles: 'allow'
       });
     });
+  }
+
+  /** /api/v1 is the API of other agents and services (MCP calls it too); the dashboard uses /api. */
+  static #isAgentApi(req: Request): boolean {
+    return req.baseUrl.startsWith('/api/v1');
   }
 
   get #repository(): RunRepository {
@@ -189,16 +217,25 @@ export class RunsController {
     } catch (e) {
       throw HttpError.badRequest((e as Error).message);
     }
+    const agentCaller = RunsController.#isAgentApi(req);
+
+    if (body.interactiveMode !== undefined && typeof body.interactiveMode !== 'boolean') {
+      throw HttpError.badRequest('"interactiveMode" must be a boolean');
+    }
+    if (agentCaller && (req.body as { interactiveMode?: unknown }).interactiveMode === true) {
+      throw HttpError.badRequest('interactive mode is not available for runs started through this API');
+    }
     const attachments = this.#parseAttachments(body.attachments);
     const run = this.#runs.start({
-      inputs:     this.#toInputs(body),
+      inputs:          this.#toInputs(body),
       runnerName,
       limits,
-      targetPath: body.target ? String(body.target) : undefined,
+      targetPath:      body.target ? String(body.target) : undefined,
       callbackUrl,
       idempotencyKey,
       enabled,
-      attachments
+      attachments,
+      interactiveMode: agentCaller ? false : body.interactiveMode
     });
 
     return { id: run.store.runId };
@@ -240,7 +277,7 @@ export class RunsController {
   }
 
   /**
-   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations, agents
+   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations, interactive mode, agents
    * (the steps it had turned off, built-in ones too) are the defaults; the fields of the request override them.
    */
   #withRunDefaults(body: Record<string, unknown>): Record<string, unknown> {
@@ -261,9 +298,10 @@ export class RunsController {
       ...(notes ? { notes } : {}),
       ...(title ? { title } : {}),
       ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
-      maxIterations: from.limits.maxIterations,
+      maxIterations:   from.limits.maxIterations,
+      interactiveMode: from.interactiveMode === true,
       ...rest,
-      inputs:        {
+      inputs:          {
         ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))),
         ...rest.inputs as object
       },

@@ -230,6 +230,9 @@ pre,
 .badge-state.cancelled,
 .badge-state.warning {
   --state: var(--warning);
+
+  /* The theme's yellow is too light to read as text on a light background. */
+  color: color-mix(in srgb, var(--state) 25%, var(--body-text));
 }
 
 .badge-state.disabled {

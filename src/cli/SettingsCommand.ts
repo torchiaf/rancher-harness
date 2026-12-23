@@ -30,6 +30,7 @@ Keys for "set" / "unset":
   defaultRunner <name>               a runner of the config, e.g. settings set defaultRunner simulate
   target <path>                      checkout of the target repo, e.g. settings set target ../my-repo
   maxIterations <n>
+  interactiveMode <true|false>       true: agents may ask you questions while they run (default false)
   runners.<runner>.model <model>     model passed to the runner CLI
   runners.<runner>.extraArgs <args>  e.g. settings set runners.<runner>.extraArgs "--foo --bar"
   env.<NAME> <value>                 e.g. settings set env.MY_TOKEN <value>`)
@@ -68,7 +69,8 @@ Keys for "set" / "unset":
     console.log(`file: ${ view.file }${ view.exists ? '' : ' (not created yet – run `npm run setup`)' }\n`);
     console.log(`default runner  ${ view.defaults.runner }`);
     console.log(`target          ${ view.defaults.target }`);
-    console.log(`max iterations  ${ view.defaults.maxIterations }\n`);
+    console.log(`max iterations  ${ view.defaults.maxIterations }`);
+    console.log(`interactive     ${ view.defaults.interactiveMode ? 'on (agents may ask you questions)' : 'off' }\n`);
     for (const r of view.runners) {
       const offline = !this.#config.runners[r.name].command;
 
@@ -164,6 +166,13 @@ Keys for "set" / "unset":
     if (key === 'maxIterations') {
       return { maxIterations: Number(value) };
     }
+    if (key === 'interactiveMode') {
+      if (!/^(true|false)$/.test(value)) {
+        throw new Error('interactiveMode must be true or false');
+      }
+
+      return { interactiveMode: value === 'true' };
+    }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 
     if (runner) {
@@ -178,7 +187,7 @@ Keys for "set" / "unset":
   }
 
   #parseUnset(key: string): SettingsUpdate {
-    if (['defaultRunner', 'target', 'maxIterations'].includes(key)) {
+    if (['defaultRunner', 'target', 'maxIterations', 'interactiveMode'].includes(key)) {
       return { [key]: null };
     }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);

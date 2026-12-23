@@ -4,7 +4,7 @@ import {
 } from 'vue';
 import StepNode from './StepNode.vue';
 import {
-  directDeps, graphLayout, rerunBlocker, type DashboardConfig, type RunState
+  directDeps, graphLayout, openQuestions, rerunBlocker, type DashboardConfig, type RunState
 } from '../api.ts';
 
 const props = defineProps<{ run: RunState; config: DashboardConfig; selected: string }>();
@@ -382,6 +382,7 @@ onBeforeUnmount(() => observer?.disconnect());
               :icon="icons[c.step.agent]"
               :selected="selected === c.step.id"
               :rerun-blocker="rerunBlocker(run, c.step.id)"
+              :waiting="openQuestions(run).some((q) => q.step === c.step.id)"
               @select="$emit('select', $event)"
               @rerun="$emit('rerun', $event)"
             />

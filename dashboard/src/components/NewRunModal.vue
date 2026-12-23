@@ -12,10 +12,11 @@ const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref('');
 const busy = ref(false);
 const form = reactive({
-  notes:         '',
-  runner:        '',
-  maxIterations: 3,
-  target:        ''
+  notes:           '',
+  runner:          '',
+  maxIterations:   3,
+  interactiveMode: false,
+  target:          ''
 });
 const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
@@ -39,9 +40,10 @@ watch(() => props.open, (open) => {
     const from = props.from;
 
     Object.assign(form, {
-      notes:         '',
-      runner:        props.config.runner,
-      maxIterations: props.config.limits?.maxIterations ?? 3
+      notes:           '',
+      runner:          props.config.runner,
+      maxIterations:   props.config.limits?.maxIterations ?? 3,
+      interactiveMode: props.config.interactiveMode
     });
     attachments.value = [];
     for (const k of Object.keys(extra)) {
@@ -52,9 +54,10 @@ watch(() => props.open, (open) => {
     }
     if (from) {
       Object.assign(form, {
-        notes:         from.inputs.notes || '',
-        runner:        props.config.runners.includes(from.runner) ? from.runner : form.runner,
-        maxIterations: from.limits.maxIterations
+        notes:           from.inputs.notes || '',
+        runner:          props.config.runners.includes(from.runner) ? from.runner : form.runner,
+        maxIterations:   from.limits.maxIterations,
+        interactiveMode: from.interactiveMode === true
       });
       for (const d of props.config.inputs || []) {
         const v = from.inputs[d.key];
@@ -89,11 +92,12 @@ async function submit(): Promise<void> {
         type,
         content
       })) : undefined,
-      inputs:        Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
-      enabled:       { ...enabled },
-      runner:        form.runner,
-      maxIterations: Number(form.maxIterations),
-      target:        form.target.trim() || undefined
+      inputs:          Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
+      enabled:         { ...enabled },
+      runner:          form.runner,
+      maxIterations:   Number(form.maxIterations),
+      interactiveMode: form.interactiveMode,
+      target:          form.target.trim() || undefined
     });
 
     Object.assign(form, {
@@ -210,6 +214,22 @@ async function submit(): Promise<void> {
         :options="allSteps.map((s) => ({ value: s.id, label: titleOf(s.agent), title: `${ s.id } · ${ s.agent }${ 'phase' in s ? ' · builtin' : '' }` }))"
       />
 
+      <div class="labeled-input">
+        <label for="nr-interactive">Interactive Mode</label>
+        <label class="checkbox">
+          <input
+            id="nr-interactive"
+            v-model="form.interactiveMode"
+            type="checkbox"
+            data-testid="new-run-interactive"
+          >
+          {{ form.interactiveMode ? 'On' : 'Off' }}
+        </label>
+        <span class="text-muted help">
+          {{ form.interactiveMode ? 'The agents can ask you questions in the chat, and the run waits for your reply.' : 'The agents never ask you anything: they decide by themselves.' }}
+        </span>
+      </div>
+
       <div
         v-if="error"
         class="banner error"
@@ -280,6 +300,10 @@ async function submit(): Promise<void> {
     justify-content: flex-end;
     gap: 10px;
     margin-top: 6px;
+  }
+
+  .help {
+    font-size: 12px;
   }
 
   .icon-error {

@@ -1,9 +1,9 @@
 import type {
-  Agent, AttachmentInput, HarnessConfig, RunState, StepConfig, StepState
+  Agent, AttachmentInput, HarnessConfig, RunQuestion, RunState, StepConfig, StepState
 } from '../../src/types.ts';
 
 export type {
-  AttachmentInput, ConnectionResult, EnvView, RunAttachment, RunEvent, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
+  AttachmentInput, ConnectionResult, EnvView, RunAttachment, RunEvent, RunQuestion, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
 } from '../../src/types.ts';
 import type { ConnectionResult, McpServerView, SettingsUpdate, SettingsView } from '../../src/types.ts';
 
@@ -14,6 +14,8 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   agents: Omit<Agent, 'dir' | 'skillMeta'>[];
   /** Each run gets its own checkout (a cluster deployment): the target path is not chosen per run. */
   workspaces?: boolean;
+  /** Whether the agents may ask the user questions while they run, by default. */
+  interactiveMode: boolean;
   /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
   enabled?: Record<string, boolean>;
   /** The engine's built-in steps (the harness's builtins/), run by every pipeline; their agents are in `agents` (`builtin`). */
@@ -29,6 +31,7 @@ export interface NewRunRequest {
   enabled?: Record<string, boolean>;
   runner?: string;
   maxIterations?: number;
+  interactiveMode?: boolean;
   target?: string;
 }
 
@@ -72,6 +75,8 @@ export const api = {
     prompt,
     ...(attachments?.length ? { attachments } : {})
   }),
+  /** An empty answer leaves the decision to the agent. */
+  answerQuestion:   (id: string, question: string, answer: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/questions/${ encodeURIComponent(question) }`, answer ? { answer } : { dismiss: true }),
   deleteRun:        (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
   eventsUrl:        (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
   settings:         () => request<SettingsView>('api/settings'),
@@ -296,11 +301,12 @@ export function escapeHtml(value: unknown): string {
   }[c] as string));
 }
 
-/** Tiny markdown renderer for SUMMARY.md (headings, bold, code, lists, tables). Input is HTML-escaped first. */
+/** Tiny markdown renderer for SUMMARY.md and the chat (headings, bold, code, lists, tables). Input is HTML-escaped first. */
 export function markdown(md: string): string {
   const inline = (s: string) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
   const out: string[] = [];
   let table: string[][] = [];
+  let fence: string[] | null = null;
   const flush = () => {
     if (!table.length) {
       return;
@@ -310,6 +316,18 @@ export function markdown(md: string): string {
   };
 
   for (const line of md.split('\n')) {
+    if (line.trimStart().startsWith('```')) {
+      flush();
+      if (fence) {
+        out.push(`<pre>${ escapeHtml(fence.join('\n')) }</pre>`);
+      }
+      fence = fence ? null : [];
+      continue;
+    }
+    if (fence) {
+      fence.push(line);
+      continue;
+    }
     if (line.startsWith('|')) {
       if (!/^\|[-| ]+\|$/.test(line)) {
         table.push(line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')));
@@ -326,6 +344,9 @@ export function markdown(md: string): string {
     }
   }
   flush();
+  if (fence) {
+    out.push(`<pre>${ escapeHtml(fence.join('\n')) }</pre>`);
+  }
 
   return out.join('');
 }
@@ -333,6 +354,15 @@ export function markdown(md: string): string {
 /** The agent of a step; runs saved before the harness → agent rename stored it as `harness`. */
 export function agentOf(step?: StepState): string {
   return step?.agent ?? step?.harness ?? '';
+}
+
+export function isLive(run: RunState): boolean {
+  return run.status === 'running' || run.status === 'pending';
+}
+
+/** The questions the agents of a run are waiting on, oldest first. */
+export function openQuestions(run: RunState): RunQuestion[] {
+  return (run.questions || []).filter((q) => q.status === 'open');
 }
 
 /** A step of the pipeline, or a built-in step of the engine (run after the pipeline, declared in builtins.json). */

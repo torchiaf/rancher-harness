@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import BadgeState from './BadgeState.vue';
 import {
-  api, fileBase, markdown, stepOf, type RunEvent, type RunState
+  api, fileBase, markdown, openQuestions, stepOf, type RunEvent, type RunState
 } from '../api.ts';
 
 type Tab = 'logs' | 'artifact' | 'prompt' | 'timeline' | 'summary';
@@ -102,11 +102,11 @@ function eventInfo(e: RunEvent): string {
     return `${ (e.feedback as { items: unknown[] }).items.length } failure(s) fed back to ${ e.to }`;
   }
 
-  return String(e.summary || e.error || e.status || '');
+  return String(e.question || e.answer || e.summary || e.error || e.status || '');
 }
 
 function eventClass(e: RunEvent): string {
-  if (e.type.startsWith('loop') || e.type === 'run.rerun') {
+  if (e.type.startsWith('loop') || ['run.rerun', 'step.question'].includes(e.type)) {
     return 'loop';
   }
   if (/error|failed/.test(e.type)) {
@@ -193,7 +193,15 @@ function scrollToBottom(): void {
         class="tag outline"
         title="A step of the engine, run after the pipeline"
       >builtin</span>
-      <BadgeState :state="step.status" />
+      <BadgeState
+        v-if="openQuestions(run).some((q) => q.step === stepId)"
+        state="warning"
+        label="Your turn"
+      />
+      <BadgeState
+        v-else
+        :state="step.status"
+      />
       <BadgeState
         v-if="warnings.length"
         state="warning"

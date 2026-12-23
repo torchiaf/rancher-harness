@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import BadgeState from './BadgeState.vue';
-import { ago, runLabel, type RunState } from '../api.ts';
+import { ago, openQuestions, runLabel, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 defineProps<{ runs: RunState[]; activeId: string | null }>();
@@ -41,7 +41,16 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
       >
         <div class="line">
           <span class="issue"><i :class="r.inputs.issue ? 'icon-github' : 'icon-pipeline'" /> {{ runLabel(r) }}</span>
-          <BadgeState :state="r.status" />
+          <BadgeState
+            v-if="openQuestions(r).length"
+            state="warning"
+            label="Your turn"
+            title="An agent asked a question: reply in the chat"
+          />
+          <BadgeState
+            v-else
+            :state="r.status"
+          />
         </div>
         <div class="meta">
           <span class="meta-text">iteration {{ r.iteration }}/{{ r.limits.maxIterations }}{{ r.reruns?.length ? ` (rerun ${ r.reruns.length })` : "" }} · {{ r.runner }} · {{ ago(r.createdAt, now) }}</span>

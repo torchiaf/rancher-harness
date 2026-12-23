@@ -15,6 +15,7 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
  *   <runsDir>/<runId>/artifacts/      step outputs (<step>-<iteration>.json / .md / screenshots)
  *   <runsDir>/<runId>/prompts/        exact prompts sent to the agent (<step>-<iteration>.md)
  *   <runsDir>/<runId>/logs/           raw agent output (<step>-<iteration>.log)
+ *   <runsDir>/<runId>/questions/      what the agents asked the user (<id>.json) and the replies (<id>.answer.json)
  *   <runsDir>/<runId>/CANCEL          created to request cancellation
  *   <runsDir>/<runId>/HEARTBEAT       touched every few seconds by the process executing the run
  *   <runsDir>/<runId>/SUMMARY.md      final report

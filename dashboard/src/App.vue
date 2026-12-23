@@ -3,6 +3,7 @@ import {
   computed, onBeforeUnmount, onMounted, ref, watch
 } from 'vue';
 import AppHeader from './components/AppHeader.vue';
+import ChatPanel from './components/ChatPanel.vue';
 import RunList from './components/RunList.vue';
 import RunHeader from './components/RunHeader.vue';
 import PipelineGraph from './components/PipelineGraph.vue';
@@ -15,7 +16,7 @@ import StateView from './components/StateView.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PromptField, { type AttachmentDraft } from './components/PromptField.vue';
 import {
-  agentOf, api, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState
+  agentOf, api, isLive, openQuestions, rerunBlocker, rerunSteps, runLabel, stepOf, type DashboardConfig, type RunState
 } from './api.ts';
 import { useRoute } from './composables/useRoute.ts';
 import { useRunStream } from './composables/useRunStream.ts';
@@ -53,7 +54,6 @@ const rerunList = computed(() => (run.value && config.value && rerunFrom.value ?
 const toCancel = ref<RunState | null>(null);
 const cancelling = ref(false);
 const cancelError = ref('');
-const isLive = (r: RunState) => r.status === 'running' || r.status === 'pending';
 const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
 
 const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher'));
@@ -73,6 +73,12 @@ const activeStep = computed(() => {
   return [...Object.values(r.steps), ...Object.values(r.builtins || {})].find((s) => s.status === 'running')?.id || Object.keys(r.steps)[0];
 });
 const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
+
+// The chat belongs to the open run, in interactive mode.
+const chatOpen = ref(true);
+const hasChat = computed(() => view.value === 'runs' && !!config.value && run.value?.interactiveMode === true);
+const stepIcons = computed(() => Object.fromEntries([...Object.values(run.value?.steps || {}), ...Object.values(run.value?.builtins || {})]
+  .map((s) => [s.id, s.builtin ? s.icon : icons.value[agentOf(s)]])));
 
 // Settings change the defaults shown in the New-run form (runner, target, max iterations).
 async function reloadConfig(): Promise<void> {
@@ -276,11 +282,16 @@ function centerPanel(e: MouseEvent): void {
     :view="view"
     :subtitle="subtitle"
     :subtitle-url="subtitleUrl"
+    :chat="hasChat && run ? { open: chatOpen, waiting: openQuestions(run).length } : undefined"
     @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'state' ? openState() : v === 'settings' ? openSettings() : openRuns(runId))"
     @new-run="openNewRun()"
+    @toggle-chat="chatOpen = !chatOpen"
   />
 
-  <div class="layout">
+  <div
+    class="layout"
+    :class="{ 'with-chat': hasChat && chatOpen }"
+  >
     <RunList
       :runs="runs"
       :active-id="runId"
@@ -357,7 +368,7 @@ function centerPanel(e: MouseEvent): void {
             :step-id="activeStep"
             :logs="logs"
             :events="events"
-            :icon="stepOf(run, activeStep)?.builtin ? stepOf(run, activeStep)?.icon : icons[agentOf(run.steps[activeStep])]"
+            :icon="stepIcons[activeStep]"
             @click="centerPanel"
           />
         </template>
@@ -397,6 +408,15 @@ function centerPanel(e: MouseEvent): void {
         </p>
       </template>
     </main>
+
+    <ChatPanel
+      v-if="hasChat && chatOpen && run"
+      :key="run.id"
+      class="chat-panel"
+      :run="run"
+      :icons="stepIcons"
+      @close="chatOpen = false"
+    />
   </div>
 
   <ConfirmDialog
@@ -545,8 +565,28 @@ function centerPanel(e: MouseEvent): void {
     min-height: calc(100vh - 56px);
   }
 
+  .layout.with-chat {
+    grid-template-columns: 280px minmax(0, 1fr) 380px;
+  }
+
+  /* No room for three columns: the chat lies over the page. */
+  @media (width <= 1200px) {
+    .layout.with-chat {
+      grid-template-columns: 280px minmax(0, 1fr);
+    }
+
+    .chat-panel {
+      position: fixed;
+      right: 0;
+      z-index: 10;
+      width: min(380px, 100vw);
+      box-shadow: -4px 0 16px var(--shadow);
+    }
+  }
+
   @media (width <= 900px) {
-    .layout {
+    .layout,
+    .layout.with-chat {
       grid-template-columns: 200px minmax(0, 1fr);
     }
 

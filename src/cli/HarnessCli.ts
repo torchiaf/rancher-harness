@@ -25,7 +25,7 @@ import type { HarnessConfig, RunEvent, RunInputs } from '../types.ts';
 interface GlobalOptions { config?: string; runsDir?: string }
 interface RunOptions {
   issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; target?: string; disable?: string[]; enable?: string[];
-  maxIterations?: number; dashboard?: boolean; port: number; verbose?: boolean;
+  maxIterations?: number; interactiveMode?: boolean; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
 const COLORS: Record<string, number> = {
@@ -127,6 +127,8 @@ export class HarnessCli {
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
       .option('--target <repo-path>', 'checkout of the target repository')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
+      .option('--interactive-mode', 'agents may ask you questions while they run, and wait for the answer (in the dashboard\'s chat, or `answer`)')
+      .option('--no-interactive-mode', 'agents never ask you anything (the default, unless the `interactiveMode` setting is true)')
       .option('--dashboard', 'also serve the dashboard while the run executes')
       .option('--port <n>', 'dashboard port', HarnessCli.integer('--port', 0), 4848)
       .option('-v, --verbose', 'print agent logs')
@@ -149,6 +151,15 @@ export class HarnessCli {
       .option('--prompt <text>', 'new run prompt: replaces the current one for every step that reruns')
       .option('-v, --verbose', 'print agent logs')
       .action((id: string, opts: { from: string; prompt?: string; verbose?: boolean }) => this.rerun(id, opts));
+
+    program
+      .command('answer')
+      .description('answer a question an agent of a running run is waiting on')
+      .argument('<run-id>')
+      .argument('<question-id>', 'printed when the agent asks, and by `runs`')
+      .argument('[answer...]')
+      .option('--dismiss', 'do not answer: the agent decides by itself')
+      .action((id: string, question: string, answer: string[], opts: { dismiss?: boolean }) => this.answer(id, question, answer.join(' ').trim(), opts));
 
     program.command('cancel').description('cancel a running run').argument('<run-id>').action((id: string) => this.cancel(id));
 
@@ -284,10 +295,11 @@ export class HarnessCli {
     const enabled = StepSwitches.check(this.config, Object.fromEntries([...(opts.enable || []).map((s) => [s, true]), ...(opts.disable || []).map((s) => [s, false])]));
     const { orchestrator, store, done } = this.runs.start({
       inputs,
-      runnerName: opts.runner,
-      targetPath: opts.target,
+      runnerName:      opts.runner,
+      targetPath:      opts.target,
       limits,
-      enabled
+      enabled,
+      interactiveMode: opts.interactiveMode
     });
     const { runner, model } = orchestrator.state;
 
@@ -337,7 +349,22 @@ export class HarnessCli {
   list(): void {
     for (const r of this.runs.repository.list()) {
       console.log(`${ r.id }  ${ HarnessCli.paint(r.status, r.status.padEnd(9)) } it ${ r.iteration }/${ r.limits.maxIterations }  ${ r.runner.padEnd(8) } ${ r.inputs.title || r.inputs.issue || '' }`);
+      for (const q of (r.questions || []).filter((o) => o.status === 'open')) {
+        console.log(HarnessCli.paint('loop', `  ? ${ q.step } asks (${ q.id }): ${ q.question.split('\n')[0] }`));
+      }
     }
+  }
+
+  answer(id: string, question: string, answer: string, { dismiss = false }: { dismiss?: boolean } = {}): void {
+    if (!dismiss && !answer) {
+      throw new Error('pass the answer, or --dismiss to let the agent decide');
+    }
+    const result = this.runs.answer(id, question, dismiss ? { dismissed: true } : { answer });
+
+    if (result !== 'answered') {
+      throw new Error(result === 'closed' ? `question ${ question } is not waiting for an answer any more` : `run ${ id } has no question ${ question }`);
+    }
+    console.log(dismiss ? `✔ ${ question } left to the agent` : `✔ answered ${ question }`);
   }
 
   cancel(id: string): void {
@@ -592,6 +619,8 @@ export class HarnessCli {
     case 'step.interrupted': return console.log(`${ it } ${ paint('cancelled', '⏸') } ${ e.step } interrupted by a rerun`);
     case 'step.started': return console.log(`${ it } ${ paint('running', '●') } ${ e.step } started`);
     case 'step.log': return void (verbose && console.log(paint('skipped', `    ${ e.step } │ ${ String(e.text).trimEnd() }`)));
+    case 'step.question': return console.log(paint('loop', `${ it } ? ${ e.step } asks (${ e.id }): ${ e.question }\n    answer in the dashboard, or: node src/cli.ts answer <run-id> ${ e.id } "<answer>"`));
+    case 'step.answer': return console.log(`${ it } ${ paint('done', '✔') } ${ e.step } got its answer: ${ e.answer }`);
     case 'step.completed': return console.log(`${ it } ${ e.result !== 'fail' ? paint('done', '✔') : paint('cancelled', '✖') } ${ e.step } – ${ e.summary }`);
     case 'step.skipped': return console.log(`${ it } ${ paint('skipped', '↷') } ${ e.step } – ${ e.summary }`);
     case 'step.error': return console.log(`${ it } ${ paint('failed', '!') } ${ e.step } attempt ${ e.attempt }: ${ e.error }`);

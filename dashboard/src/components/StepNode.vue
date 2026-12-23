@@ -6,8 +6,8 @@ import BadgeState from './BadgeState.vue';
 import { agentOf, duration, type StepState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
-/** `rerunBlocker`: why the run cannot restart from this card now (null = it can). */
-const props = defineProps<{ step: StepState; icon?: string; selected: boolean; rerunBlocker?: string | null }>();
+/** `rerunBlocker`: why the run cannot restart from this card now (null = it can). `waiting`: its agent asked the user something. */
+const props = defineProps<{ step: StepState; icon?: string; selected: boolean; rerunBlocker?: string | null; waiting?: boolean }>();
 const emit = defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 
 const now = useNow();
@@ -109,6 +109,13 @@ onBeforeUnmount(() => observer?.disconnect());
           state="disabled"
           label="Disabled"
           title="Turned off for this run: its agent does not run"
+        />
+        <BadgeState
+          v-else-if="waiting"
+          state="warning"
+          label="Your turn"
+          title="Its agent asked a question: reply in the chat"
+          :data-testid="`waiting-${ step.id }`"
         />
         <BadgeState
           v-else

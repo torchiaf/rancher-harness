@@ -231,7 +231,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     white-space: pre-wrap;
@@ -243,7 +243,9 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     display: flex;
     flex: none;
     align-items: center;
+    align-self: flex-end;
     gap: 6px;
+    margin-left: 6px;
     padding: 0;
     border: 0;
     background: none;

@@ -29,7 +29,7 @@ shorten them, and drop the least important first (from the bottom of the list be
    rerun, whose prompt usually tells what was wrong – find what changed and why it worked, and write it as a rule for
    the next time. Compare the failing and the passing artifacts; read the change in the code.
 2. **The user's decisions and preferences**: the prompts of the run, the rerun prompts first – they correct what the
-   agents did. Keep their meaning, in full.
+   agents did – and what the user answered during the run, read together with the question. Keep their meaning, in full.
 3. **A step's result that did not hold** – any step, not only the checks: one the user corrected in a rerun, that a
    later step contradicted or had to work around, or that made the change fail later (e.g. a design mapping, a
    component choice, a requirement that was missed, a publish or deploy that failed because of the change). Read the
@@ -62,7 +62,7 @@ helps a different task – not bound to the case where it came up.
 The document is not a log of the runs: most runs teach nothing new, and then the right update is no change at all.
 
 - **Only confirmed lessons.** A lesson needs evidence beyond an agent's own output: the user said it (a prompt, a
-  rerun prompt, a reply), a check failed and then passed because of it, or the people the work was for accepted it (a
+  rerun prompt, an answer during the run), a check failed and then passed because of it, or the people the work was for accepted it (a
   finding they kept or the author fixed, a change that was merged). A claim an agent made – a finding, a diagnosis, a
   conclusion – that nobody confirmed is not a lesson, however convincing it reads. Where you can see what happened to
   an earlier run's output (e.g. on its pull request), learn from that too: what was dropped or rejected is a lesson as

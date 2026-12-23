@@ -1,7 +1,7 @@
 import {
   Annotation, END, START, StateGraph, type BaseCheckpointSaver, type LangGraphRunnableConfig
 } from '@langchain/langgraph';
-import { AgentFailure, CancelledError } from '../errors.ts';
+import { AgentFailure, CancelledError, StepTimeout } from '../errors.ts';
 import { directDependencies, downstream } from './dag.ts';
 import type {
   Artifact, Feedback, HarnessConfig, Limits, RunInputs, StepConfig
@@ -147,7 +147,7 @@ export class HarnessGraphBuilder {
         jitter:          false,
         retryOn:         (e: unknown) => !(e instanceof CancelledError) && !(e instanceof AgentFailure && !e.retryable)
       },
-      timeout:     this.limits.stepTimeoutSec * 1000,
+      // No LangGraph `timeout`: the Orchestrator enforces stepTimeoutSec, on a clock that stops while a step waits for the user.
       metadata:    {
         agent:    step.agent,
         optional: !!step.optional
@@ -173,7 +173,7 @@ export class HarnessGraphBuilder {
         // runs as a separate node, which never satisfies fan-in joins such as [design, components] → implement.
         const lastAttempt = (runtime.executionInfo?.nodeAttempt ?? maxAttempts) >= maxAttempts;
 
-        if (!step.optional || !lastAttempt || err instanceof CancelledError || err instanceof AgentFailure || runtime.signal?.aborted) {
+        if (!step.optional || !lastAttempt || err instanceof CancelledError || err instanceof AgentFailure || err instanceof StepTimeout || runtime.signal?.aborted) {
           throw err;
         }
 

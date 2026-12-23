@@ -227,6 +227,25 @@ export interface RunAttachment {
   type?: string;
 }
 
+/** A question an agent asked the user while it ran (see pipeline/Questions). */
+export interface RunQuestion {
+  id: string;
+  step: string;
+  pass?: number;
+  iteration: number;
+  question: string;
+  /** Suggested answers; the user can always answer something else. */
+  options?: string[];
+  /**
+   * `open`: its agent is waiting. `dismissed`: the user left the decision to the agent. `closed`: the agent stopped
+   * (cancelled, interrupted, timed out) or went on before an answer came.
+   */
+  status: 'open' | 'answered' | 'dismissed' | 'closed';
+  answer?: string;
+  askedAt: string;
+  answeredAt?: string;
+}
+
 export interface RunState {
   id: string;
   pipeline: string;
@@ -237,6 +256,10 @@ export interface RunState {
   inputs: RunInputs;
   /** Files attached to the run prompt (stored under `<runDir>/attachments/`). */
   attachments?: RunAttachment[];
+  /** True: the agents may ask the user questions and wait for the answers. Otherwise nobody is there to answer. */
+  interactiveMode?: boolean;
+  /** What the agents asked the user, oldest first. */
+  questions?: RunQuestion[];
   runner: string;
   /** Model configured for the runner in harness.settings.json, if any. */
   model?: string;
@@ -293,6 +316,8 @@ export interface RunnerContext {
   runDir: string;
   /** Folder of the bundled tools (`{toolsDir}` in runner commands). */
   toolsDir: string;
+  /** Where the agent's questions to the user go (RANCHER_HARNESS_QUESTIONS / _ASKER); absent unless the run is in interactive mode. */
+  questions?: { dir: string; asker: string };
   signal: AbortSignal;
   log: (text: string) => void;
 }
@@ -315,6 +340,8 @@ export interface Settings {
   defaultRunner?: string;
   target?: string;
   maxIterations?: number;
+  /** Whether agents may ask the user questions while they run, by default (default false). */
+  interactiveMode?: boolean;
   runners?: Record<string, RunnerSettings>;
   /** Environment for the agent process: credentials, endpoints, e2e settings. */
   env?: Record<string, string>;
@@ -369,6 +396,7 @@ export interface SettingsUpdate {
   defaultRunner?: string | null;
   target?: string | null;
   maxIterations?: number | null;
+  interactiveMode?: boolean | null;
   runners?: Record<string, RunnerSettings>;
   /** string = set, null = remove, absent = keep (so secrets never need to round-trip). */
   env?: Record<string, string | null>;
@@ -387,10 +415,10 @@ export interface EnvView extends EnvField {
 export interface SettingsView {
   file: string;
   exists: boolean;
-  defaults: { runner: string; target: string; maxIterations: number };
+  defaults: { runner: string; target: string; maxIterations: number; interactiveMode: boolean };
   /** Runner committed in harness.config.json, used when no defaultRunner is set. */
   pipelineRunner: string;
-  settings: { defaultRunner?: string; target?: string; maxIterations?: number; runners: Record<string, RunnerSettings> };
+  settings: { defaultRunner?: string; target?: string; maxIterations?: number; interactiveMode?: boolean; runners: Record<string, RunnerSettings> };
   env: EnvView[];
   /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
   runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];

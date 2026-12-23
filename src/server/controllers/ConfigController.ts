@@ -27,7 +27,9 @@ export class ConfigController {
 
   /** What a caller needs to start a run: the steps, what each agent does, the run inputs and the defaults. */
   summary() {
-    const { agents, workspaces: _w, ...rest } = this.describe();
+    const {
+      agents, workspaces: _w, interactiveMode: _i, ...rest
+    } = this.describe();
 
     return {
       ...rest,
@@ -60,16 +62,18 @@ export class ConfigController {
         ...config.limits,
         maxIterations: defaults.maxIterations
       },
-      steps:      config.steps,
-      loop:       config.loop,
-      inputs:     config.inputs || [],
+      // Whether agents may ask the user questions while they run; a run overrides it with `interactiveMode`.
+      interactiveMode: defaults.interactiveMode,
+      steps:           config.steps,
+      loop:            config.loop,
+      inputs:          config.inputs || [],
       // Whether each step – the configuration's and the built-in ones – runs by default; a run overrides it with `enabled`.
-      enabled:    StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
+      enabled:         StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
       // Each run gets its own checkout (no target path to choose).
-      workspaces: !!Workspaces.fromEnv(),
+      workspaces:      !!Workspaces.fromEnv(),
       // The engine's built-in steps (builtins/), run by every pipeline; their agents are in `agents`, flagged `builtin`.
-      builtins:   this.#builtins.steps,
-      agents:     [...this.#catalog.list(), ...this.#builtins.agents()].map(({
+      builtins:        this.#builtins.steps,
+      agents:          [...this.#catalog.list(), ...this.#builtins.agents()].map(({
         name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, builtin
       }) => ({
         name,

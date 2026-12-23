@@ -134,7 +134,10 @@ export class CommandRunner implements Runner {
         cwd: ctx.cwd,
         env: {
           ...env,
-          RANCHER_HARNESS_ARTIFACT: ctx.artifactPath
+          RANCHER_HARNESS_ARTIFACT:  ctx.artifactPath,
+          // Empty unless the run is in interactive mode, so an agent never inherits them (e.g. a harness started by another one).
+          RANCHER_HARNESS_QUESTIONS: ctx.questions?.dir || '',
+          RANCHER_HARNESS_ASKER:     ctx.questions?.asker || ''
         },
         dropEnv: drop,
         signal:  ctx.signal,

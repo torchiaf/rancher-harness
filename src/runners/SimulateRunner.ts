@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { Questions } from '../pipeline/Questions.ts';
 import type {
   Artifact, LoopConfig, RunnerConfig, Runner, RunnerContext
 } from '../types.ts';
@@ -21,8 +22,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * Offline, deterministic stand-in for real agents, so the orchestrator, the loop and the dashboard can be demoed and
  * tested without credentials. Each agent gets an artifact that satisfies its output contract (`output.required`,
  * `output.nonEmptyUnless`); the loop source fails its first `failFirst` iterations, with feedback, to exercise the loop.
+ * In interactive mode, the loop target has an example conversation on its first iteration: the user's replies are
+ * simulated too, unless the user is faster.
  */
 export class SimulateRunner implements Runner {
+  static readonly REPLY_MS = 4000;
+
   readonly options: RunnerConfig;
   readonly #loop?: LoopConfig;
 
@@ -40,8 +45,52 @@ export class SimulateRunner implements Runner {
       await sleep(speed * (400 + Math.random() * 600), ctx.signal);
       ctx.log(line);
     }
+    if (ctx.step.id === this.#loop?.to && ctx.iteration === 1) {
+      artifact.summary += await this.#converse(ctx);
+    }
     fs.writeFileSync(ctx.artifactPath, JSON.stringify(artifact, null, 2));
     fs.writeFileSync(ctx.markdownPath, `# ${ ctx.agent.title }\n\n${ artifact.summary || artifact.reason }\n`);
+  }
+
+  /** Two questions, the second one built on the first answer; returns what was decided, for the summary. */
+  async #converse(ctx: RunnerContext): Promise<string> {
+    const approach = await this.#ask(ctx, [
+      'I found **two ways** to do this (simulated question):',
+      '- **Simple**: reuse what is already there, a small change',
+      '- **Thorough**: a new component, with its own tests',
+      '',
+      'Which one do you prefer?'
+    ].join('\n'), 'Thorough', ['Simple', 'Thorough']);
+
+    if (!approach) {
+      return '';
+    }
+    const extra = await this.#ask(ctx, `Thanks, I go with **${ approach }**. Is there anything I should pay attention to?`, 'Yes: keep the change small, and add a test for it.');
+
+    return ` – you chose "${ approach }"${ extra ? ` and said "${ extra }"` : '' }`;
+  }
+
+  /** The answer: `mock` in the user's place after a moment to read the question, unless they reply first. Empty outside interactive mode. */
+  async #ask(ctx: RunnerContext, question: string, mock: string, options: string[] = []): Promise<string> {
+    if (!ctx.questions) {
+      return '';
+    }
+    const questions = new Questions(ctx.questions.dir);
+    const id = questions.ask(ctx.questions.asker, question, options);
+
+    ctx.log(`Asked the user (question ${ id }). Waiting for the answer…`);
+    let reply = await questions.wait(id, {
+      timeoutMs: (this.options.speed ?? 1) * SimulateRunner.REPLY_MS,
+      signal:    ctx.signal
+    });
+
+    if (!reply) {
+      questions.answer(id, { answer: mock });
+      reply = questions.reply(id);
+    }
+    ctx.log(reply?.answer ? `The user answered: ${ reply.answer }` : 'The user leaves this to the agent');
+
+    return reply?.answer || '';
   }
 
   result(ctx: RunnerContext): { logs: string[]; artifact: Artifact } {

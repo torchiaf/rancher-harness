@@ -2,8 +2,9 @@
 import ThemeToggle from './ThemeToggle.vue';
 import type { View } from '../composables/useRoute.ts';
 
-defineProps<{ view: View; subtitle: string; subtitleUrl?: string }>();
-defineEmits<{ navigate: [view: View]; newRun: [] }>();
+/** `chat`: the open run's chat, when it has one; `waiting`: how many questions wait for a reply. */
+defineProps<{ view: View; subtitle: string; subtitleUrl?: string; chat?: { open: boolean; waiting: number } }>();
+defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
 </script>
 
 <template>
@@ -85,6 +86,23 @@ defineEmits<{ navigate: [view: View]; newRun: [] }>();
 
     <div class="actions">
       <ThemeToggle />
+      <button
+        v-if="chat"
+        type="button"
+        class="chat-toggle"
+        :class="{ active: chat.open }"
+        :aria-pressed="chat.open"
+        :aria-label="chat.waiting ? `Chat, ${ chat.waiting } waiting for your reply` : 'Chat'"
+        :title="chat.open ? 'Close the chat' : 'Open the chat with the agents'"
+        data-testid="chat-toggle"
+        @click="$emit('toggleChat')"
+      >
+        <i class="icon-comment" /> <span class="label">Chat</span>
+        <span
+          v-if="chat.waiting"
+          class="waiting"
+        >{{ chat.waiting }}</span>
+      </button>
       <button
         class="btn role-primary"
         data-testid="new-run"
@@ -198,8 +216,55 @@ defineEmits<{ navigate: [view: View]; newRun: [] }>();
     gap: 12px;
   }
 
+  .chat-toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .chat-toggle:hover {
+    background: var(--nav-hover);
+    color: var(--body-text);
+  }
+
+  .chat-toggle.active {
+    background: var(--tertiary);
+    color: var(--on-tertiary);
+    font-weight: 700;
+  }
+
+  .chat-toggle:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
+  .waiting {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--primary-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
+
   @media (width <= 1100px) {
     .product-sub,
+    .chat-toggle .label,
     .actions :deep(.theme-toggle span) {
       display: none;
     }

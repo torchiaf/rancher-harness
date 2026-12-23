@@ -80,6 +80,9 @@ export class RunRepository {
         });
       }
     }
+    for (const q of (state.questions || []).filter((o) => o.status === 'open')) {
+      q.status = 'closed';
+    }
     Object.assign(state, {
       status:     'failed',
       error:      reason,

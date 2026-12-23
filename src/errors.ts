@@ -22,6 +22,11 @@ export class AgentFailure extends StepError {
   }
 }
 
+/** A step ran longer than `limits.stepTimeoutSec` (the time it waited for the user excluded). */
+export class StepTimeout extends StepError {
+  override name = 'StepTimeout';
+}
+
 /** Thrown when a run is cancelled; never retried. */
 export class CancelledError extends Error {
   override name = 'CancelledError';

@@ -233,6 +233,13 @@ test('in interactive mode the simulate runner plays the user too: its questions 
   assert.ok(final.steps.make.history[0].summary?.includes(second.answer!));
 });
 
+test('questions asked within the same millisecond keep their order', () => {
+  const questions = new Questions(path.join(tmpDir(), 'questions'));
+  const ids = Array.from({ length: 10 }, (_, i) => questions.ask('make-1#1', `Question ${ i }?`));
+
+  assert.deepEqual(questions.list().sort((a, b) => a.at.localeCompare(b.at)).map((q) => q.id), ids);
+});
+
 test('ask-user.ts waits for the answer, can be resumed with `wait`, and says to decide alone when interactive mode is off', async() => {
   const dir = path.join(tmpDir(), 'questions');
   const ask = (args: string[], { stdin = '', env = {} }: { stdin?: string; env?: Record<string, string> } = {}) => new Promise<string>((resolve) => {

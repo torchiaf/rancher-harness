@@ -8,6 +8,7 @@ export interface AskedQuestion {
   asker: string;
   question: string;
   options?: string[];
+  /** When it was asked; always later than the questions already there, so it also gives their order. */
   at: string;
 }
 
@@ -48,7 +49,8 @@ export class Questions {
     if (options.length > MAX_OPTIONS) {
       throw new Error(`at most ${ MAX_OPTIONS } options`);
     }
-    const waiting = this.list().find((q) => q.asker === asker && q.question === text && !this.reply(q.id));
+    const asked = this.list();
+    const waiting = asked.find((q) => q.asker === asker && q.question === text && !this.reply(q.id));
 
     if (waiting) {
       return waiting.id;
@@ -62,7 +64,7 @@ export class Questions {
       asker,
       question: text,
       ...(options.length ? { options } : {}),
-      at:       new Date().toISOString()
+      at:       new Date(Math.max(Date.now(), ...asked.map((q) => Date.parse(q.at) + 1))).toISOString()
     } satisfies AskedQuestion));
     fs.renameSync(`${ file }.tmp`, file);
 

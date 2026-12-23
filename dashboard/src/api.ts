@@ -379,6 +379,11 @@ export function openQuestions(run: RunState): RunQuestion[] {
   return (run.questions || []).filter((q) => q.status === 'open');
 }
 
+/** Mirrors StepSwitches.key: the setting that says whether the agent runs by default. */
+export function enabledKey(agent: string): string {
+  return `${ agent.toUpperCase().replace(/[^A-Z0-9]+/g, '_') }_ENABLED`;
+}
+
 /** A step of the pipeline, or a built-in step of the engine (run after the pipeline, declared in builtins.json). */
 export function stepOf(run: RunState, id: string): StepState | undefined {
   return run.steps[id] || run.builtins?.[id];

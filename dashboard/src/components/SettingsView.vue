@@ -5,8 +5,9 @@ import {
 } from 'vue';
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
+import MultiSelect from './MultiSelect.vue';
 import {
-  api, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView
+  api, enabledKey, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView
 } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 
@@ -47,6 +48,28 @@ const envField = (key: string): EnvView => (view.value?.env || []).find((f) => f
     set:             false,
     fromEnvironment: false
   };
+// The agents of the pipeline and the built-in steps, switched by the same settings as on their cards (Agents page).
+const runAgents = computed(() => {
+  const used = new Set([...pipeline.value?.steps || [], ...pipeline.value?.builtins || []].map((s) => s.agent));
+
+  return [...used].map((name) => agents.value.find((a) => a.name === name)).filter((a) => a !== undefined);
+});
+const savedSwitch = (agent: string) => {
+  const { value, default: byDefault } = envField(enabledKey(agent));
+
+  return /^(true|1|yes|on)$/i.test(String(value ?? byDefault ?? 'true'));
+};
+const defaultAgents = computed({
+  get: () => runAgents.value.map((a) => a.name).filter((a) => (env[enabledKey(a)] ? env[enabledKey(a)] === 'true' : savedSwitch(a))),
+  set: (names: string[]) => {
+    for (const { name } of runAgents.value) {
+      const on = names.includes(name);
+
+      env[enabledKey(name)] = on === savedSwitch(name) ? undefined : String(on);
+    }
+  }
+});
+const fromShell = computed(() => runAgents.value.filter((a) => envField(enabledKey(a.name)).fromEnvironment));
 const usedBy = (server: string) => agents.value.filter((a) => a.mcp?.includes(server));
 /** A variable has a value (saved, from the shell, or typed in the form). */
 const isSet = (k: string) => (env[k] !== undefined ? !!env[k] : envField(k).set);
@@ -245,7 +268,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </div>
 
     <section
-      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Interrupt Mode')"
+      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Default agents', 'Interrupt Mode')"
       class="box section"
     >
       <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
@@ -297,7 +320,21 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           >
         </div>
       </div>
-      <div class="labeled-input interrupt">
+      <MultiSelect
+        id="settings-agents"
+        v-model="defaultAgents"
+        class="run-default"
+        label="Default agents"
+        down
+        :options="runAgents.map((a) => ({ value: a.name, label: a.title, title: a.description }))"
+      />
+      <p
+        v-if="fromShell.length"
+        class="text-muted from-shell"
+      >
+        <i class="icon-terminal" /> Exported in the shell that started the harness, which overrides this: {{ fromShell.map((a) => a.title).join(', ') }}
+      </p>
+      <div class="labeled-input run-default">
         <label
           for="s-interrupt"
           data-match
@@ -610,8 +647,12 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 </template>
 
 <style scoped>
-  .interrupt {
+  .run-default {
     margin-top: 14px;
+  }
+
+  .from-shell {
+    margin: 6px 0 0;
   }
 
   .settings {

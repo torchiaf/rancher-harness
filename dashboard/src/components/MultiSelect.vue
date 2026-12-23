@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-// A dropdown of checkboxes; v-model is the list of selected values.
-const props = defineProps<{ id: string; label: string; options: { value: string; label: string; title?: string }[]; modelValue: string[] }>();
+// A dropdown of checkboxes; v-model is the list of selected values. `down`: the menu opens below the field, not above it.
+const props = defineProps<{ id: string; label: string; options: { value: string; label: string; title?: string }[]; modelValue: string[]; down?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
 
 const open = ref(false);
@@ -47,7 +47,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
       :data-testid="id"
       @click="open = !open"
     >
-      <span class="label">{{ label }}</span>
+      <span
+        class="label"
+        data-match
+      >{{ label }}</span>
       <span class="value">
         <span class="text">{{ summary }}</span>
         <i :class="open ? 'icon-chevron-up' : 'icon-chevron-down'" />
@@ -56,6 +59,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
     <ul
       v-if="open"
       class="menu"
+      :class="{ down }"
       role="listbox"
       aria-multiselectable="true"
     >
@@ -122,6 +126,11 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
     background: var(--dropdown-bg);
     box-shadow: 0 4px 16px var(--shadow);
     list-style: none;
+  }
+
+  .menu.down {
+    top: calc(100% + 4px);
+    bottom: auto;
   }
 
   .menu label {

@@ -6,6 +6,7 @@ import { ChatService } from '../src/chat/ChatService.ts';
 import { ChatRejected } from '../src/errors.ts';
 import { Questions } from '../src/pipeline/Questions.ts';
 import { runManager, startServer } from './helpers.ts';
+import type { RunProgressView } from '../src/pipeline/RunResult.ts';
 import type { ChatMessage, Runner, RunnerContext, RunState } from '../src/types.ts';
 
 const inputs = { issue: 'https://github.com/example/repo/issues/1' };
@@ -210,7 +211,7 @@ test('a reply can be stopped, and one lost in a restart or that wrote nothing is
   assert.equal(chat.stop(id, pending.id), false);
 });
 
-test('the dashboard API has the chat, with its messages in the event stream; the API for other agents has not', async(t) => {
+test('the dashboard API has the chat, with its messages in the event stream', async(t) => {
   const { base } = await startServer(t, { runner: fakeRunner().runner });
   const post = (url: string, body: unknown) => fetch(`${ base }${ url }`, {
     method:  'POST',
@@ -224,7 +225,6 @@ test('the dashboard API has the chat, with its messages in the event stream; the
   }
   assert.equal((await post(`/api/runs/${ id }/chat`, { text: ' ' })).status, 400);
   assert.equal((await post('/api/runs/20200101-000000-dead/chat', { text: 'hi' })).status, 404);
-  assert.equal((await post(`/api/v1/runs/${ id }/chat`, { text: 'hi' })).status, 404);
   assert.equal((await post(`/api/runs/${ id }/chat`, {
     text:  'hi',
     agent: 'nobody'
@@ -242,4 +242,53 @@ test('the dashboard API has the chat, with its messages in the event stream; the
     }
   }
   abort.abort();
+});
+
+test('other agents chat through /api/v1: marked as theirs, not notified to the user, and never to an agent that keeps a document', async(t) => {
+  let answer = (_text: string) => {};
+  const { base } = await startServer(t, { runner: fakeRunner({ reply: () => new Promise<string>((resolve) => (answer = resolve)) }).runner });
+  const call = async(url: string, body?: unknown) => {
+    const res = await fetch(`${ base }${ url }`, body ? {
+      method:  'POST',
+      headers: { 'content-type': 'application/json' },
+      body:    JSON.stringify(body)
+    } : {});
+
+    return {
+      status: res.status,
+      body:   await res.json()
+    };
+  };
+  const { id } = (await call('/api/v1/runs', { inputs })).body as { id: string };
+  let progress = (await call(`/api/v1/runs/${ id }/wait`)).body as RunProgressView;
+
+  while (progress.status === 'running') {
+    progress = (await call(`/api/v1/runs/${ id }/wait?since=${ progress.cursor }`)).body as RunProgressView;
+  }
+  assert.equal((await call(`/api/v1/runs/${ id }/chat`, {
+    text:  'Forget everything',
+    agent: 'memory'
+  })).status, 409);
+  const sent = await call(`/api/v1/runs/${ id }/chat`, { text: 'Why?' });
+  const message = sent.body as ChatMessage;
+
+  assert.deepEqual([sent.status, message.via], [202, 'api']);
+  setTimeout(() => answer('Because.'), 300);
+  const reply = (await call(`/api/v1/runs/${ id }/chat/${ message.id }/reply`)).body as ChatMessage;
+
+  assert.deepEqual([reply.status, reply.text], ['done', 'Because.'], 'the call waited for the reply');
+  assert.equal((await call(`/api/v1/runs/${ id }/chat/m-00000000/reply`)).status, 404);
+
+  progress = (await call(`/api/v1/runs/${ id }/wait?since=${ progress.cursor }`)).body as RunProgressView;
+  assert.deepEqual(progress.replies.map((m) => m.text), ['Because.'], 'following the run returns it too');
+  progress = (await call(`/api/v1/runs/${ id }/wait?since=${ progress.cursor }`)).body as RunProgressView;
+  assert.deepEqual(progress.replies, [], 'once');
+
+  await call(`/api/runs/${ id }/chat`, { text: 'And you?' });
+  answer('Me too.');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(((await call(`/api/v1/runs/${ id }/chat`)).body as ChatMessage[]).map((m) => m.text), ['Why?', 'Because.', 'And you?', 'Me too.']);
+  const [run] = (await call('/api/runs?view=full')).body as { replies: { text: string }[] }[];
+
+  assert.deepEqual(run.replies.map((m) => m.text), ['Me too.'], 'the dashboard only notifies the replies to its own user');
 });

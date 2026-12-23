@@ -35,6 +35,8 @@ interface Entry {
   agent: string;
   text: string;
   files?: RunAttachment[];
+  /** Sent by another agent or service, not from here. */
+  viaApi?: boolean;
   question?: RunQuestion;
   reply?: ChatMessage;
 }
@@ -68,18 +70,19 @@ const entries = computed<Entry[]>(() => [
     files: q.attachments
   }] : [])]),
   ...props.messages.map((m): Entry => ({
-    key:   m.id,
-    at:    m.at,
-    mine:  m.role === 'user',
-    agent: m.agent || '',
-    text:  m.text,
-    files: m.attachments,
-    reply: m.role === 'agent' ? m : undefined
+    key:    m.id,
+    at:     m.at,
+    mine:   m.role === 'user',
+    agent:  m.agent || '',
+    text:   m.text,
+    files:  m.attachments,
+    viaApi: !!m.via,
+    reply:  m.role === 'agent' ? m : undefined
   }))
 ].sort((a, b) => a.at.localeCompare(b.at)));
 
 const noteOf = (q: RunQuestion) => ({
-  dismissed: 'You left the decision to the agent',
+  dismissed: q.expired ? 'No answer came in time: the agent decides' : 'You left the decision to the agent',
   closed:    'The agent stopped waiting before a reply came'
 }[q.status as string]);
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], {
@@ -293,7 +296,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
                   </li>
                 </ul>
               </div>
-              <span class="time">{{ time(e.at) }}</span>
+              <span class="time">{{ time(e.at) }}{{ e.viaApi ? ' · via API' : '' }}</span>
             </div>
           </div>
           <p

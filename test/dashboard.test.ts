@@ -423,13 +423,14 @@ test('the MCP endpoint exposes the x-mcp-tool operations of openapi.yaml and cal
   const { tools } = await client.listTools();
   const startRun = tools.find((tool) => tool.name === 'startRun');
 
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['cancelRun', 'getPipeline', 'getRunFile', 'getRunResult', 'listRuns', 'rerunRun', 'startRun', 'waitForRun']);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['answerQuestion', 'cancelRun', 'getPipeline', 'getRunFile', 'getRunResult', 'listMessages', 'listRuns', 'rerunRun', 'sendMessage', 'startRun', 'waitForReply', 'waitForRun']);
   const runInputs = startRun?.inputSchema.properties?.inputs as { properties: Record<string, { type: string }>; required: string[] };
 
   assert.deepEqual(startRun?.inputSchema.required, ['inputs'], 'the pipeline declares a required run input');
   assert.deepEqual(runInputs.required, ['issue']);
   assert.deepEqual(Object.keys(runInputs.properties), ['issue', 'links'], 'the run inputs of the config');
   assert.equal(runInputs.properties.links.type, 'array');
+  assert.ok(!JSON.stringify(tools).includes('$ref'), 'the schemas are complete: a client cannot follow references into openapi.yaml');
   assert.ok(!('Idempotency-Key' in (startRun?.inputSchema.properties || {})), 'headers are not tool arguments');
   assert.ok(!('memory' in (startRun?.inputSchema.properties || {})), 'no option of a built-in agent in the API: it is switched by `enabled`');
   const text = (r: unknown) => ((r as { content: { text: string }[] }).content[0].text);

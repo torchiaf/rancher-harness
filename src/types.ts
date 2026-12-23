@@ -244,8 +244,11 @@ export interface RunQuestion {
   answer?: string;
   /** Files the user attached to the answer. */
   attachments?: RunAttachment[];
+  /** When the run took it in; it gives their order. */
   askedAt: string;
   answeredAt?: string;
+  /** Of a dismissed one: no answer came within the run's `answerTimeoutSec`. */
+  expired?: boolean;
 }
 
 /** A message of a run's chat (see chat/ChatService). */
@@ -254,6 +257,8 @@ export interface ChatMessage {
   role: 'user' | 'agent';
   /** `user`: the agent it is for. `agent`: who replied. Absent: the harness. */
   agent?: string;
+  /** Of a message another agent or service sent, through the API or MCP. */
+  via?: 'api';
   /** Markdown in a reply. */
   text: string;
   at: string;
@@ -283,6 +288,8 @@ export interface RunState {
   /** True: the agents may ask the user questions and wait for the answers. Otherwise nobody is there to answer. */
   interruptMode?: boolean;
   /** What the agents asked the user, oldest first. */
+  /** In interrupt mode, how long an agent waits for an answer before it decides by itself. Absent: without limit. */
+  answerTimeoutSec?: number;
   questions?: RunQuestion[];
   runner: string;
   /** Model configured for the runner in harness.settings.json, if any. */

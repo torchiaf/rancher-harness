@@ -13,8 +13,8 @@ export interface AskedQuestion {
   at: string;
 }
 
-/** The user's reply: an answer, or `dismissed` – the agent decides by itself. */
-export interface QuestionReply { answer?: string; attachments?: RunAttachment[]; dismissed?: boolean; at: string }
+/** The user's reply: an answer, or `dismissed` – the agent decides by itself (`expired`: because no answer came in time). */
+export interface QuestionReply { answer?: string; attachments?: RunAttachment[]; dismissed?: boolean; expired?: boolean; at: string }
 
 export const MAX_QUESTION_CHARS = 10_000;
 export const MAX_OPTIONS = 10;
@@ -93,10 +93,15 @@ export class Questions {
   }
 
   /** False when it already has a reply: the first one counts. */
-  answer(id: string, { answer, attachments, dismissed }: Omit<QuestionReply, 'at'>): boolean {
+  answer(id: string, {
+    answer, attachments, dismissed, expired
+  }: Omit<QuestionReply, 'at'>): boolean {
     try {
       fs.writeFileSync(path.join(this.dir, `${ id }.answer.json`), JSON.stringify({
-        ...(dismissed ? { dismissed } : {
+        ...(dismissed ? {
+          dismissed,
+          expired
+        } : {
           answer,
           attachments
         }),

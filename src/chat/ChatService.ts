@@ -15,6 +15,7 @@ export interface ChatInput {
   /** The agent the message is for; without one, the harness replies. */
   agent?: string;
   attachments?: AttachmentInput[];
+  via?: ChatMessage['via'];
 }
 
 /**
@@ -47,9 +48,17 @@ export class ChatService {
     } : m)) : [];
   }
 
-  /** The replies that ended, shortened; not the ones the user stopped. */
+  /** The reply to a message; undefined for an unknown one. */
+  replyTo(runId: string, messageId: string): ChatMessage | undefined {
+    return this.messages(runId).find((m) => m.replyTo === messageId);
+  }
+
+  /** The replies to notify the user of, shortened: those that ended; not the ones they stopped, nor those another agent asked for. */
   replies(runId: string): ChatReply[] {
-    return this.messages(runId).filter((m) => m.role === 'agent' && (m.status === 'done' || m.status === 'failed')).map((m) => ({
+    const messages = this.messages(runId);
+    const viaApi = new Set(messages.filter((m) => m.via).map((m) => m.id));
+
+    return messages.filter((m) => (m.status === 'done' || m.status === 'failed') && !viaApi.has(m.replyTo!)).map((m) => ({
       id:    m.id,
       agent: m.agent,
       text:  (m.text || m.error || '').slice(0, 200),
@@ -58,7 +67,9 @@ export class ChatService {
   }
 
   /** Adds the user's message and starts the reply; null for an unknown run. */
-  send(runId: string, { text, agent, attachments }: ChatInput): ChatMessage | null {
+  send(runId: string, {
+    text, agent, attachments, via
+  }: ChatInput): ChatMessage | null {
     const run = this.#runs.repository.get(runId);
     const store = this.#runs.repository.open(runId);
 
@@ -73,6 +84,9 @@ export class ChatService {
     if ([...this.#active.values()].filter((a) => a.run === runId).length >= ChatService.MAX_REPLIES) {
       throw new ChatRejected(`${ ChatService.MAX_REPLIES } replies are being written – wait for one, or stop it`);
     }
+    if (via && this.#builtins.steps.some((s) => s.agent === agent && s.state)) {
+      throw new ChatRejected(`"${ agent }" keeps a document across runs: only the user can write to it, in the dashboard`);
+    }
     const replier = agent ? this.#agentOf(run, agent) : this.#builtins.chatAgent;
     const runner = this.#runs.runnerOf(run);
     const log = new ChatLog(store.dir);
@@ -83,6 +97,7 @@ export class ChatService {
       agent,
       text,
       at:   new Date().toISOString(),
+      ...(via ? { via } : {}),
       ...(attachments?.length ? { attachments: store.saveAttachments(attachments) } : {})
     };
     const reply: ChatMessage = {

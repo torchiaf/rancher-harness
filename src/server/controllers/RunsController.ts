@@ -12,6 +12,10 @@ import type { RunManager } from '../../pipeline/RunManager.ts';
 import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
 
 const MAX_CHAT_CHARS = 20_000;
+/** How long a call may wait for news: under the 5-minute read timeout of MCP clients. */
+const MAX_WAIT_MS = 240_000;
+/** How long an agent of a run started through /api/v1 waits for an answer: its caller may be gone. */
+const API_ANSWER_TIMEOUT_SEC = 30 * 60;
 
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
@@ -20,20 +24,22 @@ const MAX_CHAT_CHARS = 20_000;
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
- * GET    /api/runs/:id/wait[?since]   the steps that finished since `since`, once one did or the run ended
- *                                     (at most after 4 minutes)
+ * GET    /api/runs/:id/wait[?since]   the steps that finished since `since`, the questions waiting for an answer and the replies
+ *                                     to API messages, once there is one or the run ended (at most after 4 minutes)
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
- * POST   /api/runs/:id/chat           write to an agent of the run, or to the harness { text, agent?, attachments? } → 202; the
- *                                     messages and replies come with the events stream (`chat`). Dashboard only, not in /api/v1
+ * GET    /api/runs/:id/chat           the messages of the run's chat, also sent in the events stream (`chat`)
+ * POST   /api/runs/:id/chat           write to an agent of the run, or to the harness { text, agent?, attachments? } → 202
+ * GET    /api/runs/:id/chat/:message/reply   the reply to a message, once it ended (at most after 4 minutes: `pending`)
  * POST   /api/runs/:id/chat/:message/stop   stop writing a reply
  * POST   /api/runs/:id/questions/:question  answer what an agent asked { answer, attachments? } – or { dismiss: true }: it decides
- * POST   /api/runs/:id/rerun          restart from a step { step, prompt?, attachments? } (interrupts the run if executing)
+ * POST   /api/runs/:id/rerun          restart from a step { step, prompt?, attachments?, interruptMode? } (interrupts the run if executing)
  * GET    /api/runs/:id/files/*path    a file from the run folder (prompts, artifacts, logs, SUMMARY.md)
  *
- * Runs started or rerun through /api/v1 (other agents and services, MCP) never have interrupt mode on: only the dashboard
- * (/api) and the CLI have a person to answer the agents' questions.
+ * Runs started or rerun through /api/v1 (other agents and services, MCP) have interrupt mode only when the request itself
+ * turns it on, whatever the setting or the run they come from: their caller must know that it has to answer. Then the
+ * agents wait for an answer for 30 minutes at most.
  */
 export class RunsController {
   readonly router = Router();
@@ -102,11 +108,10 @@ export class RunsController {
       }
       res.json(RunResult.build(state, this.#repository));
     });
-    // Long-poll for a caller following a run (e.g. an agent through MCP): it returns the steps that finished since
-    // `since` (the previous call's cursor), as soon as one finished or the run ended – at most 4 minutes later, under
-    // the 5-minute read timeout of MCP clients.
+    // Long-poll for a caller following a run (e.g. an agent through MCP): it returns what happened since `since` (the
+    // previous call's cursor), as soon as something did or the run ended – at most MAX_WAIT_MS later.
     router.get('/:id/wait', async(req, res) => {
-      const deadline = Date.now() + 240_000;
+      const deadline = Date.now() + MAX_WAIT_MS;
       const ended = (s: RunState) => ['passed', 'failed', 'cancelled'].includes(s.status);
       let state = this.#repository.get(req.params.id);
 
@@ -115,12 +120,13 @@ export class RunsController {
       }
       // Without a cursor (the first call), from the start of the run: steps that finished before the call are reported.
       const since = typeof req.query.since === 'string' && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : state.createdAt;
-      let progress = RunResult.progress(state, since);
+      const read = (s: RunState) => RunResult.progress(s, since, this.#chat.messages(s.id));
+      let progress = read(state);
 
-      while (!progress.changes.length && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {
+      while (!RunResult.hasNews(progress, since) && !ended(state) && Date.now() < deadline && !req.socket.destroyed) {
         await new Promise((r) => setTimeout(r, 1000));
         state = this.#repository.get(req.params.id) || state;
-        progress = RunResult.progress(state, since);
+        progress = read(state);
       }
       res.json(progress);
     });
@@ -148,10 +154,27 @@ export class RunsController {
       }
       res.status(202).json({ ok: true });
     });
-    router.post('/:id/chat', (req, res) => {
-      if (RunsController.#isAgentApi(req)) {
-        throw HttpError.notFound('the chat is not part of this API');
+    router.get('/:id/chat', (req, res) => {
+      if (!this.#repository.get(req.params.id)) {
+        throw HttpError.notFound('run not found');
       }
+      res.json(this.#chat.messages(req.params.id));
+    });
+    router.get('/:id/chat/:message/reply', async(req, res) => {
+      const deadline = Date.now() + MAX_WAIT_MS;
+      const read = () => this.#chat.replyTo(req.params.id, req.params.message);
+      let reply = read();
+
+      while (reply?.status === 'pending' && Date.now() < deadline && !req.socket.destroyed) {
+        await new Promise((r) => setTimeout(r, 1000));
+        reply = read();
+      }
+      if (!reply) {
+        throw HttpError.notFound('message not found');
+      }
+      res.json(reply);
+    });
+    router.post('/:id/chat', (req, res) => {
       const { text, agent, attachments } = (req.body || {}) as Record<string, unknown>;
 
       if (typeof text !== 'string' || !text.trim()) {
@@ -167,7 +190,8 @@ export class RunsController {
         const message = this.#chat.send(req.params.id, {
           text:        text.trim(),
           agent:       agent as string | undefined,
-          attachments: this.#parseAttachments(attachments)
+          attachments: this.#parseAttachments(attachments),
+          via:         RunsController.#isAgentApi(req) ? 'api' : undefined
         });
 
         if (!message) {
@@ -209,12 +233,15 @@ export class RunsController {
       if (body.prompt !== undefined && typeof body.prompt !== 'string') {
         throw HttpError.badRequest('"prompt" must be a string');
       }
+      if (body.interruptMode !== undefined && typeof body.interruptMode !== 'boolean') {
+        throw HttpError.badRequest('"interruptMode" must be a boolean');
+      }
       const attachments = this.#parseAttachments(body.attachments);
 
       try {
         if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, {
           attachments,
-          ...(RunsController.#isAgentApi(req) ? { interruptMode: false } : {})
+          ...RunsController.#interruptMode(req)
         })) {
           throw HttpError.notFound('run not found');
         }
@@ -245,6 +272,20 @@ export class RunsController {
     return req.baseUrl.startsWith('/api/v1');
   }
 
+  /** The interrupt mode of a run a request starts or reruns: what it asks for, else `inherited` – off for other agents. */
+  static #interruptMode(req: Request, inherited?: boolean): { interruptMode?: boolean; answerTimeoutSec?: number } {
+    const asked = (req.body as { interruptMode?: boolean } | undefined)?.interruptMode;
+
+    if (!RunsController.#isAgentApi(req)) {
+      return { interruptMode: asked ?? inherited };
+    }
+
+    return asked ? {
+      interruptMode:    true,
+      answerTimeoutSec: API_ANSWER_TIMEOUT_SEC
+    } : { interruptMode: false };
+  }
+
   get #repository(): RunRepository {
     return this.#runs.repository;
   }
@@ -270,13 +311,8 @@ export class RunsController {
     } catch (e) {
       throw HttpError.badRequest((e as Error).message);
     }
-    const agentCaller = RunsController.#isAgentApi(req);
-
     if (body.interruptMode !== undefined && typeof body.interruptMode !== 'boolean') {
       throw HttpError.badRequest('"interruptMode" must be a boolean');
-    }
-    if (agentCaller && (req.body as { interruptMode?: unknown }).interruptMode === true) {
-      throw HttpError.badRequest('interrupt mode is not available for runs started through this API');
     }
     const attachments = this.#parseAttachments(body.attachments);
     const run = this.#runs.start({
@@ -288,7 +324,7 @@ export class RunsController {
       idempotencyKey,
       enabled,
       attachments,
-      interruptMode: agentCaller ? false : body.interruptMode
+      ...RunsController.#interruptMode(req, body.interruptMode as boolean | undefined)
     });
 
     return { id: run.store.runId };

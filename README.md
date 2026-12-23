@@ -228,7 +228,7 @@ Other agents and services drive the harness through its API – the same one the
 - **REST**: `/api/v1/…`, described by [`openapi.yaml`](./openapi.yaml) (also served at `/api/v1/openapi.yaml` and
   `/api/v1/openapi.json`). Runs take minutes, so it is asynchronous: `POST /api/v1/runs` answers `202 Accepted` with the
   run id and a `Location`; follow the run with `GET /api/v1/runs/{id}/wait?since=<cursor>` (returns, as soon as a step
-  finished or the run ended – at most 240 s –, only the steps that finished since the previous call's `cursor`), `GET /api/v1/runs?status=running` (a summary of each run; `view=full` for whole states), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
+  finished or the run ended – at most 240 s –, only what happened since the previous call's `cursor`: the steps that finished, questions, chat replies), `GET /api/v1/runs?status=running` (a summary of each run; `view=full` for whole states), `GET /api/v1/runs/{id}/result` (status, each step's summary and the latest artifact of
   every step in `outputs`), or the SSE stream `…/events`. Services can pass a `callbackUrl` (called with the result
   when the run ends, also after a rerun) and an `Idempotency-Key` header (a repeat returns the same run). A run's inputs
   are the config `inputs`: `GET /api/v1/config` lists them (key, label, type, `required`), `POST /api/v1/runs` takes them
@@ -236,8 +236,16 @@ Other agents and services drive the harness through its API – the same one the
   `POST /api/v1/runs` with `from: <run id>` starts a run again as a new run – the same inputs, prompt, runner,
   iterations and agents (built-in steps included), overridable (e.g. `enabled`) – like **Rerun** on a finished run in
   the dashboard; `rerunRun` restarts the same run from one step.
+- **The run's [chat](#chat)**: `POST …/runs/{id}/chat` with `{ "text", "agent"? }` (`sendMessage`) asks the harness, or one agent, about the run
+  or tells the agent what to do differently, also after the run ended. `GET …/chat/{message}/reply` (`waitForReply`) waits for the reply, and
+  `GET …/chat` (`listMessages`) returns the whole chat; a caller following the run gets the replies from `…/wait` too. The dashboard marks these
+  messages *via API* and does not notify you of their replies. Built-in agents that keep a document (`memory`) only take messages from the dashboard.
+- **The agents' questions** ([Interrupt Mode](#interrupt-mode)): off, whatever the setting, unless the request that starts or reruns the run has
+  `interruptMode: true`. `…/wait` then returns the open `questions`; answer with `POST …/runs/{id}/questions/{question}` (`answerQuestion`), or in the
+  dashboard. After 30 minutes without an answer, the agent decides by itself.
 - **MCP**: `POST /mcp` (streamable HTTP, stateless) exposes the operations of `openapi.yaml` marked `x-mcp-tool` as
-  tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`, `getRunFile` – and
+  tools – `getPipeline`, `listRuns`, `startRun`, `waitForRun`, `getRunResult`, `cancelRun`, `rerunRun`,
+  `sendMessage`, `waitForReply`, `listMessages`, `answerQuestion`, `getRunFile` – and
   a tool call is the same REST request, so the REST API and the MCP tools share one contract.
 
 Any MCP client – a coding agent, or an AI assistant that takes its tools from MCP servers – can use the harness this way:
@@ -478,8 +486,8 @@ it, for each run on its own; drag its left edge to resize it.
 - While an agent waits for your reply ([Interrupt Mode](#interrupt-mode)), its tag is fixed: answer it first.
 
 Every message starts an agent with the run's runner, so it uses tokens and takes a while; **Stop** ends it. An agent has
-its own settings and MCP servers only, as in a run; the harness has none. The chat is part of the dashboard, not of the
-[API for other agents](#api-for-other-agents-rest--mcp). Its messages, and the prompt and log of each reply, are in the
+its own settings and MCP servers only, as in a run; the harness has none. Other agents can write in it too, through the
+[API](#api-for-other-agents-rest--mcp). Its messages, and the prompt and log of each reply, are in the
 run's folder (`chat/`).
 
 ## Desktop notifications
@@ -503,9 +511,9 @@ the agents can ask you a question when only you can answer it.
   finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
 - Your answers also go to the steps that run afterwards, and to the Memory agent.
 - From a terminal: the run prints the question; reply with `node src/cli.ts answer <run-id> <question-id> "<answer>"`.
-- It is always off, whatever the setting, for runs started or rerun through the
-  [API for other agents](#api-for-other-agents-rest--mcp) (REST `/api/v1`, MCP), for LangGraph Studio's runs and for the
-  built-in agents.
+- Runs started or rerun through the [API for other agents](#api-for-other-agents-rest--mcp) (REST `/api/v1`, MCP) only have
+  it when the request asks for it, whatever the setting; an agent then waits for 30 minutes at most.
+- It is always off for LangGraph Studio's runs and for the built-in agents.
 
 Any agent of any configuration can ask: the harness tells it how in its prompt, so its `SKILL.md` needs nothing. API of
 the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when

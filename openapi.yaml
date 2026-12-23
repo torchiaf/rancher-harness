@@ -5,8 +5,9 @@ info:
   description: >-
     Runs the configured pipeline of AI agents (e.g. on a GitHub issue: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
     waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
-    of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. Interrupt
-    mode is always off for runs started or rerun through it: their agents never ask the user questions.
+    of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. The agents
+    of a run ask questions only when `interruptMode` is true in the request that starts or reruns it: waitForRun returns
+    them, answerQuestion answers. To ask about a run, or tell one of its agents something, write in its chat: sendMessage, then waitForReply.
 
     The API has no authentication of its own: locally it only answers localhost; in a cluster it is reached through
     Rancher's service proxy, with Rancher's login or an API token (Authorization: Bearer <token>).
@@ -141,12 +142,13 @@ paths:
       - $ref: '#/components/parameters/RunId'
     get:
       operationId: waitForRun
-      summary: Follow a run – wait until a step finishes or the run ends, then return the steps that finished
+      summary: Follow a run – wait until a step finishes, an agent asks a question, a chat reply arrives or the run ends, then return what happened
       description: >-
-        Returns the steps that finished since `since` (pass the previous call's `cursor`) and the run's status – as soon
-        as a step finished or the run ended, at most 4 minutes later. A finished step is returned only once. Call it
-        again with the new cursor until the status is passed, failed or cancelled, then use getRunResult for the
-        outputs.
+        Returns the steps that finished since `since` (pass the previous call's `cursor`), the replies to messages sent
+        with sendMessage, and the run's status – as soon as there is something new or the run ended, at most 4 minutes
+        later. A finished step or a reply is returned only once. `questions` are those the agents are waiting on now: they stay
+        there until answered (answerQuestion), and their step does not go on before. Call it again with the new cursor until the
+        status is passed, failed or cancelled, then use getRunResult for the outputs.
       x-mcp-tool: true
       parameters:
         - { name: since, in: query, description: 'The cursor of the previous call (default: the start of the run – the first call reports every step that already finished)', schema: { type: string, format: date-time } }
@@ -163,7 +165,7 @@ paths:
       - $ref: '#/components/parameters/RunId'
     get:
       operationId: streamRunEvents
-      summary: Server-Sent Events – the run's state and events as they happen
+      summary: Server-Sent Events – the run's state (`state`), events (`run-event`) and chat messages (`chat`) as they happen
       responses:
         '200':
           description: Event stream
@@ -200,8 +202,95 @@ paths:
               properties:
                 step: { type: string, description: Id of the step to restart from (see getPipeline) }
                 prompt: { type: string, description: 'New run prompt, replacing the previous one' }
+                interruptMode: { $ref: '#/components/schemas/InterruptMode' }
       responses:
         '202': { description: Restarted }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/chat:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      operationId: listMessages
+      summary: The chat of a run – what was asked, by the user in the dashboard or through this API (`via`), and the replies, oldest first
+      x-mcp-tool: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ChatMessage' } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: sendMessage
+      summary: Write in the chat of a run – ask why something failed or how it is going, or tell one of its agents what to do differently
+      description: >-
+        Works while the run is running and after it ended. Returns at once with the message (202); get the reply by
+        passing its `id` to waitForReply. Without `agent` the harness replies: it knows the whole run, and changes nothing. An agent
+        replies about its own work, and also follows the message in its next iterations and reruns in this run. Refused
+        (409) while an agent of the run waits for the user's answer in the dashboard, while 3 replies are being
+        written, or for a built-in agent that keeps a document across runs (e.g. memory).
+      x-mcp-tool: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 20000, description: The message }
+                agent: { type: string, description: 'The agent of the run to write to, by its name (a step''s `agent` in getPipeline). Default: the harness' }
+      responses:
+        '202':
+          description: Sent; the reply is being written
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/chat/{message}/reply:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - { name: message, in: path, required: true, description: The `id` sendMessage returned, schema: { type: string } }
+    get:
+      operationId: waitForReply
+      summary: Wait for the reply to a chat message
+      description: >-
+        Returns as soon as the reply is written, at most 4 minutes later. While its `status` is pending, call it again
+        (a reply takes up to 15 minutes); then it is done (`text`), failed (`error`) or stopped (by the user).
+      x-mcp-tool: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /runs/{id}/questions/{question}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - { name: question, in: path, required: true, description: The question's `id` in waitForRun `questions`, schema: { type: string } }
+    post:
+      operationId: answerQuestion
+      summary: Answer a question an agent of the run is waiting on – with what the user decided, never with a guess
+      x-mcp-tool: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answer: { type: string, description: 'The answer: one of the question''s `options`, or any other text' }
+                dismiss: { type: boolean, description: 'true, instead of an answer: leave the decision to the agent' }
+      responses:
+        '200': { description: Answered }
+        '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
 
@@ -257,6 +346,7 @@ components:
           additionalProperties: { type: boolean }
         runner: { type: string, description: Agent runner (default – the configured one; see getPipeline) }
         maxIterations: { type: integer, minimum: 1, maximum: 10, description: Cap of the implement ⇄ test loop }
+        interruptMode: { $ref: '#/components/schemas/InterruptMode' }
         inputs:
           type: object
           description: 'The run inputs declared by the pipeline (getPipeline `inputs`), by key, e.g. { "issue": "https://…" }. The served description lists them.'
@@ -265,6 +355,10 @@ components:
           type: string
           format: uri
           description: For services – called with the run's result (POST, RunResult) when the run ends. Agents use waitForRun instead.
+
+    InterruptMode:
+      type: boolean
+      description: 'true: the agents may ask the user questions while they run – only when somebody will answer them (waitForRun `questions`, answerQuestion). An agent waits for 30 minutes at most, then decides by itself. Default false, also when the run it comes from had it on'
 
     RunCreated:
       type: object
@@ -316,6 +410,38 @@ components:
               summary: { type: string }
               error: { type: string }
               at: { type: string, format: date-time }
+        questions:
+          type: array
+          description: What the agents are waiting for now, oldest first – also when an earlier call returned it
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              step: { type: string }
+              title: { type: string }
+              question: { type: string, description: Markdown }
+              options: { type: array, items: { type: string }, description: Suggested answers; any other text is fine too }
+              at: { type: string, format: date-time }
+              answerBy: { type: string, format: date-time, description: Then the agent decides by itself }
+        replies:
+          type: array
+          description: The replies to messages sent with sendMessage that ended since `since`, oldest first
+          items: { $ref: '#/components/schemas/ChatMessage' }
+
+    ChatMessage:
+      type: object
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, agent], description: 'user: a question; agent: a reply' }
+        agent: { type: string, description: The agent it is for or that replied; absent for the harness }
+        via: { type: string, enum: [api], description: Sent through this API or MCP; absent when the user wrote it in the dashboard }
+        text: { type: string, description: Markdown in a reply }
+        at: { type: string, format: date-time }
+        attachments: { type: array, items: { type: object } }
+        status: { type: string, enum: [pending, done, failed, stopped], description: Of a reply }
+        error: { type: string }
+        note: { type: string, description: 'Something the reply did besides answering, e.g. saved a document' }
+        replyTo: { type: string, description: The id of the message a reply answers }
 
     RunSummary:
       type: object

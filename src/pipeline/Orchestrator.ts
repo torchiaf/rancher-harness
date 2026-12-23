@@ -45,14 +45,17 @@ export interface OrchestratorOptions {
   attachments?: RunAttachment[];
   /** Whether agents may ask the user questions while they run (default false). */
   interruptMode?: boolean;
+  /** How long they wait for an answer before they decide by themselves (default: without limit). */
+  answerTimeoutSec?: number;
 }
 
 /** What a rerun may change besides the prompt. */
 export interface RerunOptions {
   /** Files to add to the run's attachments (already saved in the run folder). */
   attachments?: RunAttachment[];
-  /** Turns the run's interrupt mode on or off from this rerun on. */
+  /** Turns the run's interrupt mode on or off from this rerun on, with this limit for the answers. */
   interruptMode?: boolean;
+  answerTimeoutSec?: number;
 }
 
 interface PendingRerun extends RerunOptions { step: string; prompt?: string }
@@ -113,7 +116,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #sharedContext = '';
 
   constructor({
-    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false
+    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false, answerTimeoutSec
   }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
@@ -177,6 +180,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       inputs,
       ...(attachments?.length ? { attachments } : {}),
       interruptMode,
+      answerTimeoutSec,
       runner:    runnerName,
       model,
       target:    {
@@ -229,7 +233,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
    * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
    */
-  rerunFrom(stepId: string, prompt?: string, { attachments, interruptMode }: RerunOptions = {}): void {
+  rerunFrom(stepId: string, prompt?: string, { attachments, interruptMode, answerTimeoutSec }: RerunOptions = {}): void {
     const blocker = this.rerunBlocker(stepId);
 
     if (blocker) {
@@ -242,7 +246,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       step: stepId,
       prompt,
       attachments,
-      interruptMode
+      interruptMode,
+      answerTimeoutSec
     };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
@@ -598,7 +603,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
   #startRerun(): Partial<HarnessGraphState> {
     const {
-      step: from, prompt, attachments, interruptMode = this.state.interruptMode
+      step: from, prompt, attachments, interruptMode, answerTimeoutSec
     } = this.#pendingRerun!;
     const { steps, loop } = this.#config;
     const states = this.state.steps;
@@ -609,7 +614,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const statuses: Record<string, 'done' | 'skipped'> = {};
 
     this.#pendingRerun = null;
-    this.state.interruptMode = interruptMode;
+    if (interruptMode !== undefined) {
+      this.state.interruptMode = interruptMode;
+      this.state.answerTimeoutSec = answerTimeoutSec;
+    }
     for (const id of keep) {
       outputs[id] = Orchestrator.readArtifact(this.#store.path(states[id].artifact!));
       statuses[id] = states[id].status as 'done' | 'skipped';
@@ -834,7 +842,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     let changed = false;
 
     for (const {
-      id, asker, question, options, at
+      id, asker, question, options
     } of news) {
       const by = this.#askers.get(asker);
 
@@ -850,7 +858,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         question,
         options,
         status:    'open',
-        askedAt:   at
+        // Not the agent's own time: a caller following the run may already have news later than that (RunResult.progress).
+        askedAt:   new Date(Math.max(Date.now(), ...known.map((q) => Date.parse(q.askedAt) + 1))).toISOString()
       });
       this.#emit('step.question', {
         step: by.step,
@@ -858,7 +867,15 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         id
       });
     }
+    const { answerTimeoutSec } = this.state;
+
     for (const q of known.filter((k) => k.status === 'open')) {
+      if (answerTimeoutSec && Date.now() - Date.parse(q.askedAt) > answerTimeoutSec * 1000) {
+        this.#questions.answer(q.id, {
+          dismissed: true,
+          expired:   true
+        });
+      }
       const reply = this.#questions.reply(q.id);
 
       if (!reply) {
@@ -869,12 +886,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         status:     reply.dismissed ? 'dismissed' : 'answered',
         answer:     reply.answer,
         ...(reply.attachments ? { attachments: reply.attachments } : {}),
+        ...(reply.expired ? { expired: true } : {}),
         answeredAt: reply.at
       });
       this.#emit('step.answer', {
         step:   q.step,
         id:     q.id,
-        answer: reply.dismissed ? '(left to the agent)' : reply.answer
+        answer: reply.expired ? '(no answer in time: left to the agent)' : reply.dismissed ? '(left to the agent)' : reply.answer
       });
     }
     if (changed) {

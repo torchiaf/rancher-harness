@@ -167,7 +167,7 @@ export class McpEndpoint {
           ...p.schema,
           ...(p.description ? { description: p.description } : {})
         }])),
-        ...body?.properties
+        ...Object.fromEntries(Object.entries(body?.properties || {}).map(([key, value]) => [key, this.#resolve(value as Schema)!]))
       },
       required: [...params.filter((p) => p.required).map((p) => p.name), ...(body?.required || [])]
     };

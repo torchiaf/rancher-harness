@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { PausableTimer } from '../src/pipeline/PausableTimer.ts';
 import { Questions } from '../src/pipeline/Questions.ts';
 import { runManager, startServer, tmpDir } from './helpers.ts';
+import type { RunProgressView } from '../src/pipeline/RunResult.ts';
 import type {
   Artifact, Limits, Runner, RunnerContext, RunState
 } from '../src/types.ts';
@@ -168,7 +169,7 @@ test('interrupt mode is off by default: agents are not told how to ask, and cann
   assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, true);
 });
 
-test('the dashboard API starts runs in interrupt mode and takes the answers; the API for other agents never does', async(t) => {
+test('the dashboard API starts runs in interrupt mode and takes the answers; the API for other agents only when asked to', async(t) => {
   const asked: (RunnerContext['questions'])[] = [];
   const { base, runs } = await startServer(t, { runner: askingRunner({}, asked) });
   const post = (url: string, body: unknown) => fetch(`${ base }${ url }`, {
@@ -202,10 +203,6 @@ test('the dashboard API starts runs in interrupt mode and takes the answers; the
 
   await runs.settings.update({ interruptMode: true }, runs.config);
   asked.length = 0;
-  assert.equal((await post('/api/v1/runs', {
-    inputs,
-    interruptMode: true
-  })).status, 400);
   for (const body of [{ inputs }, { from: id }]) {
     const started = await (await post('/api/v1/runs', body)).json() as { id: string };
 
@@ -215,6 +212,39 @@ test('the dashboard API starts runs in interrupt mode and takes the answers; the
   await waitFor(() => asked.length === 3);
   assert.deepEqual(asked, [undefined, undefined, undefined], 'neither the setting nor the run it starts from makes it interactive');
   assert.equal((await finished(id)).interruptMode, false);
+
+  const { id: asking } = await (await post('/api/v1/runs', {
+    inputs,
+    interruptMode: true
+  })).json() as { id: string };
+  const wait = async(since = '') => (await fetch(`${ base }/api/v1/runs/${ asking }/wait?since=${ since }`)).json() as Promise<RunProgressView>;
+  let progress = await wait();
+
+  while (!progress.questions.length) {
+    progress = await wait(progress.cursor);
+  }
+  const [open] = progress.questions;
+
+  assert.deepEqual([open.step, open.question, open.options], ['make', 'Red or blue?', ['Red', 'Blue']]);
+  assert.equal(Date.parse(open.answerBy!) - Date.parse(open.at), 30 * 60_000);
+  const next = wait(progress.cursor);
+
+  assert.equal(await Promise.race([next, new Promise((r) => setTimeout(r, 1500, 'waiting'))]), 'waiting', 'a question already returned does not end the next call at once');
+  assert.equal((await post(`/api/v1/runs/${ asking }/questions/${ open.id }`, { answer: 'Blue' })).status, 200);
+  assert.equal((await next).changes[0].summary, 'picked Blue');
+  assert.deepEqual((await next).questions, []);
+});
+
+test('with a limit for the answers, an agent nobody answers decides by itself', async() => {
+  const final = await runManager({ runner: askingRunner() }).start({
+    inputs,
+    interruptMode:    true,
+    answerTimeoutSec: 0.5
+  }).done;
+
+  assert.equal(final.status, 'passed');
+  assert.equal(final.steps.make.summary, 'my choice');
+  assert.deepEqual([final.questions?.[0].status, final.questions?.[0].expired], ['dismissed', true]);
 });
 
 test('in interrupt mode the simulate runner plays the user too: its questions get mock answers, shown like the user\'s', async() => {

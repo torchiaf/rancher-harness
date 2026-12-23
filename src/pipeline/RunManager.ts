@@ -35,14 +35,17 @@ export interface StartOptions {
   attachments?: AttachmentInput[];
   /** True: the agents may ask the user questions while they run. Default: the `interruptMode` setting, else false. */
   interruptMode?: boolean;
+  /** How long they wait for an answer before they decide by themselves (default: without limit). */
+  answerTimeoutSec?: number;
 }
 
 /** What a rerun may change besides the prompt. */
 export interface RerunRequest {
   /** Files to attach to the run prompt (base64-encoded). */
   attachments?: AttachmentInput[];
-  /** Turns the run's interrupt mode on or off from this rerun on. */
+  /** Turns the run's interrupt mode on or off from this rerun on, with this limit for the answers. */
   interruptMode?: boolean;
+  answerTimeoutSec?: number;
 }
 
 /** What the caller asked besides the inputs, kept in the run folder (`request.json`). */
@@ -113,7 +116,7 @@ export class RunManager {
   }
 
   start({
-    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, interruptMode
+    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, interruptMode, answerTimeoutSec
   }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
@@ -154,7 +157,8 @@ export class RunManager {
       lifecycle:       this.#workspaceLifecycle(base, target),
       stateStore:      this.stateStore,
       attachments:     savedAttachments,
-      interruptMode: interruptMode ?? defaults.interruptMode
+      interruptMode: interruptMode ?? defaults.interruptMode,
+      answerTimeoutSec
     });
 
     return this.#launch(orchestrator, store);
@@ -178,7 +182,7 @@ export class RunManager {
    * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
    * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
    */
-  async rerun(id: string, step: string, prompt?: string, { attachments, interruptMode }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
+  async rerun(id: string, step: string, prompt?: string, { attachments, interruptMode, answerTimeoutSec }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
 
     if (active?.orchestrator.state.status === 'running') {
@@ -186,7 +190,8 @@ export class RunManager {
 
       active.orchestrator.rerunFrom(step, prompt, {
         attachments: saved,
-        interruptMode
+        interruptMode,
+        answerTimeoutSec
       });
 
       return 'restarted';
@@ -231,7 +236,8 @@ export class RunManager {
 
     orchestrator.rerunFrom(step, prompt, {
       attachments: saved,
-      interruptMode
+      interruptMode,
+      answerTimeoutSec
     });
 
     return this.#launch(orchestrator, store);

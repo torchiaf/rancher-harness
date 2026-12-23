@@ -461,8 +461,8 @@ the New-run form (for one run), in Settings (the default for every run), or with
 the agents can ask you a question when only you can answer it.
 
 - The question appears in the **chat** at the right of the run, with the agent's avatar and colour. Click one of the
-  suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; **Chat** in the
-  header opens and closes the panel.
+  suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; the chat
+  opens by itself for each question. **Chat** in the header opens and closes it; drag its left edge to resize it.
 - The agent waits for your reply, and no later step starts meanwhile. A step that was already running in parallel
   finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
 - Your answers also go to the steps that run afterwards, and to the Memory agent.

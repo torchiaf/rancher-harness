@@ -75,8 +75,14 @@ const activeStep = computed(() => {
 const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
 
 // The chat belongs to the open run, in interactive mode.
-const chatOpen = ref(true);
 const hasChat = computed(() => view.value === 'runs' && !!config.value && run.value?.interactiveMode === true);
+// It opens by itself for each run and each question: closing it only holds until the agents ask something else.
+const chatMoment = computed(() => `${ run.value?.id }:${ run.value?.questions?.length || 0 }`);
+const chatClosedAt = ref('');
+const chatOpen = computed(() => chatClosedAt.value !== chatMoment.value);
+const toggleChat = () => {
+  chatClosedAt.value = chatOpen.value ? chatMoment.value : '';
+};
 const stepIcons = computed(() => Object.fromEntries([...Object.values(run.value?.steps || {}), ...Object.values(run.value?.builtins || {})]
   .map((s) => [s.id, s.builtin ? s.icon : icons.value[agentOf(s)]])));
 
@@ -285,7 +291,7 @@ function centerPanel(e: MouseEvent): void {
     :chat="hasChat && run ? { open: chatOpen, waiting: openQuestions(run).length } : undefined"
     @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'state' ? openState() : v === 'settings' ? openSettings() : openRuns(runId))"
     @new-run="openNewRun()"
-    @toggle-chat="chatOpen = !chatOpen"
+    @toggle-chat="toggleChat"
   />
 
   <div
@@ -415,7 +421,7 @@ function centerPanel(e: MouseEvent): void {
       class="chat-panel"
       :run="run"
       :icons="stepIcons"
-      @close="chatOpen = false"
+      @close="toggleChat"
     />
   </div>
 
@@ -566,7 +572,7 @@ function centerPanel(e: MouseEvent): void {
   }
 
   .layout.with-chat {
-    grid-template-columns: 280px minmax(0, 1fr) 380px;
+    grid-template-columns: 280px minmax(0, 1fr) auto;
   }
 
   /* No room for three columns: the chat lies over the page. */
@@ -579,7 +585,6 @@ function centerPanel(e: MouseEvent): void {
       position: fixed;
       right: 0;
       z-index: 10;
-      width: min(380px, 100vw);
       box-shadow: -4px 0 16px var(--shadow);
     }
   }

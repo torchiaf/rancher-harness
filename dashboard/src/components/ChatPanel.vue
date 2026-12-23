@@ -9,6 +9,11 @@ const props = defineProps<{ run: RunState; icons: Record<string, string | undefi
 
 defineEmits<{ close: [] }>();
 
+const WIDTH_KEY = 'rancher-harness-chat-width';
+const panel = ref<HTMLElement | null>(null);
+/** Width in px, kept in the browser; the CSS holds it within its limits. */
+const width = ref(Number(localStorage.getItem(WIDTH_KEY)) || 380);
+
 const draft = ref('');
 const picked = ref('');
 const error = ref('');
@@ -48,6 +53,21 @@ function colorOf(q: RunQuestion): Record<string, string> {
   return { '--agent': `oklch(from var(--primary) l c calc(h + ${ Math.round(steps.indexOf(q.step) * 360 / steps.length) }))` };
 }
 
+function resize(px: number): void {
+  width.value = Math.round(px);
+  localStorage.setItem(WIDTH_KEY, String(width.value));
+}
+
+function grab(e: PointerEvent): void {
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function drag(e: PointerEvent): void {
+  if (panel.value && (e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+    resize(panel.value.getBoundingClientRect().right - e.clientX);
+  }
+}
+
 async function reply(q: RunQuestion, answer: string): Promise<void> {
   error.value = '';
   sent.value[q.id] = answer;
@@ -76,10 +96,25 @@ async function send(): Promise<void> {
 
 <template>
   <aside
+    ref="panel"
     class="chat"
+    :style="{ '--chat-width': `${ width }px` }"
     aria-label="Chat with the agents"
     data-testid="chat"
   >
+    <div
+      class="resize-bar"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="Resize the chat with the left and right arrows"
+      :aria-valuenow="width"
+      data-testid="chat-resize"
+      @pointerdown.prevent="grab"
+      @pointermove="drag"
+      @keydown.left.prevent="resize(panel!.offsetWidth + 20)"
+      @keydown.right.prevent="resize(panel!.offsetWidth - 20)"
+    />
     <header>
       <h2>Chat</h2>
       <button
@@ -228,9 +263,31 @@ async function send(): Promise<void> {
     top: 56px;
     display: flex;
     flex-direction: column;
+    width: clamp(250px, var(--chat-width), max(380px, 40vw));
+    max-width: 100vw;
     height: calc(100vh - 56px);
     border-left: 1px solid var(--border);
     background: var(--box-bg);
+  }
+
+  /* Like the panels of Rancher's window manager. */
+  .resize-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: 4px;
+    height: 100%;
+    cursor: ew-resize;
+    touch-action: none;
+    transition: background 0.2s;
+  }
+
+  .resize-bar:hover,
+  .resize-bar:active,
+  .resize-bar:focus-visible {
+    outline: 0;
+    background: var(--primary);
   }
 
   header {

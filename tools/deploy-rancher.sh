@@ -9,7 +9,7 @@
 # Where it runs:
 #   - in Kubernetes (KUBERNETES_SERVICE_HOST is set, e.g. in the harness pod): a privileged pod running rancher/rancher
 #     with its own k3s, in namespace $TEST_RANCHER_NAMESPACE, reached through its Service. The Helm chart creates that
-#     namespace and gives the harness the rights it needs there (values `deployRancher.enabled=true`).
+#     namespace and gives the harness the rights it needs there (value `rbac.namespaces`).
 #   - elsewhere: a Docker container, on https://127.0.0.1:$TEST_RANCHER_PORT.
 # It is reused across runs; data is not persisted (a new pod or container starts empty).
 #
@@ -49,7 +49,7 @@ ensure_cli() {
 pong() { [ "$(curl -sk -m 5 "$URL/ping" 2>/dev/null)" = "pong" ]; }
 
 start_kube() {
-  # The namespace is the Helm chart's (deployRancher.namespace), with the rights to manage what follows in it.
+  # The Helm chart creates the namespace, with the rights to manage what follows in it (value rbac.namespaces).
   kubectl apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Secret

@@ -58,23 +58,23 @@ subjects:
     name: {{ include "rancher-harness.serviceAccountName" $ }}
     namespace: {{ $.Release.Namespace }}
 {{- end }}
-{{- if .Values.deployRancher.enabled }}
+{{- range .Values.rbac.namespaces }}
 ---
-# The namespace where the bundled tools/deploy-rancher.sh runs its test Rancher, and the rights it needs there – only there.
+# A namespace the agents may use, and the rights the harness has there.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ .Values.deployRancher.namespace }}
+  name: {{ . }}
   labels:
-    {{- include "rancher-harness.labels" . | nindent 4 }}
+    {{- include "rancher-harness.labels" $ | nindent 4 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "rancher-harness.fullname" . }}-deploy-rancher
-  namespace: {{ .Values.deployRancher.namespace }}
+  name: {{ include "rancher-harness.fullname" $ }}-agents
+  namespace: {{ . }}
   labels:
-    {{- include "rancher-harness.labels" . | nindent 4 }}
+    {{- include "rancher-harness.labels" $ | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: [secrets, configmaps, services]
@@ -89,16 +89,16 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "rancher-harness.fullname" . }}-deploy-rancher
-  namespace: {{ .Values.deployRancher.namespace }}
+  name: {{ include "rancher-harness.fullname" $ }}-agents
+  namespace: {{ . }}
   labels:
-    {{- include "rancher-harness.labels" . | nindent 4 }}
+    {{- include "rancher-harness.labels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "rancher-harness.fullname" . }}-deploy-rancher
+  name: {{ include "rancher-harness.fullname" $ }}-agents
 subjects:
   - kind: ServiceAccount
-    name: {{ include "rancher-harness.serviceAccountName" . }}
-    namespace: {{ .Release.Namespace }}
+    name: {{ include "rancher-harness.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
 {{- end }}

@@ -17,14 +17,10 @@ serviceAccount:
   annotations: {}
   name: ""
 
-# A namespace for the test Rancher of the bundled tools/deploy-rancher.sh (a privileged pod running rancher/rancher),
-# with the rights the harness needs there – and only there. Its pods must be allowed to run privileged. Off by default:
-# turn it on for a configuration whose agents run a test Rancher (see its documentation).
-deployRancher:
-  enabled: false
-  namespace: rancher-harness-test
-
 rbac:
+  # Namespaces the agents of a configuration may use, e.g. to run what they test against. Each is created, and the
+  # harness may manage Deployments, Services, Secrets, ConfigMaps and pods in it – and only there. None by default.
+  namespaces: []
   # Extra cluster-wide permissions of the harness's ServiceAccount (ClusterRole rules), for what the agents of a
   # configuration do in the cluster – see the configuration's documentation. None by default.
   clusterRules: []

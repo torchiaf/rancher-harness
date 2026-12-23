@@ -37,14 +37,21 @@ export class Builtins {
   readonly dir: string;
   readonly catalog: AgentCatalog;
   readonly steps: BuiltinStepConfig[];
+  /** The agent that replies in the chat of a run when the user tags none. */
+  readonly chatAgent: Agent;
 
   constructor(dir: string = Builtins.DIR) {
     this.dir = dir;
     this.catalog = new AgentCatalog(path.join(dir, 'agents'), { builtin: true });
     const file = path.join(dir, 'builtins.json');
 
-    this.steps = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as { steps?: BuiltinStepConfig[] }).steps || [] : [];
+    const declared = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as { steps?: BuiltinStepConfig[]; chat?: string } : {};
     const errors: string[] = [];
+
+    this.steps = declared.steps || [];
+    if (!declared.chat || !this.catalog.has(declared.chat)) {
+      errors.push(`"chat" must name the built-in agent that replies in the chat (got "${ declared.chat || '' }")`);
+    }
     const ids = new Set<string>();
 
     for (const s of this.steps) {
@@ -76,6 +83,7 @@ export class Builtins {
     if (errors.length) {
       throw new ConfigError(`Invalid built-ins (${ file }):\n  - ${ errors.join('\n  - ') }`);
     }
+    this.chatAgent = this.catalog.get(declared.chat!);
   }
 
   /** The harness's own built-ins (loaded once). */
@@ -102,7 +110,7 @@ export class Builtins {
   reserved(): { steps: Set<string>; agents: Set<string> } {
     return {
       steps:  new Set(this.steps.map((s) => s.id)),
-      agents: new Set(this.steps.map((s) => s.agent))
+      agents: new Set([...this.steps.map((s) => s.agent), this.chatAgent.name])
     };
   }
 }

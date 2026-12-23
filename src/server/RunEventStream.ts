@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Response } from 'express';
+import type { ChatService } from '../chat/ChatService.ts';
 import type { RunRepository } from '../storage/RunRepository.ts';
 
 /**
  * Streams a run to the browser over Server-Sent Events:
  *  - `run-event`: each new line of events.jsonl (tailed by byte offset, so any process may be writing it)
  *  - `state`: the state.json snapshot whenever it changes
+ *  - `chat`: the messages of the run's chat whenever they change
  * Works the same for runs executing in this server, in the CLI, or in LangGraph Studio.
  */
 export class RunEventStream {
@@ -17,18 +19,21 @@ export class RunEventStream {
   readonly #id: string;
   readonly #res: Response;
   readonly #eventsFile: string;
+  readonly #chat: ChatService;
   #offset = 0;
   #partial = '';
   #lastState = '';
+  #lastChat = '[]';
   #timers: ReturnType<typeof setInterval>[] = [];
 
-  constructor(repository: RunRepository, id: string, res: Response) {
+  constructor(repository: RunRepository, chat: ChatService, id: string, res: Response) {
     const dir = repository.runDir(id);
 
     if (!dir) {
       throw new Error(`invalid run id ${ id }`);
     }
     this.#repository = repository;
+    this.#chat = chat;
     this.#id = id;
     this.#res = res;
     this.#eventsFile = path.join(dir, 'events.jsonl');
@@ -63,6 +68,7 @@ export class RunEventStream {
     try {
       this.#sendNewEvents();
       this.#sendStateIfChanged();
+      this.#sendChatIfChanged();
     } catch (e) {
       this.#send('error', JSON.stringify({ message: (e as Error).message }));
     }
@@ -99,5 +105,14 @@ export class RunEventStream {
     }
     this.#lastState = json;
     this.#send('state', json);
+  }
+
+  #sendChatIfChanged(): void {
+    const json = JSON.stringify(this.#chat.messages(this.#id));
+
+    if (json !== this.#lastChat) {
+      this.#lastChat = json;
+      this.#send('chat', json);
+    }
   }
 }

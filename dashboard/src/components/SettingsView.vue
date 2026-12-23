@@ -22,7 +22,7 @@ const form = reactive({
   defaultRunner:   '',
   target:          '',
   maxIterations:   3,
-  interactiveMode: false,
+  interruptMode: false,
   runners:         {} as Record<string, { model: string; extraArgs: string }>
 });
 const env = reactive<Record<string, string | null | undefined>>({});
@@ -64,7 +64,7 @@ const dirty = computed(() => {
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
   return form.defaultRunner !== (s.defaultRunner || '') || form.target !== (s.target || '') ||
-    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interactiveMode !== v.defaults.interactiveMode || runnersChanged ||
+    form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interruptMode !== v.defaults.interruptMode || runnersChanged ||
     Object.values(env).some((x) => x !== undefined) || custom.value.some((c) => c.key);
 });
 
@@ -74,7 +74,7 @@ function load(v: SettingsView): void {
     defaultRunner:   v.settings.defaultRunner || '',
     target:          v.settings.target || '',
     maxIterations:   v.settings.maxIterations ?? v.defaults.maxIterations,
-    interactiveMode: v.defaults.interactiveMode,
+    interruptMode: v.defaults.interruptMode,
     runners:         Object.fromEntries(v.runners.map((r) => [r.name, {
       model:     v.settings.runners[r.name]?.model || '',
       extraArgs: (v.settings.runners[r.name]?.extraArgs || []).join(' ')
@@ -160,7 +160,7 @@ function buildUpdate(): SettingsUpdate {
     defaultRunner:   form.defaultRunner || null,
     target:          form.target.trim() || null,
     maxIterations:   form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
-    interactiveMode: form.interactiveMode,
+    interruptMode: form.interruptMode,
     runners:         Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, {
       model:     r.model.trim(),
       extraArgs: r.extraArgs.split(/\s+/).filter(Boolean)
@@ -245,7 +245,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </div>
 
     <section
-      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Interactive Mode')"
+      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Interrupt Mode')"
       class="box section"
     >
       <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
@@ -297,19 +297,19 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           >
         </div>
       </div>
-      <div class="labeled-input interactive">
+      <div class="labeled-input interrupt">
         <label
-          for="s-interactive"
+          for="s-interrupt"
           data-match
-        >Interactive Mode</label>
+        >Interrupt Mode</label>
         <label class="checkbox">
           <input
-            id="s-interactive"
-            v-model="form.interactiveMode"
+            id="s-interrupt"
+            v-model="form.interruptMode"
             type="checkbox"
-            data-testid="settings-interactive"
+            data-testid="settings-interrupt"
           >
-          {{ form.interactiveMode ? 'On' : 'Off' }}
+          {{ form.interruptMode ? 'On' : 'Off' }}
         </label>
         <span class="text-muted">
           On: the agents can ask you questions in the chat of the run, which waits for your reply. Off: they never ask you anything. Each run can override it.
@@ -610,7 +610,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
 </template>
 
 <style scoped>
-  .interactive {
+  .interrupt {
     margin-top: 14px;
   }
 

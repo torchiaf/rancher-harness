@@ -1,0 +1,16 @@
+{
+  "name": "harness",
+  "title": "Harness",
+  "icon": "🐮",
+  "rancherIcon": "ai",
+  "description": "Replies in the chat of a run: explains what the agents did and why, and what is happening now.",
+  "args": {
+    "rerunEnabled": false
+  },
+  "settings": [],
+  "mcp": [],
+  "tools": [],
+  "output": {
+    "required": []
+  }
+}

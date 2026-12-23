@@ -25,7 +25,7 @@ import type { HarnessConfig, RunEvent, RunInputs } from '../types.ts';
 interface GlobalOptions { config?: string; runsDir?: string }
 interface RunOptions {
   issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; target?: string; disable?: string[]; enable?: string[];
-  maxIterations?: number; interactiveMode?: boolean; dashboard?: boolean; port: number; verbose?: boolean;
+  maxIterations?: number; interruptMode?: boolean; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
 const COLORS: Record<string, number> = {
@@ -127,8 +127,8 @@ export class HarnessCli {
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
       .option('--target <repo-path>', 'checkout of the target repository')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
-      .option('--interactive-mode', 'agents may ask you questions while they run, and wait for the answer (in the dashboard\'s chat, or `answer`)')
-      .option('--no-interactive-mode', 'agents never ask you anything (the default, unless the `interactiveMode` setting is true)')
+      .option('--interrupt-mode', 'agents may ask you questions while they run, and wait for the answer (in the dashboard\'s chat, or `answer`)')
+      .option('--no-interrupt-mode', 'agents never ask you anything (the default, unless the `interruptMode` setting is true)')
       .option('--dashboard', 'also serve the dashboard while the run executes')
       .option('--port <n>', 'dashboard port', HarnessCli.integer('--port', 0), 4848)
       .option('-v, --verbose', 'print agent logs')
@@ -299,7 +299,7 @@ export class HarnessCli {
       targetPath:      opts.target,
       limits,
       enabled,
-      interactiveMode: opts.interactiveMode
+      interruptMode: opts.interruptMode
     });
     const { runner, model } = orchestrator.state;
 

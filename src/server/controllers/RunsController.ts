@@ -6,14 +6,17 @@ import { RunEventStream } from '../RunEventStream.ts';
 import { RunResult } from '../../pipeline/RunResult.ts';
 import { RunRepository } from '../../storage/RunRepository.ts';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '../../storage/RunStore.ts';
-import { RerunRejected } from '../../errors.ts';
+import { ChatService } from '../../chat/ChatService.ts';
+import { ChatRejected, RerunRejected } from '../../errors.ts';
 import type { RunManager } from '../../pipeline/RunManager.ts';
 import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
+
+const MAX_CHAT_CHARS = 20_000;
 
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, interactiveMode?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, interruptMode?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -22,19 +25,24 @@ import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
  * DELETE /api/runs/:id[?force=1]      delete a run folder
  * GET    /api/runs/:id/events         Server-Sent Events stream
  * POST   /api/runs/:id/cancel         cancel a run
- * POST   /api/runs/:id/questions/:question  answer what an agent asked { answer } – or { dismiss: true }: it decides
+ * POST   /api/runs/:id/chat           write to an agent of the run, or to the harness { text, agent?, attachments? } → 202; the
+ *                                     messages and replies come with the events stream (`chat`). Dashboard only, not in /api/v1
+ * POST   /api/runs/:id/chat/:message/stop   stop writing a reply
+ * POST   /api/runs/:id/questions/:question  answer what an agent asked { answer, attachments? } – or { dismiss: true }: it decides
  * POST   /api/runs/:id/rerun          restart from a step { step, prompt?, attachments? } (interrupts the run if executing)
  * GET    /api/runs/:id/files/*path    a file from the run folder (prompts, artifacts, logs, SUMMARY.md)
  *
- * Runs started or rerun through /api/v1 (other agents and services, MCP) never have interactive mode on: only the dashboard
+ * Runs started or rerun through /api/v1 (other agents and services, MCP) never have interrupt mode on: only the dashboard
  * (/api) and the CLI have a person to answer the agents' questions.
  */
 export class RunsController {
   readonly router = Router();
   readonly #runs: RunManager;
+  readonly #chat: ChatService;
 
   constructor(runs: RunManager) {
     this.#runs = runs;
+    this.#chat = new ChatService(runs);
     const { router } = this;
 
     router.param('id', (_req, _res, next, id: string) => next(RunRepository.isValidId(id) ? undefined : HttpError.badRequest('bad run id')));
@@ -120,10 +128,11 @@ export class RunsController {
       if (result === 'running') {
         throw HttpError.conflict('run is marked running (it may still be executing in another process) – retry with force');
       }
+      this.#chat.stopAll(req.params.id);
       res.json({ ok: true });
     });
     router.get('/:id/events', (req, res) => {
-      new RunEventStream(this.#repository, req.params.id, res).start();
+      new RunEventStream(this.#repository, this.#chat, req.params.id, res).start();
     });
     router.post('/:id/cancel', (req, res) => {
       if (!this.#runs.cancel(req.params.id)) {
@@ -131,13 +140,49 @@ export class RunsController {
       }
       res.status(202).json({ ok: true });
     });
+    router.post('/:id/chat', (req, res) => {
+      if (RunsController.#isAgentApi(req)) {
+        throw HttpError.notFound('the chat is not part of this API');
+      }
+      const { text, agent, attachments } = (req.body || {}) as Record<string, unknown>;
+
+      if (typeof text !== 'string' || !text.trim()) {
+        throw HttpError.badRequest('"text" must be a non-empty string');
+      }
+      if (text.length > MAX_CHAT_CHARS) {
+        throw HttpError.badRequest(`the message is longer than ${ MAX_CHAT_CHARS } characters – attach it as a file`);
+      }
+      if (agent !== undefined && (typeof agent !== 'string' || !agent)) {
+        throw HttpError.badRequest('"agent" must be the id of an agent of the run');
+      }
+      try {
+        const message = this.#chat.send(req.params.id, {
+          text:        text.trim(),
+          agent:       agent as string | undefined,
+          attachments: this.#parseAttachments(attachments)
+        });
+
+        if (!message) {
+          throw HttpError.notFound('run not found');
+        }
+        res.status(202).json(message);
+      } catch (err) {
+        throw err instanceof ChatRejected ? HttpError.conflict(err.message) : err;
+      }
+    });
+    router.post('/:id/chat/:message/stop', (req, res) => {
+      if (!this.#chat.stop(req.params.id, req.params.message)) {
+        throw HttpError.conflict('this reply is not being written any more');
+      }
+      res.json({ ok: true });
+    });
     router.post('/:id/questions/:question', (req, res) => {
-      const { answer, dismiss } = (req.body || {}) as Record<string, unknown>;
+      const { answer, dismiss, attachments } = (req.body || {}) as Record<string, unknown>;
 
       if (dismiss !== true && (typeof answer !== 'string' || !answer.trim())) {
         throw HttpError.badRequest('"answer" must be a non-empty string (or send "dismiss": true to let the agent decide)');
       }
-      const result = this.#runs.answer(req.params.id, req.params.question, dismiss === true ? { dismissed: true } : { answer: (answer as string).trim() });
+      const result = this.#runs.answer(req.params.id, req.params.question, dismiss === true ? { dismissed: true } : { answer: (answer as string).trim() }, this.#parseAttachments(attachments));
 
       if (result === 'not-found') {
         throw HttpError.notFound('question not found');
@@ -161,7 +206,7 @@ export class RunsController {
       try {
         if (!await this.#runs.rerun(req.params.id, String(body.step), body.prompt as string | undefined, {
           attachments,
-          ...(RunsController.#isAgentApi(req) ? { interactiveMode: false } : {})
+          ...(RunsController.#isAgentApi(req) ? { interruptMode: false } : {})
         })) {
           throw HttpError.notFound('run not found');
         }
@@ -219,11 +264,11 @@ export class RunsController {
     }
     const agentCaller = RunsController.#isAgentApi(req);
 
-    if (body.interactiveMode !== undefined && typeof body.interactiveMode !== 'boolean') {
-      throw HttpError.badRequest('"interactiveMode" must be a boolean');
+    if (body.interruptMode !== undefined && typeof body.interruptMode !== 'boolean') {
+      throw HttpError.badRequest('"interruptMode" must be a boolean');
     }
-    if (agentCaller && (req.body as { interactiveMode?: unknown }).interactiveMode === true) {
-      throw HttpError.badRequest('interactive mode is not available for runs started through this API');
+    if (agentCaller && (req.body as { interruptMode?: unknown }).interruptMode === true) {
+      throw HttpError.badRequest('interrupt mode is not available for runs started through this API');
     }
     const attachments = this.#parseAttachments(body.attachments);
     const run = this.#runs.start({
@@ -235,7 +280,7 @@ export class RunsController {
       idempotencyKey,
       enabled,
       attachments,
-      interactiveMode: agentCaller ? false : body.interactiveMode
+      interruptMode: agentCaller ? false : body.interruptMode
     });
 
     return { id: run.store.runId };
@@ -277,7 +322,7 @@ export class RunsController {
   }
 
   /**
-   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations, interactive mode, agents
+   * `from: <run id>` starts the run again as a new run: its inputs, prompt, title, runner, iterations, interrupt mode, agents
    * (the steps it had turned off, built-in ones too) are the defaults; the fields of the request override them.
    */
   #withRunDefaults(body: Record<string, unknown>): Record<string, unknown> {
@@ -299,7 +344,7 @@ export class RunsController {
       ...(title ? { title } : {}),
       ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
       maxIterations:   from.limits.maxIterations,
-      interactiveMode: from.interactiveMode === true,
+      interruptMode: from.interruptMode === true,
       ...rest,
       inputs:          {
         ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))),

@@ -97,9 +97,25 @@ export class KubernetesStateBackend implements StateBackend {
 export class StateStore {
   static readonly KEY = /^[-._a-zA-Z0-9]+$/;
   readonly backend: StateBackend;
+  readonly #locks = new Map<string, Promise<void>>();
 
   constructor(backend: StateBackend) {
     this.backend = backend;
+  }
+
+  /**
+   * Waits until nobody else in this process edits the document (two runs ending together, the chat), so no update is
+   * lost between a read and its write. Returns the function that lets the next one in.
+   */
+  async lock(step: string, file: string): Promise<() => void> {
+    const key = StateStore.key(step, file);
+    const before = this.#locks.get(key);
+    let release = () => {};
+
+    this.#locks.set(key, new Promise((resolve) => (release = resolve)));
+    await before;
+
+    return release;
   }
 
   /** The ConfigMap of the Helm chart (RANCHER_HARNESS_STATE_CONFIGMAP), else a folder (RANCHER_HARNESS_STATE_DIR, or `harness.state/` in `fallbackDir`). */

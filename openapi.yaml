@@ -5,7 +5,7 @@ info:
   description: >-
     Runs the configured pipeline of AI agents (e.g. on a GitHub issue: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
     waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
-    of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. Interactive
+    of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. Interrupt
     mode is always off for runs started or rerun through it: their agents never ask the user questions.
 
     The API has no authentication of its own: locally it only answers localhost; in a cluster it is reached through

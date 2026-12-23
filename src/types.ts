@@ -242,8 +242,29 @@ export interface RunQuestion {
    */
   status: 'open' | 'answered' | 'dismissed' | 'closed';
   answer?: string;
+  /** Files the user attached to the answer. */
+  attachments?: RunAttachment[];
   askedAt: string;
   answeredAt?: string;
+}
+
+/** A message of a run's chat (see chat/ChatService). */
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'agent';
+  /** `user`: the agent it is for. `agent`: who replied. Absent: the harness. */
+  agent?: string;
+  /** Markdown in a reply. */
+  text: string;
+  at: string;
+  attachments?: RunAttachment[];
+  /** Of a reply. */
+  status?: 'pending' | 'done' | 'failed' | 'stopped';
+  error?: string;
+  /** Something the reply did besides answering, e.g. a saved state document. */
+  note?: string;
+  /** The message a reply answers. */
+  replyTo?: string;
 }
 
 export interface RunState {
@@ -257,7 +278,7 @@ export interface RunState {
   /** Files attached to the run prompt (stored under `<runDir>/attachments/`). */
   attachments?: RunAttachment[];
   /** True: the agents may ask the user questions and wait for the answers. Otherwise nobody is there to answer. */
-  interactiveMode?: boolean;
+  interruptMode?: boolean;
   /** What the agents asked the user, oldest first. */
   questions?: RunQuestion[];
   runner: string;
@@ -316,8 +337,10 @@ export interface RunnerContext {
   runDir: string;
   /** Folder of the bundled tools (`{toolsDir}` in runner commands). */
   toolsDir: string;
-  /** Where the agent's questions to the user go (RANCHER_HARNESS_QUESTIONS / _ASKER); absent unless the run is in interactive mode. */
+  /** Where the agent's questions to the user go (RANCHER_HARNESS_QUESTIONS / _ASKER); absent unless the run is in interrupt mode. */
   questions?: { dir: string; asker: string };
+  /** The agent replies to this message of the run's chat, instead of doing its step. */
+  chat?: { message: string };
   signal: AbortSignal;
   log: (text: string) => void;
 }
@@ -341,7 +364,7 @@ export interface Settings {
   target?: string;
   maxIterations?: number;
   /** Whether agents may ask the user questions while they run, by default (default false). */
-  interactiveMode?: boolean;
+  interruptMode?: boolean;
   runners?: Record<string, RunnerSettings>;
   /** Environment for the agent process: credentials, endpoints, e2e settings. */
   env?: Record<string, string>;
@@ -396,7 +419,7 @@ export interface SettingsUpdate {
   defaultRunner?: string | null;
   target?: string | null;
   maxIterations?: number | null;
-  interactiveMode?: boolean | null;
+  interruptMode?: boolean | null;
   runners?: Record<string, RunnerSettings>;
   /** string = set, null = remove, absent = keep (so secrets never need to round-trip). */
   env?: Record<string, string | null>;
@@ -415,10 +438,10 @@ export interface EnvView extends EnvField {
 export interface SettingsView {
   file: string;
   exists: boolean;
-  defaults: { runner: string; target: string; maxIterations: number; interactiveMode: boolean };
+  defaults: { runner: string; target: string; maxIterations: number; interruptMode: boolean };
   /** Runner committed in harness.config.json, used when no defaultRunner is set. */
   pipelineRunner: string;
-  settings: { defaultRunner?: string; target?: string; maxIterations?: number; interactiveMode?: boolean; runners: Record<string, RunnerSettings> };
+  settings: { defaultRunner?: string; target?: string; maxIterations?: number; interruptMode?: boolean; runners: Record<string, RunnerSettings> };
   env: EnvView[];
   /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
   runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];

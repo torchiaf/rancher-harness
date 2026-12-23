@@ -11,6 +11,7 @@ import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
 import { downstream } from './dag.ts';
 import { PausableTimer } from './PausableTimer.ts';
 import { Questions } from './Questions.ts';
+import { ChatLog } from '../chat/ChatLog.ts';
 import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
 import type { RunStore } from '../storage/RunStore.ts';
@@ -43,15 +44,15 @@ export interface OrchestratorOptions {
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
   /** Whether agents may ask the user questions while they run (default false). */
-  interactiveMode?: boolean;
+  interruptMode?: boolean;
 }
 
 /** What a rerun may change besides the prompt. */
 export interface RerunOptions {
   /** Files to add to the run's attachments (already saved in the run folder). */
   attachments?: RunAttachment[];
-  /** Turns the run's interactive mode on or off from this rerun on. */
-  interactiveMode?: boolean;
+  /** Turns the run's interrupt mode on or off from this rerun on. */
+  interruptMode?: boolean;
 }
 
 interface PendingRerun extends RerunOptions { step: string; prompt?: string }
@@ -65,7 +66,7 @@ interface PendingRerun extends RerunOptions { step: string; prompt?: string }
  *  - the run is bounded by `runTimeoutSec` and can be cancelled (cancel() or the CANCEL file)
  *  - every graph superstep is checkpointed (thread_id = run id, plus `:<n>` for the n-th rerun pass)
  *  - rerunFrom() restarts the pipeline from a step, in the same run: the steps before it keep their results
- *  - in interactive mode, agents can ask the user questions: the step waits for the answer, and the
+ *  - in interrupt mode, agents can ask the user questions: the step waits for the answer, and the
  *    step and run timeouts wait with it
  *
  * The Orchestrator implements the graph's side effects: it builds prompts, invokes the runner,
@@ -112,7 +113,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #sharedContext = '';
 
   constructor({
-    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interactiveMode = false
+    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false
   }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
@@ -175,7 +176,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       createdAt: new Date().toISOString(),
       inputs,
       ...(attachments?.length ? { attachments } : {}),
-      interactiveMode,
+      interruptMode,
       runner:    runnerName,
       model,
       target:    {
@@ -228,7 +229,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * again; the others keep their result. If the run is executing, the current pass is interrupted. `prompt` replaces
    * the run prompt (`inputs.notes`) for the steps that run from now on (`''` clears it, undefined keeps it).
    */
-  rerunFrom(stepId: string, prompt?: string, { attachments, interactiveMode }: RerunOptions = {}): void {
+  rerunFrom(stepId: string, prompt?: string, { attachments, interruptMode }: RerunOptions = {}): void {
     const blocker = this.rerunBlocker(stepId);
 
     if (blocker) {
@@ -241,7 +242,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       step: stepId,
       prompt,
       attachments,
-      interactiveMode
+      interruptMode
     };
     this.#pass?.abort(new RerunInterrupt(`restarting from ${ stepId }`));
   }
@@ -408,6 +409,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         iteration: 1,
         builtin:   true
       });
+      const release = step.state ? await this.#stateStore.lock(step.id, step.state) : () => {};
+
       try {
         const statePath = step.state ? this.#store.path('builtins', step.id, step.state) : '';
         const previous = step.state ? await this.#stateStore.read(step.id, step.state) : '';
@@ -422,6 +425,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           `- Target checkout (your working directory): \`${ this.#targetPath }\``,
           `- Run directory (artifacts, prompts, logs): \`${ this.#store.dir }\``, '',
           this.#runMaterial(),
+          ...ChatLog.toldTo(this.#store.dir, step.agent, '##'),
           ...(statePath ? [
             '## Your state document', '',
             `\`${ statePath }\` – kept across runs: ${ previous.trim() ? 'it holds what you kept so far' : 'it is empty, this is the first time' }. Update it in place;`,
@@ -482,6 +486,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         finish('done', summary);
       } catch (err) {
         finish('failed', errorMessage(err));
+      } finally {
+        release();
       }
     }
   }
@@ -592,7 +598,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** Applies the pending rerun to the run state and returns the graph input of the new pass. */
   #startRerun(): Partial<HarnessGraphState> {
     const {
-      step: from, prompt, attachments, interactiveMode = this.state.interactiveMode
+      step: from, prompt, attachments, interruptMode = this.state.interruptMode
     } = this.#pendingRerun!;
     const { steps, loop } = this.#config;
     const states = this.state.steps;
@@ -603,7 +609,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const statuses: Record<string, 'done' | 'skipped'> = {};
 
     this.#pendingRerun = null;
-    this.state.interactiveMode = interactiveMode;
+    this.state.interruptMode = interruptMode;
     for (const id of keep) {
       outputs[id] = Orchestrator.readArtifact(this.#store.path(states[id].artifact!));
       statuses[id] = states[id].status as 'done' | 'skipped';
@@ -710,7 +716,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const parts = [
       `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
       'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
-      this.#interactive ? 'Work autonomously, but the user follows this run and answers questions: see "Asking the user".' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      this.#interruptible ? 'Work autonomously, but the user follows this run and answers questions: see "Asking the user".' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
       `- Target repository: \`${ this.#config.target?.repo || '-' }\` checked out at \`${ this.#targetPath }\` (your working directory)`,
       `- Run directory: \`${ this.#store.dir }\``, '',
       '## Task inputs', Orchestrator.fence(this.state.inputs), ''
@@ -734,7 +740,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         ...this.state.attachments.map((f) => `- \`${ f.name }\` (${ f.type ? `${ f.type }, ` : '' }${ formatSize(f.size) }): \`${ this.#store.path(f.path) }\``), ''
       );
     }
-    parts.push(...this.#answers('##'));
+    parts.push(...this.#answers('##'), ...ChatLog.toldTo(this.#store.dir, step.agent, '##'));
     for (const d of this.#config.inputs || []) {
       const value = this.state.inputs[d.key];
 
@@ -760,7 +766,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     parts.push(
       '## Skill', '', a.skill, '',
-      ...(this.#interactive ? Orchestrator.ASKING : []),
+      ...(this.#interruptible ? Orchestrator.ASKING : []),
       '## Output contract (mandatory)', '',
       `1. Write valid JSON to \`${ ctx.artifactPath }\`. Required fields: ${ a.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
       ...Object.entries(a.output.nonEmptyUnless || {}).map(([field, reason]) => `   \`${ field }\` must be a non-empty array, unless \`${ reason }\` explains why it is empty.`),
@@ -780,7 +786,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   // ── questions to the user ─────────────────────────────────────────────────
 
-  /** How an agent asks: told to every agent of a run in interactive mode. */
+  /** How an agent asks: told to every agent of a run in interrupt mode. */
   static readonly ASKING = [
     '## Asking the user', '',
     'When you need a decision, a preference or a fact that only the user can give, and a wrong guess would make your work',
@@ -800,8 +806,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     '- Say in your output what they decided.', ''
   ];
 
-  get #interactive(): boolean {
-    return this.state.interactiveMode === true;
+  get #interruptible(): boolean {
+    return this.state.interruptMode === true;
   }
 
   /** What the user answered so far in this run, for the prompts: a decision taken once holds for every step. */
@@ -810,7 +816,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     return answered.length ? [
       `${ heading } What the user answered during this run`, '',
-      ...answered.flatMap((q) => [`- **${ this.state.steps[q.step]?.title || q.step } asked:** ${ q.question.replace(/\n/g, '\n  ') }`, `  **Answer:** ${ q.answer!.replace(/\n/g, '\n  ') }`]), ''
+      ...answered.flatMap((q) => [`- **${ this.state.steps[q.step]?.title || q.step } asked:** ${ q.question.replace(/\n/g, '\n  ') }`, `  **Answer:** ${ q.answer!.replace(/\n/g, '\n  ') }`, ...ChatLog.files(this.#store.dir, q).map((f) => `  - ${ f }`)]), ''
     ] : [];
   }
 
@@ -819,7 +825,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * of whatever waits for the user. Polled while the run executes: any process may write either file.
    */
   #syncQuestions(): void {
-    if (!this.#interactive) {
+    if (!this.#interruptible) {
       return;
     }
     const known = this.state.questions ||= [];
@@ -862,6 +868,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       Object.assign(q, {
         status:     reply.dismissed ? 'dismissed' : 'answered',
         answer:     reply.answer,
+        ...(reply.attachments ? { attachments: reply.attachments } : {}),
         answeredAt: reply.at
       });
       this.#emit('step.answer', {
@@ -999,7 +1006,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         cwd:      this.#targetPath,
         runDir:   this.#store.dir,
         toolsDir: Orchestrator.toolsDir(this.#config),
-        ...(this.#interactive ? {
+        ...(this.#interruptible ? {
           questions: {
             dir: this.#questions.dir,
             asker

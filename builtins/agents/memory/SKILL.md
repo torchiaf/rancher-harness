@@ -75,6 +75,13 @@ The document is not a log of the runs: most runs teach nothing new, and then the
   other sections – become one bullet with the general rule; drop the examples that add nothing to it.
 - Keep the document's size stable: when you add a bullet, look for one to merge or drop.
 
+## When the user writes to you
+
+The user can write to you directly, during the run or after it. What they tell you to remember, change or forget is
+decided: it needs no other evidence, and the limit of new bullets per run does not apply. Write it as they mean it, in
+the section where it belongs, merged with a bullet that already covers it; remove what it contradicts. When they only
+ask something (what you keep, why), answer and leave the document as it is.
+
 ## What to leave out
 
 - Lists of files or paths, run ids, step-by-step narration, summaries of what the run did.

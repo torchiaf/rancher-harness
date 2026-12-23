@@ -1,5 +1,6 @@
 {
-  "$comment": "The engine's built-in steps: agents of the harness itself (agents/<name>/agent.json + SKILL.md, like a configuration's), run by every pipeline. `phase` – when: `after`, once the pipeline has ended (passed or failed; again after each rerun pass). `state` – a document the step keeps across runs: its agent edits it in place, the engine saves it. `shares` – who else gets that document: `steps`, every step of the pipeline, in its prompt, below `shareNote` (how to read it). They never change the run's result.",
+  "$comment": "The engine's built-in steps: agents of the harness itself (agents/<name>/agent.json + SKILL.md, like a configuration's), run by every pipeline. `phase` – when: `after`, once the pipeline has ended (passed or failed; again after each rerun pass). `state` – a document the step keeps across runs: its agent edits it in place, the engine saves it. `shares` – who else gets that document: `steps`, every step of the pipeline, in its prompt, below `shareNote` (how to read it). They never change the run's result. `chat` – the agent that replies in the chat of a run when the user tags none.",
+  "chat": "harness",
   "steps": [
     {
       "id": "memory",

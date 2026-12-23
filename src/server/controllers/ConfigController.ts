@@ -28,7 +28,7 @@ export class ConfigController {
   /** What a caller needs to start a run: the steps, what each agent does, the run inputs and the defaults. */
   summary() {
     const {
-      agents, workspaces: _w, interactiveMode: _i, ...rest
+      agents, workspaces: _w, interruptMode: _i, ...rest
     } = this.describe();
 
     return {
@@ -62,8 +62,8 @@ export class ConfigController {
         ...config.limits,
         maxIterations: defaults.maxIterations
       },
-      // Whether agents may ask the user questions while they run; a run overrides it with `interactiveMode`.
-      interactiveMode: defaults.interactiveMode,
+      // Whether agents may ask the user questions while they run; a run overrides it with `interruptMode`.
+      interruptMode: defaults.interruptMode,
       steps:           config.steps,
       loop:            config.loop,
       inputs:          config.inputs || [],

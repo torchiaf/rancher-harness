@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import ChatConsole, { type ChatAgent, type ChatDraft } from './ChatConsole.vue';
+import ContextTag from './ContextTag.vue';
+import { toInput } from '../attachments.ts';
 import {
-  api, isLive, markdown, openQuestions, stepOf, type RunQuestion, type RunState
+  agentOf, api, markdown, openQuestions, stepOf, type ChatMessage, type RunAttachment, type RunQuestion, type RunState
 } from '../api.ts';
 
-/** The chat with the agents of a run: what they ask, and the user's replies. `icons`: by step id. */
-const props = defineProps<{ run: RunState; icons: Record<string, string | undefined> }>();
+/**
+ * The chat of a run: the user asks the harness or one of the agents, and the agents ask the user (`run.questions`).
+ * `icons`: by step id.
+ */
+const props = defineProps<{ run: RunState; messages: ChatMessage[]; icons: Record<string, string | undefined> }>();
 
 defineEmits<{ close: [] }>();
 
@@ -13,44 +19,73 @@ const WIDTH_KEY = 'rancher-harness-chat-width';
 const panel = ref<HTMLElement | null>(null);
 /** Width in px, kept in the browser; the CSS holds it within its limits. */
 const width = ref(Number(localStorage.getItem(WIDTH_KEY)) || 380);
-
-const draft = ref('');
-const picked = ref('');
 const error = ref('');
-/** Replies on their way to the agent, by question id ('' = left to the agent). */
-const sent = ref<Record<string, string>>({});
 
-const questions = computed(() => props.run.questions || []);
-const waiting = computed(() => openQuestions(props.run).filter((q) => !(q.id in sent.value)));
-/** The question the console replies to: the one the user clicked, otherwise the oldest. */
-const current = computed(() => waiting.value.find((q) => q.id === picked.value) || waiting.value[0]);
-const status = computed(() => {
-  if (current.value) {
-    return `${ titleOf(current.value) } is waiting for your reply`;
-  }
+/** One bubble. `agent`: who speaks, or whom the user speaks to ('' is the harness). */
+interface Entry {
+  key: string;
+  at: string;
+  mine: boolean;
+  agent: string;
+  text: string;
+  files?: RunAttachment[];
+  question?: RunQuestion;
+  reply?: ChatMessage;
+}
 
-  return isLive(props.run) ? 'The agents are working' : `The run is over (${ props.run.status })`;
-});
+const steps = computed(() => [...Object.values(props.run.steps), ...Object.values(props.run.builtins || {})]);
+const agents = computed<ChatAgent[]>(() => [...new Map(steps.value.map((s) => [agentOf(s), {
+  id:    agentOf(s),
+  title: s.title,
+  icon:  props.icons[s.id] || 'gear'
+}])).values()]);
+const agentById = computed(() => new Map(agents.value.map((a) => [a.id, a])));
 
-const titleOf = (q: RunQuestion) => stepOf(props.run, q.step)?.title || q.step;
-const answerOf = (q: RunQuestion) => q.answer || sent.value[q.id];
-const noteOf = (q: RunQuestion) => {
-  if (q.status === 'dismissed' || sent.value[q.id] === '') {
-    return 'You left the decision to the agent';
-  }
+const askerOf = (q: RunQuestion) => agentOf(stepOf(props.run, q.step)) || q.step;
+/** The question that waits for the user, the oldest first: the next message is its answer. */
+const waiting = computed<RunQuestion | undefined>(() => openQuestions(props.run)[0]);
 
-  return q.status === 'closed' ? 'The agent stopped waiting before a reply came' : '';
-};
+const entries = computed<Entry[]>(() => [
+  ...(props.run.questions || []).flatMap((q): Entry[] => [{
+    key:      q.id,
+    at:       q.askedAt,
+    mine:     false,
+    agent:    askerOf(q),
+    text:     q.question,
+    question: q
+  }, ...(q.answer ? [{
+    key:   `${ q.id }-answer`,
+    at:    q.answeredAt!,
+    mine:  true,
+    agent: askerOf(q),
+    text:  q.answer,
+    files: q.attachments
+  }] : [])]),
+  ...props.messages.map((m): Entry => ({
+    key:   m.id,
+    at:    m.at,
+    mine:  m.role === 'user',
+    agent: m.agent || '',
+    text:  m.text,
+    files: m.attachments,
+    reply: m.role === 'agent' ? m : undefined
+  }))
+].sort((a, b) => a.at.localeCompare(b.at)));
+
+const noteOf = (q: RunQuestion) => ({
+  dismissed: 'You left the decision to the agent',
+  closed:    'The agent stopped waiting before a reply came'
+}[q.status as string]);
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], {
   hour:   '2-digit',
   minute: '2-digit'
 });
 
 /** Each agent keeps its colour through the run: the theme's primary with the hue turned by its place in the pipeline. */
-function colorOf(q: RunQuestion): Record<string, string> {
-  const steps = [...Object.keys(props.run.steps), ...Object.keys(props.run.builtins || {})];
+function colorOf(agent: string): Record<string, string> {
+  const i = agents.value.findIndex((a) => a.id === agent);
 
-  return { '--agent': `oklch(from var(--primary) l c calc(h + ${ Math.round(steps.indexOf(q.step) * 360 / steps.length) }))` };
+  return i < 0 ? { '--agent': 'var(--muted)' } : { '--agent': `oklch(from var(--primary) l c calc(h + ${ Math.round(i * 360 / agents.value.length) }))` };
 }
 
 function resize(px: number): void {
@@ -68,28 +103,24 @@ function drag(e: PointerEvent): void {
   }
 }
 
-async function reply(q: RunQuestion, answer: string): Promise<void> {
-  error.value = '';
-  sent.value[q.id] = answer;
-  try {
-    await api.answerQuestion(props.run.id, q.id, answer);
-  } catch (e) {
-    delete sent.value[q.id];
-    error.value = (e as Error).message;
+async function send(draft: ChatDraft): Promise<void> {
+  if (waiting.value) {
+    await api.answerQuestion(props.run.id, waiting.value.id, draft.text, toInput(draft.files));
+  } else {
+    await api.sendChat(props.run.id, {
+      text:        draft.text,
+      agent:       draft.agent || undefined,
+      attachments: toInput(draft.files)
+    });
   }
 }
 
-async function send(): Promise<void> {
-  const q = current.value;
-  const text = draft.value.trim();
-
-  if (!q || !text) {
-    return;
-  }
-  draft.value = '';
-  await reply(q, text);
-  if (error.value) {
-    draft.value ||= text;
+async function attempt(action: Promise<unknown>): Promise<void> {
+  error.value = '';
+  try {
+    await action;
+  } catch (e) {
+    error.value = (e as Error).message;
   }
 }
 </script>
@@ -99,7 +130,7 @@ async function send(): Promise<void> {
     ref="panel"
     class="chat"
     :style="{ '--chat-width': `${ width }px` }"
-    aria-label="Chat with the agents"
+    aria-label="Chat"
     data-testid="chat"
   >
     <div
@@ -136,123 +167,166 @@ async function send(): Promise<void> {
         aria-live="polite"
       >
         <p
-          v-if="!questions.length"
+          v-if="!entries.length"
           class="hint text-muted"
         >
-          When an agent needs to know something, it asks here and waits for your reply.
+          Ask the harness anything about this run: why something failed, why an agent did something, whether one is stuck.
+          Type <b>#</b> to ask one agent instead.
         </p>
         <template
-          v-for="q in questions"
-          :key="q.id"
+          v-for="e in entries"
+          :key="e.key"
         >
           <div
             class="message"
-            :style="colorOf(q)"
-            :data-testid="`question-${ q.id }`"
+            :class="{ user: e.mine }"
+            :style="e.mine ? undefined : colorOf(e.agent)"
+            :data-testid="e.question ? `question-${ e.key }` : `message-${ e.key }`"
           >
-            <span class="avatar"><i :class="`icon-${ icons[q.step] || 'gear' }`" /></span>
+            <span class="avatar">
+              <i
+                v-if="e.mine"
+                class="icon-user"
+              />
+              <i
+                v-else-if="e.agent"
+                :class="`icon-${ agentById.get(e.agent)?.icon || 'gear' }`"
+              />
+              <template v-else>
+                <img
+                  class="logo-light"
+                  :src="'assets/rancher-cow-light.svg'"
+                  alt=""
+                >
+                <img
+                  class="logo-dark"
+                  :src="'assets/rancher-cow-dark.svg'"
+                  alt=""
+                >
+              </template>
+            </span>
             <div class="content">
-              <!-- eslint-disable vue/no-v-html -- markdown() escapes the question before adding its tags -->
-              <div
-                class="bubble"
-                :class="{ picked: waiting.length > 1 && q.id === current?.id }"
-                @click="picked = q.id"
-              >
-                <span class="author">{{ titleOf(q) }}</span>
+              <div class="bubble">
+                <span
+                  v-if="!e.mine"
+                  class="author"
+                >{{ e.agent ? agentById.get(e.agent)?.title || e.agent : 'Harness' }}</span>
                 <div
+                  v-if="e.mine && (e.agent || e.files?.length)"
+                  class="tags"
+                >
+                  <ContextTag
+                    v-if="e.agent"
+                    type="agent"
+                    :label="e.agent"
+                  />
+                  <ContextTag
+                    v-for="f in e.files"
+                    :key="f.path"
+                    type="file"
+                    :label="f.name"
+                  />
+                </div>
+                <div
+                  v-if="e.mine"
+                  class="text plain"
+                >
+                  {{ e.text }}
+                </div>
+                <!-- eslint-disable vue/no-v-html -- markdown() escapes the text before adding its tags -->
+                <div
+                  v-else-if="e.text"
                   class="text"
-                  v-html="markdown(q.question)"
+                  v-html="markdown(e.text)"
                 />
-                <ul v-if="q.options?.length">
+                <!-- eslint-enable vue/no-v-html -->
+                <div
+                  v-if="e.reply?.status === 'pending'"
+                  class="pending text-muted"
+                >
+                  <i class="icon-spinner" /> Looking into it…
+                  <button
+                    type="button"
+                    class="link"
+                    data-testid="chat-stop"
+                    @click="attempt(api.stopReply(run.id, e.key))"
+                  >
+                    Stop
+                  </button>
+                </div>
+                <div
+                  v-else-if="e.reply?.status === 'stopped'"
+                  class="text-muted"
+                >
+                  Stopped
+                </div>
+                <div
+                  v-if="e.reply?.error"
+                  class="failed"
+                >
+                  <i class="icon-error" /> {{ e.text ? '' : 'No reply: ' }}{{ e.reply.error }}
+                </div>
+                <div
+                  v-if="e.reply?.note"
+                  class="saved"
+                >
+                  <i class="icon-checkmark" /> {{ e.reply.note }}
+                </div>
+                <ul v-if="e.question?.options?.length">
                   <li
-                    v-for="o in q.options"
+                    v-for="o in e.question.options"
                     :key="o"
                   >
                     <button
                       type="button"
                       class="option"
-                      :disabled="!waiting.includes(q)"
-                      @click="reply(q, o)"
+                      :disabled="e.question.status !== 'open'"
+                      @click="attempt(api.answerQuestion(run.id, e.key, o))"
                     >
                       {{ o }}
                     </button>
                   </li>
                 </ul>
               </div>
-              <!-- eslint-enable vue/no-v-html -->
-              <span class="time">{{ time(q.askedAt) }}</span>
-            </div>
-          </div>
-          <div
-            v-if="answerOf(q)"
-            class="message user"
-          >
-            <span class="avatar"><i class="icon-user" /></span>
-            <div class="content">
-              <div class="bubble">
-                <div class="text plain">
-                  {{ answerOf(q) }}
-                </div>
-              </div>
-              <span class="time">{{ time(q.answeredAt || new Date().toISOString()) }}</span>
+              <span class="time">{{ time(e.at) }}</span>
             </div>
           </div>
           <p
-            v-else-if="noteOf(q)"
+            v-if="e.question && noteOf(e.question)"
             class="note text-muted"
           >
-            {{ noteOf(q) }}
+            {{ noteOf(e.question) }}
           </p>
         </template>
       </div>
     </div>
 
-    <div class="console">
+    <div class="bottom">
       <div
         v-if="error"
         class="banner error"
       >
         <i class="icon-error" /> {{ error }}
       </div>
-      <div class="status text-muted">
-        <span data-testid="chat-status"><i
-          v-if="!current && isLive(run)"
-          class="icon-spinner"
-        /> {{ status }}</span>
+      <div
+        v-if="waiting"
+        class="status text-muted"
+      >
+        <span data-testid="chat-status">{{ agentById.get(askerOf(waiting))?.title }} is waiting for your reply</span>
         <button
-          v-if="current"
           type="button"
-          class="decide"
+          class="link"
           data-testid="chat-dismiss"
-          @click="reply(current, '')"
+          @click="attempt(api.answerQuestion(run.id, waiting.id, ''))"
         >
           Let the agent decide
         </button>
       </div>
-      <form
-        class="input"
-        @submit.prevent="send"
-      >
-        <textarea
-          v-model="draft"
-          rows="1"
-          :placeholder="current ? `Reply to ${ titleOf(current) }` : 'No agent is asking anything'"
-          :disabled="!current"
-          aria-label="Reply"
-          data-testid="chat-input"
-          @keydown.enter.exact="(e) => { if (!e.isComposing) { e.preventDefault(); send(); } }"
-        />
-        <button
-          type="submit"
-          class="btn role-primary send"
-          :disabled="!current || !draft.trim()"
-          aria-label="Send"
-          title="Send"
-          data-testid="chat-send"
-        >
-          <i class="icon-send" />
-        </button>
-      </form>
+      <ChatConsole
+        :agents="agents"
+        :waiting="waiting && askerOf(waiting)"
+        :send="send"
+      />
     </div>
   </aside>
 </template>
@@ -368,6 +442,37 @@ async function send(): Promise<void> {
     font-size: 16px;
   }
 
+  .avatar img {
+    width: 20px;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .pending {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .failed,
+  .saved {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  .failed {
+    color: var(--error);
+  }
+
+  .saved {
+    color: var(--success);
+  }
+
   .content {
     min-width: 0;
     display: flex;
@@ -389,10 +494,6 @@ async function send(): Promise<void> {
     background: color-mix(in srgb, var(--agent) 12%, var(--body-bg));
     line-height: 21px;
     overflow-wrap: anywhere;
-  }
-
-  .bubble.picked {
-    box-shadow: 0 0 0 1px var(--agent);
   }
 
   .user .bubble {
@@ -422,8 +523,13 @@ async function send(): Promise<void> {
     margin: 0 0 8px;
   }
 
+  .text :deep(.nested) {
+    padding-left: 16px;
+  }
+
   .text :deep(h2) {
-    font-size: 16px;
+    margin: 8px 0 4px;
+    font-size: 15px;
   }
 
   .text :deep(pre) {
@@ -469,7 +575,7 @@ async function send(): Promise<void> {
     font-size: 0.75rem;
   }
 
-  .console {
+  .bottom {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -483,7 +589,7 @@ async function send(): Promise<void> {
     font-size: 12px;
   }
 
-  .decide {
+  .link {
     flex-shrink: 0;
     padding: 0;
     border: 0;
@@ -493,48 +599,13 @@ async function send(): Promise<void> {
     cursor: pointer;
   }
 
-  .decide:hover {
+  .link:hover {
     text-decoration: underline;
-  }
-
-  .input {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--input-border);
-    border-radius: 8px;
-    background: var(--input-bg);
-  }
-
-  .input:focus-within {
-    border-color: var(--primary);
-  }
-
-  textarea {
-    flex: 1;
-    min-width: 0;
-    max-height: 200px;
-    padding: 4px;
-    border: 0;
-    outline: 0;
-    resize: none;
-    background: none;
-    color: var(--input-text);
-    font: inherit;
-    font-size: 1rem;
-    field-sizing: content;
-  }
-
-  .btn.send {
-    width: 32px;
-    min-height: 32px;
-    padding: 0;
   }
 
   .close:focus-visible,
   .option:focus-visible,
-  .decide:focus-visible {
+  .link:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
   }

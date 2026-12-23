@@ -3,9 +3,11 @@ import type {
 } from '../../src/types.ts';
 
 export type {
-  AttachmentInput, ConnectionResult, EnvView, RunAttachment, RunEvent, RunQuestion, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
+  AttachmentInput, ChatMessage, ConnectionResult, EnvView, RunAttachment, RunEvent, RunQuestion, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
 } from '../../src/types.ts';
-import type { ConnectionResult, McpServerView, SettingsUpdate, SettingsView } from '../../src/types.ts';
+import type {
+  ChatMessage, ConnectionResult, McpServerView, SettingsUpdate, SettingsView
+} from '../../src/types.ts';
 
 export type { McpServerView } from '../../src/types.ts';
 
@@ -15,7 +17,7 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' |
   /** Each run gets its own checkout (a cluster deployment): the target path is not chosen per run. */
   workspaces?: boolean;
   /** Whether the agents may ask the user questions while they run, by default. */
-  interactiveMode: boolean;
+  interruptMode: boolean;
   /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
   enabled?: Record<string, boolean>;
   /** The engine's built-in steps (the harness's builtins/), run by every pipeline; their agents are in `agents` (`builtin`). */
@@ -31,7 +33,7 @@ export interface NewRunRequest {
   enabled?: Record<string, boolean>;
   runner?: string;
   maxIterations?: number;
-  interactiveMode?: boolean;
+  interruptMode?: boolean;
   target?: string;
 }
 
@@ -76,7 +78,13 @@ export const api = {
     ...(attachments?.length ? { attachments } : {})
   }),
   /** An empty answer leaves the decision to the agent. */
-  answerQuestion:   (id: string, question: string, answer: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/questions/${ encodeURIComponent(question) }`, answer ? { answer } : { dismiss: true }),
+  answerQuestion:   (id: string, question: string, answer: string, attachments?: AttachmentInput[]) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/questions/${ encodeURIComponent(question) }`, answer ? {
+    answer,
+    attachments
+  } : { dismiss: true }),
+  /** Without an agent, the harness replies. */
+  sendChat:         (id: string, message: { text: string; agent?: string; attachments?: AttachmentInput[] }) => post<ChatMessage>(`api/runs/${ encodeURIComponent(id) }/chat`, message),
+  stopReply:        (id: string, message: string) => post<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }/chat/${ encodeURIComponent(message) }/stop`, {}),
   deleteRun:        (id: string, force = false) => request<{ ok: boolean }>(`api/runs/${ encodeURIComponent(id) }${ force ? '?force=1' : '' }`, { method: 'DELETE' }),
   eventsUrl:        (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
   settings:         () => request<SettingsView>('api/settings'),
@@ -303,7 +311,10 @@ export function escapeHtml(value: unknown): string {
 
 /** Tiny markdown renderer for SUMMARY.md and the chat (headings, bold, code, lists, tables). Input is HTML-escaped first. */
 export function markdown(md: string): string {
-  const inline = (s: string) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+  // Links only to web pages; what is between backticks stays as it is.
+  const inline = (s: string) => s.split(/(`[^`]+`)/).map((part) => (part.length > 2 && part.startsWith('`') && part.endsWith('`') ? `<code>${ escapeHtml(part.slice(1, -1)) }</code>` : escapeHtml(part)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>'))).join('');
   const out: string[] = [];
   let table: string[][] = [];
   let fence: string[] | null = null;
@@ -335,10 +346,13 @@ export function markdown(md: string): string {
       continue;
     }
     flush();
-    if (line.startsWith('# ')) {
-      out.push(`<h2>${ inline(line.slice(2)) }</h2>`);
-    } else if (line.startsWith('- ')) {
-      out.push(`<div>• ${ inline(line.slice(2)) }</div>`);
+    const heading = line.match(/^#{1,6} (.*)/);
+    const item = line.match(/^(\s*)(?:[-*]|(\d+\.)) (.*)/);
+
+    if (heading) {
+      out.push(`<h2>${ inline(heading[1]) }</h2>`);
+    } else if (item) {
+      out.push(`<div${ item[1] ? ' class="nested"' : '' }>${ item[2] || '•' } ${ inline(item[3]) }</div>`);
     } else if (line.trim()) {
       out.push(`<p>${ inline(line) }</p>`);
     }

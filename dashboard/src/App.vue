@@ -26,7 +26,9 @@ const { restart: pendingRestart, down } = useServerStatus();
 const {
   view, runId, openRun, openRuns, openPipeline, openAgents, openState, openSettings
 } = useRoute();
-const { run, events, logs } = useRunStream(runId);
+const {
+  run, events, logs, chat
+} = useRunStream(runId);
 
 const config = ref<DashboardConfig | null>(null);
 const runs = ref<RunState[]>([]);
@@ -74,14 +76,17 @@ const activeStep = computed(() => {
 });
 const icons = computed(() => Object.fromEntries((config.value?.agents || []).map((a) => [a.name, a.rancherIcon])));
 
-// The chat belongs to the open run, in interactive mode.
-const hasChat = computed(() => view.value === 'runs' && !!config.value && run.value?.interactiveMode === true);
-// It opens by itself for each run and each question: closing it only holds until the agents ask something else.
-const chatMoment = computed(() => `${ run.value?.id }:${ run.value?.questions?.length || 0 }`);
-const chatClosedAt = ref('');
-const chatOpen = computed(() => chatClosedAt.value !== chatMoment.value);
+// Every run has its chat, next to it.
+const hasChat = computed(() => view.value === 'runs' && !!config.value && !!run.value);
+// It stays open or closed as the user left it, but a new question of an agent opens it: `chatClosed` is the last question
+// there was when it was closed ('none' without one), empty while it is open. A small window starts with it closed.
+const CHAT_KEY = 'rancher-harness-chat-closed';
+const chatClosed = ref(localStorage.getItem(CHAT_KEY) ?? (window.innerWidth > 1200 ? '' : 'none'));
+const lastQuestion = computed(() => run.value?.questions?.at(-1)?.id || 'none');
+const chatOpen = computed(() => !chatClosed.value || (lastQuestion.value !== 'none' && lastQuestion.value !== chatClosed.value));
 const toggleChat = () => {
-  chatClosedAt.value = chatOpen.value ? chatMoment.value : '';
+  chatClosed.value = chatOpen.value ? lastQuestion.value : '';
+  localStorage.setItem(CHAT_KEY, chatClosed.value);
 };
 const stepIcons = computed(() => Object.fromEntries([...Object.values(run.value?.steps || {}), ...Object.values(run.value?.builtins || {})]
   .map((s) => [s.id, s.builtin ? s.icon : icons.value[agentOf(s)]])));
@@ -420,6 +425,7 @@ function centerPanel(e: MouseEvent): void {
       :key="run.id"
       class="chat-panel"
       :run="run"
+      :messages="chat"
       :icons="stepIcons"
       @close="toggleChat"
     />

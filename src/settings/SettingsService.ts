@@ -15,7 +15,7 @@ export interface RunDefaults {
   runner: string;
   target: string;
   maxIterations: number;
-  interactiveMode: boolean;
+  interruptMode: boolean;
 }
 
 /**
@@ -141,7 +141,7 @@ export class SettingsService {
         defaultRunner:   settings.defaultRunner,
         target:          settings.target,
         maxIterations:   settings.maxIterations,
-        interactiveMode:    settings.interactiveMode,
+        interruptMode:    settings.interruptMode,
         runners:         settings.runners || {}
       },
       env:            fields,
@@ -169,7 +169,7 @@ export class SettingsService {
   /** Merges an update: string = set, null/'' = remove, absent = keep (so secrets never need to round-trip). */
   static apply(current: Settings, update: SettingsUpdate): Settings {
     const next: Settings = structuredClone(current);
-    const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations' | 'interactiveMode'>(key: K) => {
+    const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations' | 'interruptMode'>(key: K) => {
       if (!(key in update)) {
         return;
       }
@@ -185,7 +185,7 @@ export class SettingsService {
     scalar('defaultRunner');
     scalar('target');
     scalar('maxIterations');
-    scalar('interactiveMode');
+    scalar('interruptMode');
     for (const [name, r] of Object.entries(update.runners || {})) {
       const merged: RunnerSettings = {
         ...next.runners?.[name],
@@ -234,8 +234,8 @@ export class SettingsService {
     if (settings.maxIterations !== undefined && !(Number.isInteger(settings.maxIterations) && settings.maxIterations >= 1 && settings.maxIterations <= 10)) {
       errors.push('maxIterations must be an integer between 1 and 10');
     }
-    if (settings.interactiveMode !== undefined && typeof settings.interactiveMode !== 'boolean') {
-      errors.push('interactiveMode must be true or false');
+    if (settings.interruptMode !== undefined && typeof settings.interruptMode !== 'boolean') {
+      errors.push('interruptMode must be true or false');
     }
     if (settings.target !== undefined && typeof settings.target !== 'string') {
       errors.push('target must be a string');
@@ -274,7 +274,7 @@ export class SettingsService {
       runner:          settings.defaultRunner && config.runners[settings.defaultRunner] ? settings.defaultRunner : config.runner,
       target:          settings.target || process.env.RANCHER_HARNESS_TARGET || config.target?.path || '.',
       maxIterations:   settings.maxIterations ?? config.limits?.maxIterations ?? 3,
-      interactiveMode:    settings.interactiveMode ?? false
+      interruptMode:    settings.interruptMode ?? false
     };
   }
 

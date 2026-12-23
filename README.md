@@ -166,7 +166,7 @@ configuration's agents everywhere:
 - **Reserved**: a configuration may not use their step ids and agent names.
 
 A built-in is configuration only: the engine has no code for any of them. Besides `id`, `agent` and `phase`, a step of
-`builtins.json` can declare:
+`builtins.json` can declare (its `chat` names the built-in agent that replies in the [chat](#chat)):
 
 - `state` – a document kept across runs (e.g. `MEMORY.md`). Before the agent starts, the engine puts the current one in
   the run's folder (`builtins/<step>/<file>`) and tells the agent to update it in place; when the agent succeeds, the
@@ -269,7 +269,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
 | `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
-| `interactiveMode` | `false` (default): the agents never ask you anything. `true`: they can (see [Interactive Mode](#interactive-mode)). A run can override it. |
+| `interruptMode` | `false` (default): the agents never ask you anything. `true`: they can (see [Interrupt Mode](#interrupt-mode)). A run can override it. |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.
@@ -293,13 +293,13 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 | `npm run harness:run -- --issue <url> [...]` | `node src/cli.ts run …`: run the pipeline |
 | `npm run harness:runs` | list runs |
 | `npm run harness:cancel -- <run-id>` | cancel a run |
-| `npm run harness -- answer <run-id> <question-id> <answer>` | reply to an agent that asked a question (see [Interactive Mode](#interactive-mode)) |
+| `npm run harness -- answer <run-id> <question-id> <answer>` | reply to an agent that asked a question (see [Interrupt Mode](#interrupt-mode)) |
 | `npm run harness:rerun -- <run-id> --from <step> [--prompt <text>]` | restart a finished run from a step (see [Rerunning from a card](#rerunning-from-a-card)) |
 | `npm run harness:delete -- <run-id>... [--force]` / `-- --finished` | delete runs; `--force` also deletes runs still marked running (e.g. left by a crashed process), `--finished` deletes every passed/failed/cancelled run |
 | `npm run harness:list` | list agents and their skills |
 | `npm run harness:install -- --target <repo>` | install skills + agent into a repo |
 | `npm start` / `npm run dashboard` | build + start the dashboard on :4848 |
-| `npm run demo` | simulated run + dashboard (always uses the `simulate` runner); `npm run demo -- --interactive-mode` adds an example conversation in the chat (your replies are simulated too) |
+| `npm run demo` | simulated run + dashboard (always uses the `simulate` runner); `npm run demo -- --interrupt-mode` adds an example conversation in the chat (your replies are simulated too) |
 | `npm run setup` / `settings` / `settings:test` | LLM connection, see above |
 | `npm run chart:values` | `chart.values.json` for `helm install -f`: your config and settings (see [Deploying to Rancher (Helm)](#deploying-to-rancher-helm)) |
 | `npm run harness -- <any command>` | the raw CLI |
@@ -308,7 +308,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
                     [--disable <step…>] [--enable <step…>]
                     [--runner <runner>] [--target <repo-path>]
-                    [--max-iterations 3] [--interactive-mode | --no-interactive-mode] [--dashboard] [--verbose]
+                    [--max-iterations 3] [--interrupt-mode | --no-interrupt-mode] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
 node src/cli.ts runs
 node src/cli.ts answer <run-id> <question-id> [<answer>] [--dismiss]
@@ -356,7 +356,7 @@ tools/                   bundled tools any configuration's agents can list in ag
   storybook.ts           the published Rancher Storybook: search components, stories, args, import paths
   browser-sidecar.ts     runs a command in the chart's browser sidecar ($BROWSER_SIDECAR_URL)
   screen-record.ts       records a browser page over CDP ($BROWSER_CDP_URL) into an animated GIF and a .webm
-  ask-user.ts            asks the user a question and waits for the answer (given to every agent of a run in interactive mode)
+  ask-user.ts            asks the user a question and waits for the answer (given to every agent of a run in interrupt mode)
   deploy-rancher.sh      a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally)
 src/
   cli.ts                         entry point → cli/HarnessCli
@@ -387,6 +387,10 @@ src/
   settings/SettingsStore.ts      where settings and MCP OAuth tokens are kept: a local file, or the Kubernetes API
   kubernetes/KubernetesClient.ts minimal in-cluster API client (get/patch the settings ConfigMap and Secret)
   settings/AgentScope.ts         which variables and MCP servers each agent receives (least privilege)
+  chat/
+    ChatService.ts               the chat of each run: starts the agent that replies, saves what a built-in agent changed
+    ChatPrompt.ts                the prompt of a reply: the message, the run, where every file is
+    ChatLog.ts                   the messages (chat/messages.json of the run), and what an agent was told in them
   storage/
     RunStore.ts                  writes one run folder (.runs/<id>/…)
     RunRepository.ts             lists/reads/cancels/deletes runs, path-traversal safe
@@ -395,7 +399,7 @@ src/
     DashboardServer.ts           app assembly (/api, /api/v1, /mcp), listen/close, static Vue app
     McpEndpoint.ts               /mcp: the x-mcp-tool operations of openapi.yaml as MCP tools, calling the REST API
     controllers/                 ConfigController, SettingsController, RunsController, McpController, StateController (one Router each)
-    RunEventStream.ts            Server-Sent Events: tails events.jsonl + state.json
+    RunEventStream.ts            Server-Sent Events: tails events.jsonl + state.json + the chat
     middleware.ts                localhost-only, JSON-only POST/PUT, no-store, JSON errors
     HttpError.ts
   cli/
@@ -454,15 +458,36 @@ After retries run out, an optional step is marked skipped and a required step fa
 
 To remove an agent, delete its step from the config (and from other steps' `dependsOn` and from `loop`). Validation reports any dangling reference. The folder itself can stay.
 
-## Interactive Mode
+## Chat
 
-Interactive Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in
-the New-run form (for one run), in Settings (the default for every run), or with `--interactive-mode` in the CLI – and
+Every run has a chat at the right of its page, while it runs and after it ended. **Chat** in the header opens and closes
+it; drag its left edge to resize it.
+
+- **Ask the harness** anything about the run – "why did this fail?", "why did you do that?", "is the tester stuck?". It
+  reads the run's logs, prompts, artifacts and files, the code, the configuration and the other runs. It is told to only
+  explain, and to change nothing.
+- **Tag an agent** to write to that one only: type `#` and the first letters of its id, or **+** → *Tag an agent*. A
+  message has at most one tag, and only that agent replies. The reply comes from a new session of the agent, which reads
+  its own prompts, logs and results: an agent at work cannot be reached. What you write also goes into its prompt
+  in its next iterations and reruns of the run ("do not use watchers").
+- **Built-in agents** too: tell `#memory` what to remember, change or forget, and it updates the document it keeps.
+- **Attach files** with **+**, or paste them with Ctrl+V (up to 10, 5 MB each).
+- While an agent waits for your reply ([Interrupt Mode](#interrupt-mode)), its tag is fixed: answer it first.
+
+Every message starts an agent with the run's runner, so it uses tokens and takes a while; **Stop** ends it. An agent has
+its own settings and MCP servers only, as in a run; the harness has none. The chat is part of the dashboard, not of the
+[API for other agents](#api-for-other-agents-rest--mcp). Its messages, and the prompt and log of each reply, are in the
+run's folder (`chat/`).
+
+## Interrupt Mode
+
+Interrupt Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in
+the New-run form (for one run), in Settings (the default for every run), or with `--interrupt-mode` in the CLI – and
 the agents can ask you a question when only you can answer it.
 
-- The question appears in the **chat** at the right of the run, with the agent's avatar and colour. Click one of the
+- The question appears in the run's [chat](#chat), with the agent's avatar and colour. Click one of the
   suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; the chat
-  opens by itself for each question. **Chat** in the header opens and closes it; drag its left edge to resize it.
+  opens by itself for each question.
 - The agent waits for your reply, and no later step starts meanwhile. A step that was already running in parallel
   finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
 - Your answers also go to the steps that run afterwards, and to the Memory agent.
@@ -472,7 +497,7 @@ the agents can ask you a question when only you can answer it.
   built-in agents.
 
 Any agent of any configuration can ask: the harness tells it how in its prompt, so its `SKILL.md` needs nothing. API of
-the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>" }` or `{ "dismiss": true }` (409 when
+the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
 the agent is no longer waiting).
 
 ## Rerunning from a card
@@ -554,7 +579,7 @@ is the harness's built-in offline runner. The runners of [rancher-ai-ui-harness-
 |---|---|
 | `copilot` | `copilot -p <prompt> --allow-all-tools --allow-all-paths --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts: `--allow-all-paths` lets commands use any path (newer CLIs otherwise refuse e.g. `2>/dev/null`), and `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Credentials and MCP servers](#credentials-and-mcp-servers)). |
 | `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
-| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. In [Interactive Mode](#interactive-mode) the loop target asks two example questions and, unless you reply first, answers them in your place after a few seconds. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
+| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. In [Interrupt Mode](#interrupt-mode) the loop target asks two example questions and, unless you reply first, answers them in your place after a few seconds. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
 
 If your CLI version takes the model differently, change `modelArgs` for that runner in the config's `harness.config.json` (for example `["--model", "{model}"]`). Check with `copilot --help` or `claude --help`.
 

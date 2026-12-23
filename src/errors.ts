@@ -55,3 +55,6 @@ export class SettingsError extends Error {
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+/** A chat message that cannot be sent now, or not to that agent. */
+export class ChatRejected extends Error {}

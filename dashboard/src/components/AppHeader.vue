@@ -93,7 +93,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
         :class="{ active: chat.open }"
         :aria-pressed="chat.open"
         :aria-label="chat.waiting ? `Chat, ${ chat.waiting } waiting for your reply` : 'Chat'"
-        :title="chat.open ? 'Close the chat' : 'Open the chat with the agents'"
+        :title="chat.open ? 'Close the chat' : 'Open the chat of this run'"
         data-testid="chat-toggle"
         @click="$emit('toggleChat')"
       >

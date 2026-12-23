@@ -22,7 +22,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * Offline, deterministic stand-in for real agents, so the orchestrator, the loop and the dashboard can be demoed and
  * tested without credentials. Each agent gets an artifact that satisfies its output contract (`output.required`,
  * `output.nonEmptyUnless`); the loop source fails its first `failFirst` iterations, with feedback, to exercise the loop.
- * In interactive mode, the loop target has an example conversation on its first iteration: the user's replies are
+ * In a run's chat it answers with a fixed text. In interrupt mode, the loop target has an example conversation on its first iteration: the user's replies are
  * simulated too, unless the user is faster.
  */
 export class SimulateRunner implements Runner {
@@ -37,6 +37,12 @@ export class SimulateRunner implements Runner {
   }
 
   async execute(ctx: RunnerContext): Promise<void> {
+    if (ctx.chat) {
+      await sleep((this.options.speed ?? 1) * 2000, ctx.signal);
+      fs.writeFileSync(ctx.markdownPath, `This is a **simulated reply** from \`${ ctx.agent.name }\`. A real agent would read the logs and files of the run to answer:\n\n- ${ ctx.chat.message.split('\n')[0] }\n`);
+
+      return;
+    }
     const { logs, artifact } = this.result(ctx);
     const speed = this.options.speed ?? 1;
 
@@ -70,7 +76,7 @@ export class SimulateRunner implements Runner {
     return ` – you chose "${ approach }"${ extra ? ` and said "${ extra }"` : '' }`;
   }
 
-  /** The answer: `mock` in the user's place after a moment to read the question, unless they reply first. Empty outside interactive mode. */
+  /** The answer: `mock` in the user's place after a moment to read the question, unless they reply first. Empty outside interrupt mode. */
   async #ask(ctx: RunnerContext, question: string, mock: string, options: string[] = []): Promise<string> {
     if (!ctx.questions) {
       return '';

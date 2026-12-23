@@ -54,11 +54,11 @@ function askingRunner(prompts: Record<string, string> = {}, asked: (RunnerContex
   };
 }
 
-function start(runner: Runner, limits: Partial<Limits> = {}, interactiveMode = true) {
+function start(runner: Runner, limits: Partial<Limits> = {}, interruptMode = true) {
   const manager = runManager({ runner });
   const { orchestrator, done: end } = manager.start({
     inputs,
-    interactiveMode,
+    interruptMode,
     limits: {
       retries: 0,
       ...limits
@@ -153,22 +153,22 @@ test('cancelling a run that waits for an answer stops it and closes the question
   assert.equal(manager.answer(id, final.questions![0].id, { answer: 'Red' }), 'closed');
 });
 
-test('interactive mode is off by default: agents are not told how to ask, and cannot', async() => {
+test('interrupt mode is off by default: agents are not told how to ask, and cannot', async() => {
   const prompts: Record<string, string> = {};
   const asked: (RunnerContext['questions'])[] = [];
   const manager = runManager({ runner: askingRunner(prompts, asked) });
   const final = await manager.start({ inputs }).done;
 
   assert.equal(final.status, 'passed');
-  assert.equal(final.interactiveMode, false);
+  assert.equal(final.interruptMode, false);
   assert.deepEqual(asked, [undefined]);
   assert.doesNotMatch(prompts.make, /ask-user/);
 
-  await manager.settings.update({ interactiveMode: true }, manager.config);
-  assert.equal(manager.settings.describe(manager.config).defaults.interactiveMode, true);
+  await manager.settings.update({ interruptMode: true }, manager.config);
+  assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, true);
 });
 
-test('the dashboard API starts runs in interactive mode and takes the answers; the API for other agents never does', async(t) => {
+test('the dashboard API starts runs in interrupt mode and takes the answers; the API for other agents never does', async(t) => {
   const asked: (RunnerContext['questions'])[] = [];
   const { base, runs } = await startServer(t, { runner: askingRunner({}, asked) });
   const post = (url: string, body: unknown) => fetch(`${ base }${ url }`, {
@@ -186,7 +186,7 @@ test('the dashboard API starts runs in interactive mode and takes the answers; t
   };
   const { id } = await (await post('/api/runs', {
     inputs,
-    interactiveMode: true
+    interruptMode: true
   })).json() as { id: string };
   let question = '';
 
@@ -200,28 +200,28 @@ test('the dashboard API starts runs in interactive mode and takes the answers; t
   assert.equal((await post(`/api/runs/${ id }/questions/${ question }`, { answer: 'Blue' })).status, 409);
   assert.equal((await finished(id)).steps.make.summary, 'picked Red');
 
-  await runs.settings.update({ interactiveMode: true }, runs.config);
+  await runs.settings.update({ interruptMode: true }, runs.config);
   asked.length = 0;
   assert.equal((await post('/api/v1/runs', {
     inputs,
-    interactiveMode: true
+    interruptMode: true
   })).status, 400);
   for (const body of [{ inputs }, { from: id }]) {
     const started = await (await post('/api/v1/runs', body)).json() as { id: string };
 
-    assert.equal((await finished(started.id)).interactiveMode, false);
+    assert.equal((await finished(started.id)).interruptMode, false);
   }
   assert.equal((await post(`/api/v1/runs/${ id }/rerun`, { step: 'make' })).status, 202);
   await waitFor(() => asked.length === 3);
   assert.deepEqual(asked, [undefined, undefined, undefined], 'neither the setting nor the run it starts from makes it interactive');
-  assert.equal((await finished(id)).interactiveMode, false);
+  assert.equal((await finished(id)).interruptMode, false);
 });
 
-test('in interactive mode the simulate runner plays the user too: its questions get mock answers, shown like the user\'s', async() => {
+test('in interrupt mode the simulate runner plays the user too: its questions get mock answers, shown like the user\'s', async() => {
   const final = await runManager().start({
     inputs,
     runnerName:      'simulate',
-    interactiveMode: true
+    interruptMode: true
   }).done;
 
   assert.equal(final.status, 'passed');
@@ -240,7 +240,7 @@ test('questions asked within the same millisecond keep their order', () => {
   assert.deepEqual(questions.list().sort((a, b) => a.at.localeCompare(b.at)).map((q) => q.id), ids);
 });
 
-test('ask-user.ts waits for the answer, can be resumed with `wait`, and says to decide alone when interactive mode is off', async() => {
+test('ask-user.ts waits for the answer, can be resumed with `wait`, and says to decide alone when interrupt mode is off', async() => {
   const dir = path.join(tmpDir(), 'questions');
   const ask = (args: string[], { stdin = '', env = {} }: { stdin?: string; env?: Record<string, string> } = {}) => new Promise<string>((resolve) => {
     const child = spawn(process.execPath, [path.join(import.meta.dirname, '../tools/ask-user.ts'), ...args], {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import type { RunAttachment } from '../types.ts';
 
 /** A question as the agent wrote it. `asker` identifies the attempt that asked (Orchestrator tells whose it is). */
 export interface AskedQuestion {
@@ -13,7 +14,7 @@ export interface AskedQuestion {
 }
 
 /** The user's reply: an answer, or `dismissed` – the agent decides by itself. */
-export interface QuestionReply { answer?: string; dismissed?: boolean; at: string }
+export interface QuestionReply { answer?: string; attachments?: RunAttachment[]; dismissed?: boolean; at: string }
 
 export const MAX_QUESTION_CHARS = 10_000;
 export const MAX_OPTIONS = 10;
@@ -92,10 +93,13 @@ export class Questions {
   }
 
   /** False when it already has a reply: the first one counts. */
-  answer(id: string, { answer, dismissed }: Omit<QuestionReply, 'at'>): boolean {
+  answer(id: string, { answer, attachments, dismissed }: Omit<QuestionReply, 'at'>): boolean {
     try {
       fs.writeFileSync(path.join(this.dir, `${ id }.answer.json`), JSON.stringify({
-        ...(dismissed ? { dismissed } : { answer }),
+        ...(dismissed ? { dismissed } : {
+          answer,
+          attachments
+        }),
         at: new Date().toISOString()
       } satisfies QuestionReply), { flag: 'wx' });
 

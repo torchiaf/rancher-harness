@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type { AttachmentInput } from '../api.ts';
+import { formatSize, pastedFiles, withFiles, type AttachmentDraft } from '../attachments.ts';
 
-export interface AttachmentDraft extends AttachmentInput {
-  size: number;
-}
-
-const MAX_FILES = 10;
-const MAX_BYTES = 5 * 1024 * 1024;
+export type { AttachmentDraft } from '../attachments.ts';
 
 const props = withDefaults(defineProps<{
   id: string;
@@ -31,25 +26,6 @@ const emit = defineEmits<{
 const picker = ref<HTMLInputElement | null>(null);
 const fileError = ref('');
 
-function formatSize(n: number): string {
-  return n >= 1024 * 1024 ? `${ (n / 1024 / 1024).toFixed(1) } MB` : n >= 1024 ? `${ Math.round(n / 1024) } KB` : `${ n } B`;
-}
-
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const comma = result.indexOf(',');
-
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(new Error(`failed to read ${ file.name }`));
-    reader.readAsDataURL(file);
-  });
-}
-
 async function onPick(e: Event): Promise<void> {
   const input = e.target as HTMLInputElement;
   const picked = Array.from(input.files || []);
@@ -58,59 +34,18 @@ async function onPick(e: Event): Promise<void> {
   await addFiles(picked);
 }
 
-// Ctrl+V of a file (e.g. a screenshot) attaches it; pasted text is left to the textarea.
 async function onPaste(e: ClipboardEvent): Promise<void> {
-  const files = Array.from(e.clipboardData?.files || []);
-
-  if (!files.length) {
-    return;
-  }
-  e.preventDefault();
-  const now = new Date();
-  const stamp = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join('');
-
-  // Browsers name every pasted screenshot "image.png": give each a distinct name.
-  await addFiles(files.map((f, i) => {
-    if (f.name && !/^image\.\w+$/i.test(f.name)) {
-      return f;
-    }
-    const ext = f.type.split('/')[1]?.replace('jpeg', 'jpg') || 'bin';
-
-    return new File([f], `pasted-${ stamp }${ files.length > 1 ? `-${ i + 1 }` : '' }.${ ext }`, { type: f.type });
-  }));
+  await addFiles(pastedFiles(e));
 }
 
 async function addFiles(picked: File[]): Promise<void> {
   if (!picked.length) {
     return;
   }
-  fileError.value = '';
+  const { files, error } = await withFiles(props.attachments, picked);
 
-  const next = [...props.attachments];
-
-  for (const file of picked) {
-    if (next.length >= MAX_FILES) {
-      fileError.value = `At most ${ MAX_FILES } files may be attached.`;
-      break;
-    }
-    if (file.size > MAX_BYTES) {
-      fileError.value = `"${ file.name }" exceeds the 5 MB limit.`;
-      continue;
-    }
-    try {
-      const content = await readBase64(file);
-
-      next.push({
-        name: file.name,
-        type: file.type || undefined,
-        content,
-        size: file.size
-      });
-    } catch (err) {
-      fileError.value = (err as Error).message;
-    }
-  }
-  emit('update:attachments', next);
+  fileError.value = error;
+  emit('update:attachments', files);
 }
 
 function remove(index: number): void {

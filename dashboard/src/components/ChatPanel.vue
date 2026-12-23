@@ -459,7 +459,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
 
   .pending {
@@ -512,7 +512,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
 
   .author {
     display: block;
-    margin-bottom: 4px;
+    margin-bottom: 8px;
     color: var(--muted);
   }
 

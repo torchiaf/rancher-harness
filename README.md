@@ -503,7 +503,7 @@ served over HTTPS or from localhost.
 ## Interrupt Mode
 
 Interrupt Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in
-the New-run form (for one run), in Settings (the default for every run), or with `--interrupt-mode` in the CLI – and
+the New-run form (for one run), in **Settings → Default Interrupt Mode** (for every run), or with `--interrupt-mode` in the CLI – and
 the agents can ask you a question when only you can answer it.
 
 - The question appears in the run's [chat](#chat), with the agent's avatar and colour. Click one of the

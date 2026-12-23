@@ -280,7 +280,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </div>
 
     <section
-      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Default agents', 'Interrupt Mode')"
+      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Default agents', 'Default Interrupt Mode')"
       class="box section"
     >
       <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
@@ -350,7 +350,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
         <label
           for="s-interrupt"
           data-match
-        >Interrupt Mode</label>
+        >Default Interrupt Mode</label>
         <label class="checkbox">
           <input
             id="s-interrupt"

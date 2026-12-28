@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {
-  computed, nextTick, onBeforeUnmount, onMounted, ref, watch
-} from 'vue';
+import { computed, ref, watch } from 'vue';
+import GraphZoom from './GraphZoom.vue';
 import StepNode from './StepNode.vue';
+import { edgePath, loopPath, useGraphCanvas, type Measured } from '../composables/useGraphCanvas.ts';
 import { useStored } from '../composables/useStored.ts';
 import {
   directDeps, graphLayout, openQuestions, rerunBlocker, type DashboardConfig, type RunState
@@ -16,122 +16,8 @@ interface Edge { d: string; cls: string }
 
 const canvas = ref<HTMLElement | null>(null);
 const wrap = ref<HTMLElement | null>(null);
-/** Dragging the background pans the graph: sideways its own scroll, up and down the page's (the nearest scrolling parent). */
-const pan = ref<{ x: number; y: number; left: number; top: number; scroller: HTMLElement; moved: boolean } | null>(null);
-
-function scrollParent(el: HTMLElement): HTMLElement {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) {
-      return p;
-    }
-  }
-
-  return document.scrollingElement as HTMLElement;
-}
-
-function startPan(e: PointerEvent): void {
-  const el = wrap.value;
-
-  // Only the background: cards, buttons and links keep their clicks.
-  if (!el || e.button !== 0 || (e.target as HTMLElement).closest('.node, button, a, input, select, textarea')) {
-    return;
-  }
-  const scroller = scrollParent(el);
-
-  pan.value = {
-    x:     e.clientX,
-    y:     e.clientY,
-    left:  el.scrollLeft,
-    top:   scroller.scrollTop,
-    scroller,
-    moved: false
-  };
-  el.setPointerCapture(e.pointerId);
-  e.preventDefault();
-}
-
-function movePan(e: PointerEvent): void {
-  const p = pan.value;
-
-  if (!p || !wrap.value) {
-    return;
-  }
-  p.moved ||= Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 4;
-  wrap.value.scrollLeft = p.left - (e.clientX - p.x);
-  p.scroller.scrollTop = p.top - (e.clientY - p.y);
-}
-
-function endPan(e: PointerEvent): void {
-  const el = wrap.value;
-
-  if (pan.value && el?.hasPointerCapture(e.pointerId)) {
-    el.releasePointerCapture(e.pointerId);
-  }
-  // Releasing the button after a drag still fires a click: swallow it, so the graph is not re-centred like after a
-  // real click on the background.
-  if (pan.value?.moved && el) {
-    const swallow = (c: MouseEvent) => c.stopPropagation();
-
-    el.addEventListener('click', swallow, {
-      capture: true,
-      once:    true
-    });
-    setTimeout(() => el.removeEventListener('click', swallow, { capture: true }), 0);
-  }
-  pan.value = null;
-}
-
-/** Zoom of the graph (CSS `zoom`, so its scroll area follows), kept across runs and reloads. */
-const ZOOM_MIN = 0.3;
-const ZOOM_MAX = 2;
+/** Kept across runs and reloads. */
 const zoom = useStored<number>('rancher-harness.graph-zoom', 1);
-
-function clampZoom(z: number): number {
-  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
-}
-
-/** Zooms around `anchorX` (a viewport x inside the graph; default its middle), keeping what is under it in place. */
-function setZoom(z: number, anchorX?: number): void {
-  const el = wrap.value;
-  const next = clampZoom(z);
-
-  if (next === zoom.value) {
-    return;
-  }
-  if (el) {
-    const box = el.getBoundingClientRect();
-    const x = (anchorX ?? box.left + box.width / 2) - box.left;
-    const scrollLeft = (el.scrollLeft + x) * (next / zoom.value) - x;
-
-    nextTick(() => {
-      el.scrollLeft = scrollLeft;
-    });
-  }
-  zoom.value = next;
-}
-
-/** The whole graph in the panel's width (never above 100%). */
-function fitZoom(): void {
-  const el = wrap.value;
-  const c = canvas.value;
-
-  if (!el || !c) {
-    return;
-  }
-  const style = getComputedStyle(el);
-  const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-
-  setZoom(Math.min(1, room / c.offsetWidth));
-}
-
-/** Ctrl/⌘ + wheel (and a trackpad pinch, which browsers report as one) zooms; a plain wheel still scrolls the page. */
-function onWheel(e: WheelEvent): void {
-  if (!e.ctrlKey && !e.metaKey) {
-    return;
-  }
-  e.preventDefault();
-  setZoom(zoom.value * Math.exp(-e.deltaY / 300), e.clientX);
-}
 const edges = ref<Edge[]>([]);
 /** Width of the graph's vertical scrollbar, when it has one: the actions keep the same gap from it as from the top. */
 const scrollbar = ref(0);
@@ -142,36 +28,25 @@ const size = ref({
 });
 const layout = computed(() => graphLayout(props.config.steps));
 const colOf = computed(() => Object.fromEntries(layout.value.cells.map((c) => [c.step.id, c.col])));
-/** Horizontal gap between columns (`.columns` column-gap). */
-const GAP = 56;
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
 // The engine's built-in steps (run after the pipeline), in their own column at the end.
 const builtins = computed(() => Object.values(props.run.builtins || {}));
 
-function draw(): void {
-  const el = canvas.value;
+const {
+  pan, startPan, movePan, endPan, setZoom, fitZoom, onWheel, redraw
+} = useGraphCanvas({
+  wrap,
+  canvas,
+  zoom,
+  draw
+});
 
-  if (!el) {
-    return;
-  }
-  const zoomed = el.getBoundingClientRect();
-  // Client rects are zoomed (in browsers that standardized CSS zoom), the edges are drawn inside the zoomed canvas:
-  // measure in its own units.
-  const k = zoomed.width / el.offsetWidth || 1;
-  const unzoom = (r: DOMRect) => new DOMRect(r.left / k, r.top / k, r.width / k, r.height / k);
-  const origin = unzoom(zoomed);
-  const box = (id: string) => {
-    const r = el.querySelector(`[data-step="${ id }"]`)?.getBoundingClientRect();
-
-    return r && unzoom(r);
-  };
+function draw({ w, h, box }: Measured): void {
   const out: Edge[] = [];
 
-  // The cards' box, not scrollWidth/scrollHeight: those include this SVG (64px taller than what it measured), so each
-  // redraw of a live run would grow it again.
   size.value = {
-    w: el.offsetWidth,
-    h: el.offsetHeight
+    w,
+    h
   };
   if (wrap.value) {
     const style = getComputedStyle(wrap.value);
@@ -187,14 +62,6 @@ function draw(): void {
       if (!a || !b) {
         continue;
       }
-      const x1 = a.right - origin.left;
-      const y1 = a.top + a.height / 2 - origin.top;
-      const x2 = b.left - origin.left - 6;
-      const y2 = b.top + b.height / 2 - origin.top;
-      const mx = (x1 + x2) / 2;
-      // An edge that skips columns bends in the gap after its source, then runs along its target's row, which the
-      // skipped columns leave empty (graphLayout).
-      const skips = colOf.value[step.id] - colOf.value[dep] > 1;
       const target = props.run.steps[step.id];
       const source = props.run.steps[dep];
       // Only a dependency produced in the target's current iteration feeds it: on a loop re-run the target
@@ -202,7 +69,7 @@ function draw(): void {
       const feeding = target.status === 'running' && source.iteration === target.iteration && (source.pass || 0) === (target.pass || 0);
 
       out.push({
-        d:   skips ? `M${ x1 },${ y1 } C${ x1 + GAP / 2 },${ y1 } ${ x1 + GAP / 2 },${ y2 } ${ x1 + GAP },${ y2 } L${ x2 },${ y2 }` : `M${ x1 },${ y1 } C${ mx },${ y1 } ${ mx },${ y2 } ${ x2 },${ y2 }`,
+        d:   edgePath(a, b, colOf.value[step.id] - colOf.value[dep] > 1),
         cls: feeding ? 'active' : source.status === 'done' || source.status === 'skipped' ? 'done' : ''
       });
     }
@@ -214,22 +81,15 @@ function draw(): void {
 
   loopLabel.value = null;
   if (loop && from && to) {
-    const x1 = from.left + from.width / 2 - origin.left;
-    const x2 = to.left + to.width / 2 - origin.left;
-    const y1 = from.bottom - origin.top;
-    const y2 = to.bottom - origin.top + 6;
-    const yb = Math.max(y1, y2) + 36;
-    // A cubic Bézier only reaches ~3/4 of the way to its control points: put the label below that.
-    const curveBottom = Math.max(y1, y2) + 0.75 * (yb - Math.max(y1, y2));
     const looping = props.run.iteration > 1 && props.run.steps[loop.to].status === 'running';
+    const { d, label } = loopPath(from, to);
 
     out.push({
-      d:   `M${ x1 },${ y1 } C${ x1 },${ yb } ${ x2 },${ yb } ${ x2 },${ y2 }`,
+      d,
       cls: `loop ${ looping ? 'active' : '' }`
     });
     loopLabel.value = {
-      x:    (x1 + x2) / 2,
-      y:    curveBottom + 18,
+      ...label,
       text: `loop-gate · until ${ loop.until.field } = ${ String(loop.until.equals) } · iteration ${ props.run.iteration }/${ props.run.limits.maxIterations }`
     };
   }
@@ -237,67 +97,16 @@ function draw(): void {
   edges.value = out;
 }
 
-const redraw = () => nextTick(() => requestAnimationFrame(draw));
-let observer: ResizeObserver | null = null;
-
 watch(() => props.run, redraw, { deep: true });
-watch(zoom, redraw);
-onMounted(() => {
-  observer = new ResizeObserver(redraw);
-  if (canvas.value) {
-    observer.observe(canvas.value);
-  }
-  if (wrap.value) {
-    observer.observe(wrap.value);
-  }
-  redraw();
-});
-onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
   <div class="graph-panel">
-    <div
-      class="graph-zoom"
-      data-testid="graph-zoom"
-      @click.stop
-    >
-      <button
-        class="btn btn-sm role-tertiary"
-        aria-label="Zoom out"
-        title="Zoom out (Ctrl/⌘ + wheel)"
-        :disabled="zoom <= ZOOM_MIN"
-        @click="setZoom(zoom - 0.1)"
-      >
-        <i class="icon-minus" />
-      </button>
-      <button
-        class="btn btn-sm role-tertiary level"
-        aria-label="Reset zoom"
-        title="Reset zoom to 100%"
-        data-testid="graph-zoom-level"
-        @click="setZoom(1)"
-      >
-        {{ Math.round(zoom * 100) }}%
-      </button>
-      <button
-        class="btn btn-sm role-tertiary"
-        aria-label="Zoom in"
-        title="Zoom in (Ctrl/⌘ + wheel)"
-        :disabled="zoom >= ZOOM_MAX"
-        @click="setZoom(zoom + 0.1)"
-      >
-        <i class="icon-plus" />
-      </button>
-      <button
-        class="btn btn-sm role-tertiary"
-        aria-label="Fit to width"
-        title="Fit the whole graph in the panel"
-        @click="fitZoom"
-      >
-        Fit
-      </button>
-    </div>
+    <GraphZoom
+      :zoom="zoom"
+      @zoom="setZoom"
+      @fit="fitZoom()"
+    />
     <div
       class="graph-actions"
       :style="{ right: `${ 12 + scrollbar }px` }"
@@ -426,31 +235,11 @@ onBeforeUnmount(() => observer?.disconnect());
     z-index: 2;
   }
 
-  .run-actions,
-  .graph-zoom {
+  .run-actions {
     display: flex;
     gap: 8px;
     background: var(--box-bg);
     border-radius: var(--border-radius);
-  }
-
-  /* Top-left corner, as far from the panel's left edge as from its top; its top does not move when zooming changes
-     the panel's height, so the buttons stay under the pointer. */
-  .graph-zoom {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 2;
-    gap: 4px;
-  }
-
-  .graph-zoom .btn {
-    min-width: 32px;
-    padding: 0 8px;
-  }
-
-  .graph-zoom .level {
-    min-width: 56px;
   }
 
   .graph-wrap {

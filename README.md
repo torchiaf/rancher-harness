@@ -163,7 +163,7 @@ configuration's agents everywhere:
   notification, callback and result – once the built-in steps are done. Cancelling then stops only them; a rerun
   stops them too, and they run again after it.
 - **Shown**: in a **Builtin** column after the pipeline's steps (logs, prompt and artifact, like any step), tagged
-  *builtin* in the steps table of the **Pipeline** page and on the **Agents** page; `node src/cli.ts agents` lists
+  *builtin* in the steps table of the **Pipeline** page (last in its preview, *After the pipeline*) and on the **Agents** page; `node src/cli.ts agents` lists
   them too.
 - **Reserved**: a configuration may not use their step ids and agent names.
 
@@ -431,7 +431,7 @@ chart/rancher-harness/   Helm chart (the configuration comes from your ConfigMap
 
 | Key | Meaning |
 |---|---|
-| `steps[]` | `{ id, agent, dependsOn?, optional?, requires? }`. Each step becomes a LangGraph node. Steps whose dependencies are satisfied run in parallel. `requires`: steps this one is only useful with – when one of them is turned off for a run, this one is turned off too. |
+| `steps[]` | `{ id, agent, dependsOn?, optional?, requires? }`. Each step becomes a LangGraph node. Steps whose dependencies are satisfied run in parallel. `requires`: steps this one is only useful with – when one of them is turned off for a run, this one is turned off too. The **Pipeline** page of the dashboard has a preview of them: the stages, what each step does and hands on, and what turns it off. |
 | `loop` | `{ from, to, until: { field, equals }, feedbackField }`. After `from` runs, the loop gate re-runs `to` and everything downstream of it, passing along `from.artifact[feedbackField]`. Steps that depend on `from` run **once, after the loop passed** (all of them in parallel); `from` must be their only direct dependency. They don't run when the loop is exhausted. |
 | `limits` | `maxIterations`, `retries` (extra attempts per step), `stepTimeoutSec`, `runTimeoutSec` |
 | `runner` / `runners` | Default runner and command templates. Placeholders: `{prompt}` `{promptFile}` `{artifact}` `{markdown}` `{cwd}` `{runDir}` `{agentDir}` `{toolsDir}` `{mcpConfig}`. `title`, `icon`, `login` and `settings` (its credentials, `{ key, label, help?, secret? }`) make up its Settings card; `simulate` takes `speed` and `failFirst`. |

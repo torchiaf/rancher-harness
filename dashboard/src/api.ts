@@ -215,25 +215,32 @@ export function directDeps(steps: StepConfig[], step: StepConfig): string[] {
   return deps.filter((d) => !deps.some((o) => o !== d && ancestors(o).has(d)));
 }
 
-/** Groups steps into columns by dependency depth. */
+/** The stage each step starts in, from 0: right after the last step it waits for. */
+export function startStages(steps: StepConfig[]): Map<string, number> {
+  const stage = new Map<string, number>();
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const of = (id: string): number => {
+    if (!stage.has(id)) {
+      stage.set(id, Math.max(-1, ...(byId.get(id)?.dependsOn || []).map(of)) + 1);
+    }
+
+    return stage.get(id) as number;
+  };
+
+  steps.forEach((s) => of(s.id));
+
+  return stage;
+}
+
 /**
  * Graph columns: each step goes right after its last dependency; a step that waits for nothing upstream but is needed
  * only further on (e.g. one running in parallel with the others) moves right, next to the step that needs it.
  */
 export function levels(steps: StepConfig[]): StepConfig[][] {
-  const level = new Map<string, number>();
-  const byId = new Map(steps.map((s) => [s.id, s]));
-  const of = (id: string): number => {
-    if (!level.has(id)) {
-      level.set(id, Math.max(-1, ...(byId.get(id)?.dependsOn || []).map(of)) + 1);
-    }
+  const level = startStages(steps);
 
-    return level.get(id) as number;
-  };
-
-  steps.forEach((s) => of(s.id));
   // Latest column first, so a step's dependents are already placed when it moves.
-  for (const s of [...steps].sort((a, b) => of(b.id) - of(a.id))) {
+  for (const s of [...steps].sort((a, b) => level.get(b.id)! - level.get(a.id)!)) {
     const next = steps.filter((d) => d.dependsOn?.includes(s.id)).map((d) => level.get(d.id) as number);
 
     if (next.length) {
@@ -289,6 +296,20 @@ export function graphLayout(steps: StepConfig[]): { cells: GraphCell[]; rows: nu
       row.set(w.s.id, last);
     }
   }
+  // A step whose edge skips columns: on the nearest row that is free there too, or the edge would pass behind their
+  // cards, as if they were connected.
+  const taken = (from: number, to: number, r: number) => cols.slice(from, to + 1).flat().some((s) => row.get(s.id) === r);
+
+  cols.forEach((c, col) => c.forEach((s) => {
+    const first = Math.min(...directDeps(steps, s).map((d) => colOf.get(d) as number)) + 1;
+    const at = row.get(s.id) as number;
+
+    if (first < col && taken(first, col - 1, at)) {
+      const free = Array.from({ length: steps.length + 1 }, (_, r) => r).filter((r) => !taken(first, col, r));
+
+      row.set(s.id, free.sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b)[0]);
+    }
+  }));
   const cells = steps.map((s) => ({
     step: s,
     col:  colOf.get(s.id) as number,

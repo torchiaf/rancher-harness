@@ -97,6 +97,7 @@ test('an agent asks, its step waits, and the answer reaches it and the prompts o
   assert.equal(final.steps.make.summary, 'picked Blue');
   assert.deepEqual([final.questions?.[0].status, final.questions?.[0].answer], ['answered', 'Blue']);
   assert.match(prompts.make, /ask-user\.ts/);
+  assert.match(prompts.make, /## Output contract[^]*ask the user about each point/, 'reminded before it writes its result');
   assert.match(prompts.check, /Red or blue\?[^]*Blue/);
   assert.match(prompts.memory, /Red or blue\?[^]*Blue/, 'the Memory agent gets the answers');
 });
@@ -163,7 +164,7 @@ test('interrupt mode is off by default: agents are not told how to ask, and cann
   assert.equal(final.status, 'passed');
   assert.equal(final.interruptMode, false);
   assert.deepEqual(asked, [undefined]);
-  assert.doesNotMatch(prompts.make, /ask-user/);
+  assert.doesNotMatch(prompts.make, /ask-user|ask the user/i);
 
   await manager.settings.update({ interruptMode: true }, manager.config);
   assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, true);

@@ -748,7 +748,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const parts = [
       `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
       'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
-      this.#interruptible ? 'Work autonomously, but the user follows this run and answers questions: see "Asking the user".' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      this.#interruptible ? 'The user follows this run and wants to be asked about what is not settled: see "Asking the user". Do the rest on your own.' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
       `- Target repository: \`${ this.#config.target?.repo || '-' }\` checked out at \`${ this.#targetPath }\` (your working directory)`,
       `- Run directory: \`${ this.#store.dir }\``, '',
       '## Task inputs', Orchestrator.fence(this.state.inputs), ''
@@ -800,6 +800,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       '## Skill', '', a.skill, '',
       ...(this.#interruptible ? Orchestrator.ASKING : []),
       '## Output contract (mandatory)', '',
+      ...(this.#interruptible ? ['First go through what is still open or assumed in your work, and ask the user about each point that would change the result.', ''] : []),
       `1. Write valid JSON to \`${ ctx.artifactPath }\`. Required fields: ${ a.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
       ...Object.entries(a.output.nonEmptyUnless || {}).map(([field, reason]) => `   \`${ field }\` must be a non-empty array, unless \`${ reason }\` explains why it is empty.`),
       '   Use `"status": "skipped"` with a `"reason"` when this step does not apply.',
@@ -821,8 +822,14 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   /** How an agent asks: told to every agent of a run in interrupt mode. */
   static readonly ASKING = [
     '## Asking the user', '',
-    'When you need a decision, a preference or a fact that only the user can give, and a wrong guess would make your work',
-    'useless, ask instead of guessing or reporting `blocked` – also where your skill says to record an open question:', '',
+    'Ask when something is not settled and the answer would change your result or what the next steps do. Do not guess,',
+    'leave it out, or only write it down – also where your skill says to flag it or to record an open question. For example:', '',
+    '- the task can be read in more than one way, or does not say what should happen in a case you found;',
+    '- you are about to leave something out, or to add something, that the user may see differently;',
+    '- there are real alternatives with different consequences, or work that overlaps (e.g. an open pull request);',
+    '- an upstream artifact left a question open that your work depends on, and it is not answered above;',
+    '- you would report `blocked` for something the user can tell you.', '',
+    'Ask as soon as you know enough to ask well, before you build on a guess:', '',
     '```bash',
     `node ${ path.join(HARNESS_HOME, 'tools', 'ask-user.ts') } ask --option "<answer>" --option "<other answer>" <<'EOF'`,
     '<the question>',
@@ -832,10 +839,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     '  answer. Run it in the foreground with the longest timeout your shell tool allows; when it ends or is cut off',
     '  without an answer, run the `wait` command it printed. Never go on without the answer.',
     '- They only see the question: say in a few sentences what you found, what you need and why it matters. One question',
-    '  at a time. `--option` is for clear alternatives (they can always answer something else); leave it out otherwise.',
+    '  at a time; put doubts that belong together in one, and ask what matters most first. `--option` is for clear alternatives (they can always answer something else); leave it out otherwise.',
     '- Do not ask what your inputs, the code or your sources can tell you, what the user already answered, or for',
     '  permission to do your task. Never ask for passwords or tokens: answers are stored with the run.',
-    '- Say in your output what they decided.', ''
+    '- Say in your output what they decided. An open question belongs there only when its answer changes nothing in this run,',
+    '  or when the user left it to you: then say what you chose.', ''
   ];
 
   get #interruptible(): boolean {

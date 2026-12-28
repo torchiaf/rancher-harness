@@ -517,8 +517,9 @@ the agents can ask you a question when only you can answer it.
   it when the request asks for it, whatever the setting; an agent then waits for 30 minutes at most.
 - It is always off for LangGraph Studio's runs and for the built-in agents.
 
-Any agent of any configuration can ask: the harness tells it how in its prompt, so its `SKILL.md` needs nothing. API of
-the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
+Any agent of any configuration can ask: the harness tells it how, and when, in its prompt – whenever something is not settled
+and the answer would change the result, instead of guessing, leaving it out or only recording an open question. Its `SKILL.md`
+needs nothing, but can say which doubts matter in its task (worded so that it also works with Interrupt Mode off). API of the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
 the agent is no longer waiting).
 
 ## Rerunning from a card

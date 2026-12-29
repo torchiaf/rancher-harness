@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
 import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
-import { Orchestrator } from '../src/pipeline/Orchestrator.ts';
 import {
   catalog, config, fixtureAgents, runManager, tmpDir
 } from './helpers.ts';
@@ -446,55 +445,29 @@ test('fan-in joins only keep direct dependencies', () => {
   assert.deepEqual(directDependencies(config.steps, step('check')), ['make']);
 });
 
-test('a step reporting done while saying it could not read a source gets access warnings', async() => {
+test('the sources a done agent lists as unread are its warnings; the words of its report are not', async() => {
   const state = await run(fakeRunner({
     check: checker(1),
     prep:  () => ({
       status:  'done',
       summary: 'ok',
       items:   [],
-      gaps:    ['The source returned HTTP 403, so the list is a guess']
+      unread:  ['The Figma file – HTTP 403', {
+        source: 'The spec',
+        reason: 'not found'
+      }]
+    }),
+    side: () => ({
+      status:  'done',
+      summary: 'Another user could not read the chat: the API returned 403',
+      unread:  []
     })
   })).done;
 
   assert.equal(state.status, 'passed', 'a warning does not fail the run');
-  assert.equal(state.steps.prep.status, 'done');
-  assert.deepEqual(state.steps.prep.warnings, ['The source returned HTTP 403, so the list is a guess']);
+  assert.deepEqual(state.steps.prep.warnings, ['The Figma file – HTTP 403', 'The spec – not found']);
   assert.deepEqual(state.steps.prep.history.at(-1)?.warnings, state.steps.prep.warnings);
-  assert.ok(state.steps.side.warnings === undefined);
-});
-
-test('an issue or PR numbered 401/403, or a check that could not be done, is not an access warning', () => {
-  const artifact = {
-    status:  'done',
-    summary: 'Issue #403 – Missing UI tools',
-    issue:   {
-      url:    'https://github.com/rancher/rancher-ai-ui/issues/403',
-      number: 403
-    }
-  };
-
-  assert.deepEqual(Orchestrator.accessWarnings(artifact, '# Issue #403 – Missing UI tools (bug)\nSee PR 401.'), []);
-  assert.deepEqual(Orchestrator.accessWarnings({
-    status:   'done',
-    verdicts: ['AC13 light/dark themes | could not check | needs a browser']
-  }), []);
-  assert.deepEqual(Orchestrator.accessWarnings({
-    status: 'done',
-    notes:  ['Could not read the Figma file']
-  }), ['Could not read the Figma file']);
-  assert.deepEqual(Orchestrator.accessWarnings({
-    status:  'done',
-    summary: 'saveAgentSettings throws aiConfig.form.save.forbidden before any write; the save is forbidden without canUpdate'
-  }), [], 'about the change itself, not an HTTP response');
-  assert.deepEqual(Orchestrator.accessWarnings({
-    status: 'done',
-    notes:  ['The API responded 403 Forbidden', 'got Unauthorized from Jira']
-  }), ['The API responded 403 Forbidden', 'got Unauthorized from Jira']);
-  assert.deepEqual(Orchestrator.accessWarnings({
-    status: 'done',
-    notes:  ['GitHub returned 403']
-  }), ['GitHub returned 403']);
+  assert.equal(state.steps.side.warnings, undefined);
 });
 
 test('inputs declared in the config are listed in every prompt', async() => {

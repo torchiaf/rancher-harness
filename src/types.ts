@@ -201,7 +201,7 @@ export interface StepState {
   summary?: string;
   error?: string;
   artifact?: string;
-  /** Signs that a `done` agent could not read something it needed (e.g. "403", "couldn't access"). See Orchestrator.accessWarnings. */
+  /** The sources a `done` agent needed and could not read, as it listed them (`unread` of its artifact). */
   warnings?: string[];
   /** A step of the engine itself (see pipeline/builtins), run after the pipeline; not part of the config. */
   builtin?: boolean;

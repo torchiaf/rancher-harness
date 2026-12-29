@@ -76,7 +76,7 @@ For every step attempt the orchestrator:
    - **`"status": "skipped"`**: the step is marked skipped.
    - **`"status": "error"` or `"failed"`**: the attempt fails.
    - **`"status": "blocked"`** (the agent can't do its job: no access, missing credentials, tools or input): the step fails without retries, even when optional, and stops the run for a human to fix.
-   - **`"status": "done"` but the artifact or report says a source could not be read** (e.g. `403`, `forbidden`, `not accessible`, `couldn't read/access/fetch`): the step completes with **access warnings**, shown as a warning icon on the card and a banner in the step detail (`warnings` in `state.json`, a `step.warning` event). The agent should have reported `blocked`; the warning makes the silent gap visible. Detection is keyword-based, so check the flagged lines.
+   - **`"status": "done"` with `"unread": ["<what> – <why>"]`** (the agent did its job, but a source it needed could not be read): the step completes with a warning, shown as an icon on the card and a banner in the step detail (`warnings` in `state.json`, a `step.warning` event). Every agent is told about it in its prompt; its `SKILL.md` needs nothing.
 
 After retries run out, an optional step is marked skipped and a required step fails the run.
 

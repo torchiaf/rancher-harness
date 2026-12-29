@@ -67,7 +67,7 @@ const iterations = computed(() => {
 
   return [...seen.values()];
 });
-// Access warnings of the shown iteration (see Orchestrator.accessWarnings).
+// What the agent could not read in the shown iteration (`unread` of its artifact).
 const warnings = computed(() => {
   const h = [...step.value.history].reverse().find((e) => fileBase(props.stepId, e.pass, e.iteration) === current.value.key && e.warnings?.length);
 

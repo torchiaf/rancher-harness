@@ -98,11 +98,6 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   /** Artifact statuses meaning the agent could not do its job (see AgentFailure). */
   static readonly FAILURE_STATUSES = ['error', 'failed', 'blocked'];
-  /** Phrases meaning an agent could not read a source; flagged when the agent still reports `done`. */
-  // 401/403, "forbidden" and "unauthorized" only as an HTTP response: a bare number is often an issue or PR number
-  // (issues/403, "Issue #403"), and the words are often about the change itself (an RBAC check, a `….forbidden` key).
-  // "Could not check X" is a limit of the work (no browser, no role), not a source the agent could not reach.
-  static readonly ACCESS_FAILURE = /\b(?:HTTP|status|error|code|returned|returns|got|failed|responded|40[13])\W{0,3}(?:40[13]\b|(?<![\w.])(?:forbidden|unauthori[sz]ed)(?![\w.]))|permission denied|auth(?:entication)?[- ]gated|not (?:publicly )?accessible|(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:access|read|fetch|reach|open|load)\b/i;
 
   static readonly DEFAULT_LIMITS: Limits = {
     maxIterations:  3,
@@ -806,8 +801,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       '   Use `"status": "skipped"` with a `"reason"` when this step does not apply.',
       '   Use `"status": "blocked"` with a `"reason"` when it applies but you cannot do it (no access, missing credentials or tools,',
       '   missing input) – never report `done` with partial or invented results. A blocked step stops the run for a human to fix.',
+      '   When you could still do it, but a source it needed could not be read (no access, an error, not found), report `done`',
+      '   and list that source: `"unread": ["<what> – <why>"]`. The user sees it as a warning. Nothing to list: leave it out.',
       '   Only sources your own task needs count: links or resources your skill does not ask you to read are not yours',
-      '   to open, and not a reason to report `blocked` or a gap.',
+      '   to open, and not a reason to report `blocked`, `unread` or a gap.',
       '   What the upstream artifacts already contain is your source for it: do not fetch it again (e.g. when the task',
       '   inputs name an issue that an upstream step read, read it through that artifact, not by fetching it).',
       `2. Write a short human-readable report to \`${ ctx.markdownPath }\`.`,
@@ -1110,7 +1107,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         }
       }
 
-      const warnings = artifact.status === 'skipped' ? [] : Orchestrator.accessWarnings(artifact, fs.existsSync(markdownPath) ? fs.readFileSync(markdownPath, 'utf8') : '');
+      const warnings = artifact.status === 'skipped' ? [] : Orchestrator.unread(artifact);
 
       this.#completeStep(step, iteration, artifact.status === 'skipped' ? 'skipped' : 'done', artifact, artifact.summary || artifact.reason, warnings);
 
@@ -1298,27 +1295,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     });
   }
 
-  /**
-   * Lines of a `done` artifact (JSON and markdown report) that say a source could not be read, e.g. a link
-   * answering 403. The agent should have reported `blocked`; the dashboard shows these as a warning on the card.
-   */
-  static accessWarnings(artifact: Artifact, markdown = ''): string[] {
-    const texts: string[] = [];
-    const walk = (v: unknown): void => {
-      if (typeof v === 'string') {
-        texts.push(...v.split(/\n+/));
-      } else if (Array.isArray(v)) {
-        v.forEach(walk);
-      } else if (v && typeof v === 'object') {
-        Object.values(v).forEach(walk);
-      }
-    };
+  /** What a `done` agent says it could not read (`unread`), shown as a warning on its card. */
+  static unread({ unread }: Artifact): string[] {
+    const list = Array.isArray(unread) ? unread : unread ? [unread] : [];
 
-    walk(artifact);
-    texts.push(...markdown.split(/\n+/));
-    const hits = texts.map((t) => t.replace(/^[\s#>*|-]+/, '').trim()).filter((t) => t && Orchestrator.ACCESS_FAILURE.test(t));
-
-    return [...new Set(hits.map((t) => (t.length > 200 ? `${ t.slice(0, 197) }…` : t)))].slice(0, 5);
+    return list.map((u) => (u && typeof u === 'object' ? Object.values(u).join(' – ') : String(u ?? '')).trim()).filter(Boolean);
   }
 
   /** The harness's bundled tools (`tools/`), shared by every configuration; a config may point `toolsDir` elsewhere. */

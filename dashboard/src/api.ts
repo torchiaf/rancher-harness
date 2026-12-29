@@ -259,6 +259,11 @@ export function levels(steps: StepConfig[]): StepConfig[][] {
 /** A step's place in the pipeline graph: its column (`levels`) and its row. */
 export interface GraphCell { step: StepConfig; col: number; row: number }
 
+/** The zoom at which `size` fits in `room`: never above 100%, nor below `min`. Rounded down, so it never overflows by a few pixels. */
+export function fitLevel(room: { w: number; h: number }, size: { w: number; h: number }, min: number): number {
+  return Math.max(min, Math.floor(Math.min(1, room.w / size.w, room.h / size.h) * 100) / 100);
+}
+
 /**
  * Columns from `levels`, rows so the graph reads straight: the widest column takes rows in config order, and every
  * other step the median row of its neighbours (the steps it is drawn connected to), nearest columns first. Chains then

@@ -33,7 +33,7 @@ const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [
 const builtins = computed(() => Object.values(props.run.builtins || {}));
 
 const {
-  pan, startPan, movePan, endPan, setZoom, fitZoom, onWheel, redraw
+  pan, startPan, movePan, endPan, setZoom, fitScreen, onWheel, redraw
 } = useGraphCanvas({
   wrap,
   canvas,
@@ -105,7 +105,7 @@ watch(() => props.run, redraw, { deep: true });
     <GraphZoom
       :zoom="zoom"
       @zoom="setZoom"
-      @fit="fitZoom()"
+      @fit="fitScreen"
     />
     <div
       class="graph-actions"
@@ -245,6 +245,9 @@ watch(() => props.run, redraw, { deep: true });
   .graph-wrap {
     overflow-x: auto;
     padding: 56px 16px 64px;
+
+    /* The page's sticky header (56px), and some air: what Fit keeps clear of. */
+    scroll-margin: 64px 0 8px;
     cursor: grab;
   }
 
@@ -274,7 +277,7 @@ watch(() => props.run, redraw, { deep: true });
     --loop: color-mix(in srgb, var(--warning) 55%, var(--body-text));
 
     position: relative;
-    min-width: max-content;
+    width: max-content;
   }
 
   .columns {

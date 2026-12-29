@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { directDeps, graphLayout, startStages, type StepConfig } from '../dashboard/src/api.ts';
+import {
+  directDeps, fitLevel, graphLayout, startStages, type StepConfig
+} from '../dashboard/src/api.ts';
 
 /** `{ d: 'b c' }`: the step d waits for b and c. */
 const pipeline = (deps: Record<string, string>): StepConfig[] => Object.entries(deps).map(([id, on]) => ({
@@ -35,4 +37,21 @@ test('no line of the graph passes behind the card of a step it does not connect'
       assert.deepEqual(between.map((c) => c.step.id), [], `${ d } → ${ s.id }`);
     }
   }
+});
+
+test('Fit takes the tighter of width and height, and never overflows by rounding', () => {
+  const fit = (w: number, h: number, roomH = 500) => fitLevel({
+    w: 1000,
+    h: roomH
+  }, {
+    w,
+    h
+  }, 0.3);
+
+  assert.equal(fit(2000, 600), 0.5);
+  assert.equal(fit(1200, 1000), 0.5);
+  assert.equal(fit(1502, 100), 0.66);
+  assert.equal(fit(100, 100), 1);
+  assert.equal(fit(100, 9000), 0.3);
+  assert.equal(fit(1250, 9000, Infinity), 0.8);
 });

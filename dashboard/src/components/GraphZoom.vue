@@ -41,8 +41,8 @@ defineEmits<{ zoom: [value: number]; fit: [] }>();
     </button>
     <button
       class="btn btn-sm role-tertiary"
-      aria-label="Fit to width"
-      title="Fit the whole graph in the panel"
+      aria-label="Fit to screen"
+      title="Fit the whole graph on the screen"
       @click="$emit('fit')"
     >
       Fit

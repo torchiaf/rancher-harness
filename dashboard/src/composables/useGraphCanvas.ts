@@ -1,6 +1,7 @@
 import {
   nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref
 } from 'vue';
+import { fitLevel } from '../api.ts';
 
 /** Zoom of a graph (CSS `zoom`, so its scroll area follows). */
 export const ZOOM_MIN = 0.3;
@@ -140,18 +141,44 @@ export function useGraphCanvas({
     zoom.value = next;
   }
 
-  /** The whole graph in the panel's width (never above 100%, nor below `min`). */
-  function fitZoom(min = ZOOM_MIN): void {
+  /** The zoom that fits the graph in the panel's width and in `height`, the panel's own padding included. */
+  function levelFor(el: HTMLElement, c: HTMLElement, height: number, min = ZOOM_MIN): number {
+    const style = getComputedStyle(el);
+
+    return fitLevel({
+      w: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      h: height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+    }, {
+      w: c.offsetWidth,
+      h: c.offsetHeight
+    }, min);
+  }
+
+  /** The graph in the panel's width, however tall. */
+  function fitWidth(min?: number): void {
+    if (wrap.value && canvas.value) {
+      setZoom(levelFor(wrap.value, canvas.value, Infinity, min));
+    }
+  }
+
+  /** The whole graph on the screen: in the panel's width and the window's height, scrolled into view. */
+  async function fitScreen(): Promise<void> {
     const el = wrap.value;
     const c = canvas.value;
 
     if (!el || !c) {
       return;
     }
-    const style = getComputedStyle(el);
-    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    // Its scroll margins are what covers the page (the sticky header); scrollIntoView keeps clear of them too.
+    const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(el);
+    const height = window.innerHeight - parseFloat(scrollMarginTop) - parseFloat(scrollMarginBottom);
 
-    setZoom(Math.min(1, Math.max(min, room / c.offsetWidth)));
+    // Twice: borders stay 1px at any zoom, so the graph's proportions change a little with it.
+    for (let pass = 0; pass < 2; pass++) {
+      setZoom(levelFor(el, c, height));
+      await nextTick();
+    }
+    el.scrollIntoView({ block: 'nearest' });
   }
 
   /** Ctrl/⌘ + wheel (and a trackpad pinch, which browsers report as one) zooms; a plain wheel still scrolls the page. */
@@ -209,7 +236,8 @@ export function useGraphCanvas({
     movePan,
     endPan,
     setZoom,
-    fitZoom,
+    fitWidth,
+    fitScreen,
     onWheel,
     redraw
   };

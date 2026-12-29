@@ -103,7 +103,7 @@ const isDim = (id: string) => !!active.value && !related.value.has(id);
 const touches = (e: Edge) => e.from === active.value || e.to === active.value;
 
 const {
-  pan, startPan, movePan, endPan, setZoom, fitZoom, onWheel
+  pan, startPan, movePan, endPan, setZoom, fitWidth, fitScreen, onWheel
 } = useGraphCanvas({
   wrap,
   canvas,
@@ -111,7 +111,7 @@ const {
   draw
 });
 
-onMounted(() => fitZoom(READABLE));
+onMounted(() => fitWidth(READABLE));
 
 function draw({ w, h, box }: Measured): void {
   const out: Edge[] = [];
@@ -178,7 +178,7 @@ function draw({ w, h, box }: Measured): void {
       <GraphZoom
         :zoom="zoom"
         @zoom="setZoom"
-        @fit="fitZoom()"
+        @fit="fitScreen"
       />
       <div
         ref="wrap"
@@ -415,6 +415,9 @@ function draw({ w, h, box }: Measured): void {
   .wrap {
     overflow-x: auto;
     padding: 56px 16px 64px;
+
+    /* The page's sticky header (56px), and some air: what Fit keeps clear of. */
+    scroll-margin: 64px 0 8px;
     cursor: grab;
   }
 

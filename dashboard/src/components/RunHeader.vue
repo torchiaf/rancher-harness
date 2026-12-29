@@ -29,6 +29,12 @@ const longTexts = computed(() => extraInputs.value.filter((x) => !x.url && isLon
 const shortTexts = computed(() => extraInputs.value.filter((x) => !x.url && !isLongText(x.value)));
 
 const repos = computed(() => (props.run.repos?.length ? props.run.repos : [props.run.checkout.repo || props.run.checkout.path]));
+// The checkout is where the agents work; the others are the targets of the steps.
+const reposTitle = computed(() => {
+  const { repo, path } = props.run.checkout;
+
+  return repos.value.map((r) => `${ r === (repo || path) ? 'Checkout' : 'Target' }: ${ r }`).join('\n');
+});
 
 const now = useNow();
 // Prompts replaced by reruns, oldest first (the header shows the current one).
@@ -124,16 +130,23 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         testid="run-input-text"
       />
       <div class="meta">
-        <span><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
-        <span><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
         <span
-          :title="repos.join('\n')"
+          :title="`Run ID: ${ run.id }`"
+          data-testid="run-id"
+        ><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
+        <span
+          :title="`Runner: ${ run.runner }${ run.model ? `\nModel: ${ run.model }` : '' }`"
+          data-testid="run-runner"
+        ><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
+        <span
+          :title="reposTitle"
           data-testid="run-repos"
         ><i class="icon-repository" /> <code>{{ reposLabel(repos) }}</code></span>
         <span
           v-for="x in shortTexts"
           :key="x.key"
-          :title="x.label"
+          :title="`${ x.name }: ${ x.value }`"
+          data-testid="run-input-short"
         ><i class="icon-info" /> {{ x.value }}</span>
       </div>
     </div>

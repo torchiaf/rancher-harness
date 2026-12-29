@@ -95,28 +95,28 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
           data-testid="run-input-link"
         ><i :class="x.ticket ? 'icon-github' : 'icon-external-link'" /> {{ x.ticket || x.name }}</a>
       </div>
+      <div
+        v-if="run.inputs.notes"
+        class="prompt"
+        :title="promptHistory"
+        data-testid="run-prompt"
+      >
+        <i class="icon-comment" />
+        <span class="prompt-text">{{ run.inputs.notes }}</span>
+        <button
+          v-if="promptIsLong"
+          type="button"
+          class="link-btn"
+          data-testid="run-prompt-toggle"
+          @click="promptDialog?.showModal()"
+        >
+          <i class="icon-document" /> <span class="link-label">Show more</span>
+        </button>
+      </div>
       <div class="meta">
         <span><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
         <span><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
         <span><i class="icon-repository" /> <code>{{ run.target.repo || run.target.path }}</code></span>
-        <div
-          v-if="run.inputs.notes"
-          class="prompt"
-          :title="promptHistory"
-          data-testid="run-prompt"
-        >
-          <i class="icon-comment" />
-          <span class="prompt-text">{{ run.inputs.notes }}</span>
-          <button
-            v-if="promptIsLong"
-            type="button"
-            class="link-btn"
-            data-testid="run-prompt-toggle"
-            @click="promptDialog?.showModal()"
-          >
-            <i class="icon-document" /> <span class="link-label">Show more</span>
-          </button>
-        </div>
         <span
           v-for="x in texts"
           :key="x.key"
@@ -239,16 +239,18 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     gap: 6px;
   }
 
-  /* The run prompt takes its own line, clamped to two lines; the whole of it is in the dialog. */
-  .meta .prompt {
+  /* The run prompt, clamped to two lines; the whole of it is in the dialog. */
+  .prompt {
     display: flex;
-    flex-basis: 100%;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 13px;
   }
 
-  .meta .prompt-text {
+  .prompt-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -261,11 +263,10 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
   }
 
   /* Like the SKILL.md link of the agent cards. */
-  .meta .link-btn {
+  .prompt .link-btn {
     display: flex;
     flex: none;
     align-items: center;
-    align-self: flex-end;
     gap: 6px;
     margin-left: 6px;
     padding: 0;
@@ -277,7 +278,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     white-space: nowrap;
   }
 
-  .meta .link-btn:hover .link-label {
+  .prompt .link-btn:hover .link-label {
     text-decoration: underline;
   }
 

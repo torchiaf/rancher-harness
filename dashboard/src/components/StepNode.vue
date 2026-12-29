@@ -163,10 +163,17 @@ onBeforeUnmount(() => observer?.disconnect());
     transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
   }
 
+  /* The work of this agent is a run of another harness: two more cards behind it, with a border that sets them apart. */
   .node.harness {
-    border-color: var(--harness-border);
-    background: var(--harness-bg);
-    box-shadow: var(--harness-stack);
+    --edge: color-mix(in srgb, var(--muted) 65%, var(--border));
+    --stack:
+      5px 5px 0 -1px var(--body-bg),
+      5px 5px 0 0 var(--edge),
+      10px 10px 0 -1px var(--body-bg),
+      10px 10px 0 0 var(--edge);
+
+    border-color: var(--edge);
+    box-shadow: var(--stack);
   }
 
   .node:hover {
@@ -190,11 +197,11 @@ onBeforeUnmount(() => observer?.disconnect());
   }
 
   .node.harness.running {
-    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg), var(--harness-stack);
+    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg), var(--stack);
   }
 
   .node.harness.selected {
-    box-shadow: 0 0 0 2px var(--primary), var(--harness-stack);
+    box-shadow: 0 0 0 2px var(--primary), var(--stack);
   }
 
   .node.done {
@@ -224,10 +231,6 @@ onBeforeUnmount(() => observer?.disconnect());
   .node-icon {
     font-size: 20px;
     color: var(--primary);
-  }
-
-  .harness .node-icon {
-    color: var(--harness);
   }
 
   .running .node-icon {

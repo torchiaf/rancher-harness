@@ -55,7 +55,7 @@ The config is validated at load time. Validation rejects unknown agents, agent f
 ## Adding an agent
 
 1. Create `agents/<name>/SKILL.md` (frontmatter `name` and `description`) and `agent.json` (`title`, `icon`, `description`, `args` (`{ "rerunEnabled": true, "enabled": true }`), `settings` (the variables it needs, see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)), `mcp` (server names from `mcp/mcp.json`), `tools` (CLIs, or bundled tools of the harness's `tools/`), `output.required`, optional `output.nonEmptyUnless`: `{ "<array field>": "<reason field>" }` rejects an empty array unless the reason is given, e.g. `{ "checksAdded": "skipReason" }`).
-   An agent whose work is a run of another harness is named after it and has `"type": "harness"`: the dashboard draws its card in violet, with a second card behind it, and shows the name in the *Ref* column of the Pipeline page ([how to cancel that run with this one](api.md#runs-that-start-runs)).
+   An agent whose work is a run of another harness is named after it and has `"type": "harness"`: the dashboard draws its card with two more cards behind it, and shows the name in the *Ref* column of the Pipeline page ([how to cancel that run with this one](api.md#runs-that-start-runs)).
 2. Add a step to `harness.config.json`.
 3. Put any new bundled tool in the harness's `tools/` (never in the agent folder), keep it free of configuration-specific values (take them as arguments or environment variables), and list it in `tools`.
 

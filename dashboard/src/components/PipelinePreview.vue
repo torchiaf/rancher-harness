@@ -484,11 +484,13 @@ function draw({ w, h, box }: Measured): void {
     outline: 1px solid var(--ink);
   }
 
+  /* The work of this agent is a run of another harness: two more cards behind it. */
   .node.harness {
-    --ink: var(--harness);
-
-    background: var(--harness-bg);
-    box-shadow: var(--harness-stack);
+    box-shadow:
+      5px 5px 0 -1px var(--box-bg),
+      5px 5px 0 0 var(--ink),
+      10px 10px 0 -1px var(--box-bg),
+      10px 10px 0 0 var(--ink);
   }
 
   .node.off {

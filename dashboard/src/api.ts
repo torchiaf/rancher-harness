@@ -193,6 +193,11 @@ export function issueLabel(url: string): string {
   return m ? `${ m[1] }#${ m[2] }${ m[3] ? `@${ m[3].slice(0, 7) }` : '' }` : url;
 }
 
+/** Whether a text does not fit in the two lines the run header gives it. */
+export function isLongText(text: string): boolean {
+  return text.length > 160 || text.split('\n').length > 2;
+}
+
 /** What a run is about: its issue (e.g. rancher-ai-ui#123), otherwise its title, otherwise its id. */
 export function runLabel(run: { id: string; inputs: { issue?: string; title?: string } }): string {
   return run.inputs.issue ? issueLabel(run.inputs.issue) : run.inputs.title || run.id;

@@ -8,26 +8,23 @@ import { useNow } from '../composables/useNow.ts';
 
 const props = defineProps<{ run: RunState; inputs?: DashboardConfig['inputs'] }>();
 
-// The inputs declared in the config that this run has, as links (url, urls) or text; the issue is the title.
-// A link to a GitHub issue or pull request shows which one it is (rancher-ai-ui#382), any other the label of its input.
+// The inputs declared in the config that this run has; the issue is the title. Links (url, urls) are its subtitle: one to
+// a GitHub issue or pull request shows which one it is (rancher-ai-ui#382), any other the label of its input.
 const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 'issue').flatMap((d) => {
   const value = props.run.inputs[d.key];
   const values = Array.isArray(value) ? value : value ? [value] : [];
 
-  return values.map((v, i) => {
-    const url = d.type === 'urls' || d.type === 'url';
-    const name = values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label;
-    const ticket = issueLabel(v);
-
-    return {
-      key:   `${ d.key }-${ i }`,
-      label: url && ticket !== v ? ticket : name,
-      title: `${ d.label }: ${ v }`,
-      value: v,
-      url
-    };
-  });
+  return values.map((v, i) => ({
+    key:    `${ d.key }-${ i }`,
+    label:  d.label,
+    name:   values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label,
+    ticket: issueLabel(v) !== v ? issueLabel(v) : '',
+    value:  v,
+    url:    d.type === 'urls' || d.type === 'url'
+  }));
 }));
+const links = computed(() => extraInputs.value.filter((x) => x.url));
+const texts = computed(() => extraInputs.value.filter((x) => !x.url));
 
 const now = useNow();
 // A long prompt is clamped to two lines in the header; "Show more" opens all of it, and the earlier ones, in a dialog.
@@ -84,6 +81,20 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         <span v-else>{{ runLabel(run) }}</span>
         <BadgeState :state="run.status" />
       </h1>
+      <div
+        v-if="links.length"
+        class="subtitle"
+      >
+        <a
+          v-for="x in links"
+          :key="x.key"
+          :href="x.value"
+          target="_blank"
+          rel="noopener"
+          :title="`${ x.label }: ${ x.value }`"
+          data-testid="run-input-link"
+        ><i :class="x.ticket ? 'icon-github' : 'icon-external-link'" /> {{ x.ticket || x.name }}</a>
+      </div>
       <div class="meta">
         <span><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
         <span><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
@@ -106,23 +117,11 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
             <i class="icon-document" /> <span class="link-label">Show more</span>
           </button>
         </div>
-        <template
-          v-for="x in extraInputs"
+        <span
+          v-for="x in texts"
           :key="x.key"
-        >
-          <a
-            v-if="x.url"
-            :href="x.value"
-            target="_blank"
-            rel="noopener"
-            :title="x.title"
-            data-testid="run-input-link"
-          ><i class="icon-external-link" /> {{ x.label }}</a>
-          <span
-            v-else
-            :title="x.label"
-          ><i class="icon-info" /> {{ x.value }}</span>
-        </template>
+          :title="x.label"
+        ><i class="icon-info" /> {{ x.value }}</span>
       </div>
     </div>
 
@@ -211,6 +210,20 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     color: var(--body-text);
   }
 
+  .subtitle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin-top: 6px;
+    font-size: 15px;
+  }
+
+  .subtitle a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   .meta {
     display: flex;
     flex-wrap: wrap;
@@ -220,8 +233,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     font-size: 13px;
   }
 
-  .meta span,
-  .meta a {
+  .meta span {
     display: inline-flex;
     align-items: center;
     gap: 6px;

@@ -7,8 +7,8 @@ const run = promisify(execFile);
 
 /**
  * One checkout per run, for deployments where runs must not share a working tree (RANCHER_HARNESS_WORKSPACES, set by
- * the Helm chart). Each run gets a `git worktree` of the target checkout, detached at the latest default branch, under
- * `<root>/<run id>`, and the config's `target.setup` (e.g. installing dependencies) runs in it once. The worktree is
+ * the Helm chart). Each run gets a `git worktree` of the checkout, detached at the latest default branch, under
+ * `<root>/<run id>`, and the config's `checkout.setup` (e.g. installing dependencies) runs in it once. The worktree is
  * removed when the run passes (its branch has been pushed); a failed or cancelled run keeps it, so it can be rerun from
  * a card.
  */
@@ -35,7 +35,7 @@ export class Workspaces {
       return;
     }
     if (!fs.existsSync(path.join(base, '.git'))) {
-      throw new Error(`no target checkout at ${ base } to make the run's workspace from`);
+      throw new Error(`no checkout at ${ base } to make the run's workspace from`);
     }
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     // Best effort: start from the latest default branch; offline, from what the checkout has.
@@ -58,6 +58,19 @@ export class Workspaces {
         .join('\n');
 
       throw new Error(`\`${ this.setup.join(' ') }\` failed in the run's workspace: ${ output }`);
+    }
+  }
+
+  /** The folder of a run whose configuration has no `checkout`: empty, for what its agents clone. */
+  static emptyDir(runDir: string): string {
+    return path.join(runDir, 'work');
+  }
+
+  /** Its own git repository: a stray git command must not reach one the runs folder is in. */
+  static async createEmpty(dir: string): Promise<void> {
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(path.join(dir, '.git'))) {
+      await run('git', ['init', '--quiet', dir]);
     }
   }
 

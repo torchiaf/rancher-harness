@@ -23,8 +23,8 @@ paths:
   /config:
     get:
       operationId: getPipeline
-      summary: The pipeline – its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), the built-in steps every pipeline runs (`builtins`, e.g. after the pipeline), which steps run by default (`enabled`, by step id, built-in ones included) and defaults
-      description: Each agent is summarized (name, title, description); view=full adds its skill, settings, tools and output contract.
+      summary: The pipeline – its name, the repositories it works on (`repos`), its steps, agents, run inputs (`inputs`, each with its key, label, type and whether it is required), the built-in steps every pipeline runs (`builtins`, e.g. after the pipeline), which steps run by default (`enabled`, by step id, built-in ones included) and defaults
+      description: Each agent is summarized (name, title, description); view=full adds its skill, settings, tools and output contract. `checkout` is the one of the `repos` that is the agents' working directory, if any, and a step's `target` the one its work is for; `url` is the page of the configuration, when it has one.
       x-mcp-tool: true
       parameters:
         - { name: view, in: query, description: 'full: every detail of the agents (their SKILL.md, settings, tools…)', schema: { type: string, enum: [full] } }

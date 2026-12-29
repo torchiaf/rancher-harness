@@ -14,6 +14,7 @@ import { SettingsService } from '../src/settings/SettingsService.ts';
 import { ConfigLoader } from '../src/config/ConfigLoader.ts';
 import { AgentCatalog } from '../src/config/AgentCatalog.ts';
 import { ConfigBundle } from '../src/config/ConfigBundle.ts';
+import { RunRepository } from '../src/storage/RunRepository.ts';
 import { catalog, config, tmpDir } from './helpers.ts';
 import type { HarnessConfig, RunnerContext, Settings } from '../src/types.ts';
 
@@ -526,7 +527,7 @@ test('a config bundle is applied as a ConfigMap: created when missing, replaced 
   assert.deepEqual(calls, ['GET cfg', 'POST (collection)', 'GET cfg', 'PUT cfg']);
 });
 
-test('prepare clones the target repository and runs target.setup in the fresh checkout; a failed setup removes it', () => {
+test('prepare clones the repository and runs checkout.setup in the fresh checkout; a failed setup removes it', () => {
   const dir = tmpDir();
   const source = path.join(dir, 'source');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
@@ -547,7 +548,7 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
 
     fs.writeFileSync(file, JSON.stringify({
       ...JSON.parse(fs.readFileSync(file, 'utf8')),
-      target: {
+      checkout: {
         repo: source,
         setup
       }
@@ -556,7 +557,7 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
     const run = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', 'src', 'cli.ts'), '--config', file, 'prepare'], {
       env: {
         ...process.env,
-        RANCHER_HARNESS_TARGET:   target,
+        RANCHER_HARNESS_CHECKOUT: target,
         RANCHER_HARNESS_SETTINGS: path.join(dir, 'none.json')
       },
       encoding: 'utf8'
@@ -580,8 +581,71 @@ test('prepare clones the target repository and runs target.setup in the fresh ch
   assert.ok(!fs.existsSync(failed.target), 'the half-prepared checkout is removed, so the next start tries again');
   assert.throws(() => new ConfigLoader(catalog).validate({
     ...config,
-    target: { setup: [] }
-  }), /"target.setup" must be a non-empty array/);
+    checkout: { setup: [] }
+  }), /"checkout.setup" must be a non-empty array/);
+});
+
+test('repos: the checkout and the repositories the steps change, each once; a step has one at most', () => {
+  const withTargets = (repo: string | undefined, ...targets: unknown[]) => ({
+    ...config,
+    checkout: { repo },
+    steps:    config.steps.map((s, i) => (targets[i] === undefined ? s : {
+      ...s,
+      target: targets[i] as string
+    }))
+  });
+  const loader = new ConfigLoader(catalog);
+
+  assert.deepEqual(ConfigLoader.repos(withTargets(undefined)), []);
+  assert.deepEqual(ConfigLoader.repos(withTargets('rancher/a')), ['rancher/a']);
+  assert.deepEqual(ConfigLoader.repos(loader.validate(withTargets('rancher/a', 'rancher/b', 'rancher/a'))), ['rancher/a', 'rancher/b']);
+  for (const target of ['', ['rancher/a', 'rancher/b']]) {
+    assert.throws(() => loader.validate(withTargets('rancher/a', target)), /"target" must be one repository/);
+  }
+});
+
+test('`checkout` was `target` up to 1.4.1: a config says so, settings files and runs of then still work', () => {
+  assert.throws(() => new ConfigLoader(catalog).validate({
+    ...config,
+    target: { repo: 'rancher/a' }
+  } as HarnessConfig), /"target" is now "checkout"/);
+
+  const dir = tmpDir('rh-test-');
+  const file = path.join(dir, 'settings.json');
+  const load = (settings: object) => {
+    fs.writeFileSync(file, JSON.stringify(settings));
+
+    return new SettingsService(file).load();
+  };
+
+  assert.deepEqual(load({ target: '../old' }), { checkout: '../old' });
+  assert.deepEqual(load({
+    target:   '../old',
+    checkout: '../new'
+  }), { checkout: '../new' });
+
+  fs.mkdirSync(path.join(dir, 'old-run'));
+  fs.writeFileSync(path.join(dir, 'old-run', 'state.json'), JSON.stringify({
+    id:     'old-run',
+    status: 'passed',
+    target: { path: '/work' }
+  }));
+  const run = new RunRepository(dir).get('old-run');
+
+  assert.deepEqual(run?.checkout, { path: '/work' });
+  assert.ok(run && !('target' in run));
+});
+
+test('url: an http(s) address, or nothing', () => {
+  const withUrl = (url: string | null) => () => new ConfigLoader(catalog).validate({
+    ...config,
+    url
+  });
+
+  for (const url of [null, '', 'https://github.com/owner/configs/tree/main/one']) {
+    assert.doesNotThrow(withUrl(url));
+  }
+  assert.throws(withUrl('javascript:alert(1)'), /"url" must be an http/);
 });
 
 test('the connection test gives the CLI the MCP config a run would, and shows what the CLI printed', async() => {

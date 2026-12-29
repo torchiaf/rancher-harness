@@ -36,7 +36,7 @@ npx @langchain/langgraph-cli dev     # serves langgraph.json → src/studio.ts:g
 
 Open the printed Studio URL and start a thread with input `{ "inputs": { "issue": "<url>" } }`. Studio runs are also saved to `.runs/studio-*`, so they show up in the dashboard.
 
-Environment variables: `RANCHER_HARNESS_RUNNER`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_CONFIG`, `RANCHER_HARNESS_RUNS`.
+Environment variables: `RANCHER_HARNESS_RUNNER`, `RANCHER_HARNESS_CHECKOUT`, `RANCHER_HARNESS_CONFIG`, `RANCHER_HARNESS_RUNS`.
 
 ## Source layout
 
@@ -64,7 +64,7 @@ src/
     RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them; callbacks, idempotency
     RunResult.ts                 a run's outcome for API callers (status, steps, every step's latest artifact)
     SubRuns.ts                   the runs of other harnesses a run started: cancelled with it
-    Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), created and removed with the run
+    Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), or an empty folder without a `checkout`; created and removed with the run
     dag.ts                       downstream() / directDependencies() helpers
   runners/
     CommandRunner.ts             any agent CLI (copilot, claude, …) spawned without a shell

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import BadgeState from './BadgeState.vue';
 import LongText from './LongText.vue';
 import {
-  duration, isLongText, issueLabel, runLabel, type DashboardConfig, type RunState
+  duration, isLongText, issueLabel, reposLabel, runLabel, type DashboardConfig, type RunState
 } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
@@ -27,6 +27,8 @@ const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 
 const links = computed(() => extraInputs.value.filter((x) => x.url));
 const longTexts = computed(() => extraInputs.value.filter((x) => !x.url && isLongText(x.value)));
 const shortTexts = computed(() => extraInputs.value.filter((x) => !x.url && !isLongText(x.value)));
+
+const repos = computed(() => (props.run.repos?.length ? props.run.repos : [props.run.checkout.repo || props.run.checkout.path]));
 
 const now = useNow();
 // Prompts replaced by reruns, oldest first (the header shows the current one).
@@ -124,7 +126,10 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
       <div class="meta">
         <span><i class="icon-pipeline" /> <code>{{ run.id }}</code></span>
         <span><i class="icon-terminal" /> {{ run.runner }}<template v-if="run.model"> · {{ run.model }}</template></span>
-        <span><i class="icon-repository" /> <code>{{ run.target.repo || run.target.path }}</code></span>
+        <span
+          :title="repos.join('\n')"
+          data-testid="run-repos"
+        ><i class="icon-repository" /> <code>{{ reposLabel(repos) }}</code></span>
         <span
           v-for="x in shortTexts"
           :key="x.key"

@@ -1,7 +1,7 @@
 # Rancher Harness – the engine and dashboard, with the agent CLIs it drives. No configuration is baked in:
 #   /config            a config folder (harness.config.json, mcp/, agents/), e.g. `docker run -v ./config:/config`
 #   or $RANCHER_HARNESS_CONFIG_BUNDLE   the same as flat ConfigMap keys (the Helm chart, see chart/rancher-harness)
-#   /data              runs, settings, OAuth tokens, CLI logins, target checkout (volume)
+#   /data              runs, settings, OAuth tokens, CLI logins, the checkout (volume)
 
 ARG NODE_VERSION=24
 
@@ -24,7 +24,7 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/*
 
-# The agent CLIs, and corepack (yarn/pnpm) for the target repo.
+# The agent CLIs, and corepack (yarn/pnpm) for the repository the agents work in.
 RUN npm install -g ${AGENT_CLIS} \
  && corepack enable \
  && npm cache clean --force

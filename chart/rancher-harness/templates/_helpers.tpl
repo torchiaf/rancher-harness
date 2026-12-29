@@ -61,9 +61,9 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
-{{/* The target checkout on the data volume (the repository comes from the config `target.repo`). */}}
-{{- define "rancher-harness.targetDir" -}}
-/data/workspace/target
+{{/* The agents' checkout on the data volume (the repository comes from the config `checkout.repo`). */}}
+{{- define "rancher-harness.checkoutDir" -}}
+/data/workspace/checkout
 {{- end }}
 
 {{/* ConfigMaps whose keys form the config bundle (see `rancher-harness bundle`); at least one is required. */}}
@@ -96,12 +96,12 @@ Create the name of the service account to use
       fieldPath: metadata.namespace
 - name: NODE_EXTRA_CA_CERTS
   value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-- name: RANCHER_HARNESS_TARGET
-  value: {{ include "rancher-harness.targetDir" . | quote }}
+- name: RANCHER_HARNESS_CHECKOUT
+  value: {{ include "rancher-harness.checkoutDir" . | quote }}
 - name: HOME
   value: /data/home
 {{- if .Values.workspaces.perRun }}
-# Each run works in its own git worktree of the target checkout (see values.yaml `workspaces`).
+# Each run works in its own git worktree of the checkout (see values.yaml `workspaces`).
 - name: RANCHER_HARNESS_WORKSPACES
   value: /data/workspace/runs
 {{- end }}
@@ -130,8 +130,8 @@ Host headers the dashboard accepts. In the cluster the pod is only reached throu
 
 {{/*
 Settings given through Helm, as JSON: `runner` (settings.json fields), `plain` (ConfigMap keys), `secret` (Secret keys).
-Precedence: settingsFile < settings.initial / settings.env / secrets.env. The file's `target` (a local checkout path)
-is ignored: in the cluster the target is the chart's checkout on the data volume.
+Precedence: settingsFile < settings.initial / settings.env / secrets.env. The file's `checkout` (a local path; `target` up to 1.4.1)
+is ignored: in the cluster it is the chart's, on the data volume.
 */}}
 {{- define "rancher-harness.helmSettings" -}}
 {{- $file := dict }}
@@ -144,6 +144,6 @@ is ignored: in the cluster the target is the chart's checkout on the data volume
 {{- range $key, $value := .Values.secrets.env }}{{ if $value }}{{ $_ := set $secret $key (toString $value) }}{{ end }}{{ end }}
 {{- $plain := dict }}
 {{- range $key, $value := .Values.settings.env }}{{ $_ := set $plain $key (toString $value) }}{{ $_ := unset $secret $key }}{{ end }}
-{{- $runner := mergeOverwrite (omit $file "env" "target") (deepCopy .Values.settings.initial) }}
+{{- $runner := mergeOverwrite (omit $file "env" "checkout" "target") (deepCopy .Values.settings.initial) }}
 {{- dict "runner" $runner "plain" $plain "secret" $secret | toJson }}
 {{- end }}

@@ -16,7 +16,7 @@ const form = reactive({
   runner:          '',
   maxIterations:   3,
   interruptMode: false,
-  target:          ''
+  checkout:        ''
 });
 const attachments = ref<AttachmentDraft[]>([]);
 // Values of the run inputs declared in the config (`inputs`), by key.
@@ -97,12 +97,12 @@ async function submit(): Promise<void> {
       runner:          form.runner,
       maxIterations:   Number(form.maxIterations),
       interruptMode: form.interruptMode,
-      target:          form.target.trim() || undefined
+      checkout:        form.checkout.trim() || undefined
     });
 
     Object.assign(form, {
-      notes:  '',
-      target: ''
+      notes:    '',
+      checkout: ''
     });
     attachments.value = [];
     for (const k of Object.keys(extra)) {
@@ -196,14 +196,14 @@ async function submit(): Promise<void> {
         </div>
       </div>
       <div
-        v-if="!config.workspaces"
+        v-if="config.checkout && !config.workspaces"
         class="labeled-input"
       >
-        <label for="nr-target">Target repo path (defaults to config)</label>
+        <label for="nr-checkout">Checkout path (defaults to config)</label>
         <input
-          id="nr-target"
-          v-model="form.target"
-          :placeholder="config.target?.path"
+          id="nr-checkout"
+          v-model="form.checkout"
+          :placeholder="config.checkout?.path"
         >
       </div>
 

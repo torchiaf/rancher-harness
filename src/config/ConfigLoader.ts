@@ -28,6 +28,11 @@ export class ConfigLoader {
     return this.validate(config);
   }
 
+  /** The repositories the pipeline works on: the one it checks out, and those of its steps. */
+  static repos(config: HarnessConfig): string[] {
+    return [...new Set([config.checkout?.repo, ...config.steps.map((s) => s.target)].filter((r) => !!r))] as string[];
+  }
+
   /** Throws a ConfigError listing every problem; returns the config unchanged otherwise. */
   validate(config: HarnessConfig): HarnessConfig {
     const errors: string[] = [];
@@ -37,10 +42,16 @@ export class ConfigLoader {
     if (!steps.length) {
       errors.push('"steps" must be a non-empty array');
     }
-    const setup = config.target?.setup;
+    if (config.url && !/^https?:\/\//.test(config.url)) {
+      errors.push('"url" must be an http(s) address');
+    }
+    if ('target' in config) {
+      errors.push('"target" is now "checkout" (the repository the agents work in); "target" is for steps');
+    }
+    const setup = config.checkout?.setup;
 
     if (setup !== undefined && (!Array.isArray(setup) || !setup.length || setup.some((a) => typeof a !== 'string'))) {
-      errors.push('"target.setup" must be a non-empty array of strings (a command and its arguments)');
+      errors.push('"checkout.setup" must be a non-empty array of strings (a command and its arguments)');
     }
     const reserved = this.builtins.reserved();
     // Step ids are LangGraph node names: they cannot be one of the graph's state fields or nodes.
@@ -55,6 +66,9 @@ export class ConfigLoader {
       }
       if (reserved.agents.has(s.agent)) {
         errors.push(`agent name "${ s.agent }" is used by a built-in agent of the harness – rename the agent`);
+      }
+      if (s.target !== undefined && (typeof s.target !== 'string' || !s.target)) {
+        errors.push(`step "${ s.id }": "target" must be one repository (GitHub "owner/name", or a git URL)`);
       }
       if (!s.id || !s.agent) {
         errors.push(`step ${ JSON.stringify(s) } needs "id" and "agent"`);

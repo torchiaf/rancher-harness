@@ -22,7 +22,7 @@ const notice = ref('');
 const saving = ref(false);
 const form = reactive({
   defaultRunner:   '',
-  target:          '',
+  checkout:        '',
   maxIterations:   3,
   interruptMode: false,
   notifications: false,
@@ -93,7 +93,7 @@ const dirty = computed(() => {
   const s = v.settings;
   const runnersChanged = Object.entries(form.runners).some(([name, r]) => r.model !== (s.runners[name]?.model || '') || r.extraArgs !== (s.runners[name]?.extraArgs || []).join(' '));
 
-  return form.defaultRunner !== (s.defaultRunner || '') || form.target !== (s.target || '') ||
+  return form.defaultRunner !== (s.defaultRunner || '') || form.checkout !== (s.checkout || '') ||
     form.maxIterations !== (s.maxIterations ?? v.defaults.maxIterations) || form.interruptMode !== v.defaults.interruptMode ||
     form.notifications !== notifications.value || runnersChanged ||
     Object.values(env).some((x) => x !== undefined) || custom.value.some((c) => c.key);
@@ -103,7 +103,7 @@ function load(v: SettingsView): void {
   view.value = v;
   Object.assign(form, {
     defaultRunner:   v.settings.defaultRunner || '',
-    target:          v.settings.target || '',
+    checkout:        v.settings.checkout || '',
     maxIterations:   v.settings.maxIterations ?? v.defaults.maxIterations,
     interruptMode: v.defaults.interruptMode,
     notifications: notifications.value,
@@ -190,7 +190,7 @@ function buildUpdate(): SettingsUpdate {
 
   return {
     defaultRunner:   form.defaultRunner || null,
-    target:          form.target.trim() || null,
+    checkout:        form.checkout.trim() || null,
     maxIterations:   form.maxIterations === v.defaults.maxIterations && v.settings.maxIterations === undefined ? null : form.maxIterations,
     interruptMode: form.interruptMode,
     runners:         Object.fromEntries(Object.entries(form.runners).map(([name, r]) => [name, {
@@ -280,7 +280,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     </div>
 
     <section
-      v-show="shows('Run defaults', 'Default runner', 'Target repo', 'Max implement test iterations', 'Default agents', 'Default Interrupt Mode')"
+      v-show="shows('Run defaults', 'Default runner', 'Checkout', 'Max implement test iterations', 'Default agents', 'Default Interrupt Mode')"
       class="box section"
     >
       <h2><i class="icon-pipeline" /> <span data-match>Run defaults</span></h2>
@@ -307,15 +307,18 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
             </option>
           </select>
         </div>
-        <div class="labeled-input">
+        <div
+          v-if="pipeline?.checkout"
+          class="labeled-input"
+        >
           <label
-            for="s-target"
+            for="s-checkout"
             data-match
-          >Target repo ({{ pipeline?.target?.repo || 'target' }} checkout)</label>
+          ><template v-if="pipeline.checkout.repo">Checkout of {{ pipeline.checkout.repo }}</template><template v-else>Checkout</template></label>
           <input
-            id="s-target"
-            v-model="form.target"
-            :placeholder="view.defaults.target"
+            id="s-checkout"
+            v-model="form.checkout"
+            :placeholder="view.defaults.checkout"
           >
         </div>
         <div class="labeled-input">

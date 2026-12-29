@@ -23,7 +23,7 @@ export interface StartOptions {
   inputs: RunInputs;
   /** Explicit choices (CLI flags, New-run form) win over settings and harness.config.json. */
   runnerName?: string;
-  targetPath?: string;
+  checkoutPath?: string;
   limits?: Partial<Limits>;
   /** Called with the run's result (POST, JSON) whenever the run ends – also after a rerun. */
   callbackUrl?: string;
@@ -81,7 +81,7 @@ export class RunManager {
   readonly #runners: RunnerFactory;
   readonly #runnerFor?: (name: string, settings: Settings) => Runner;
   readonly #active = new Map<string, StartedRun>();
-  /** One checkout per run (RANCHER_HARNESS_WORKSPACES), else every run works in the target checkout. */
+  /** One checkout per run (RANCHER_HARNESS_WORKSPACES), else every run works in the same checkout. */
   readonly workspaces: Workspaces | null;
 
   constructor({
@@ -112,11 +112,11 @@ export class RunManager {
     this.stateStore = stateStore || StateStore.fromEnv(path.dirname(settings.file));
     this.#runners = new RunnerFactory(config, this.oauth, catalog);
     this.#runnerFor = runnerFor;
-    this.workspaces = Workspaces.fromEnv(config.target?.setup);
+    this.workspaces = Workspaces.fromEnv(config.checkout?.setup);
   }
 
   start({
-    inputs, runnerName, targetPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, interruptMode, answerTimeoutSec
+    inputs, runnerName, checkoutPath, limits = {}, callbackUrl, idempotencyKey, enabled, attachments, interruptMode, answerTimeoutSec
   }: StartOptions): StartedRun {
     const settings = this.settings.load();
     const defaults = SettingsService.effectiveDefaults(this.config, settings);
@@ -137,9 +137,15 @@ export class RunManager {
         idempotencyKey
       } satisfies RunRequest));
     }
-    const base = path.resolve(this.config.dir || process.cwd(), targetPath || defaults.target);
-    // An explicit target path (CLI --target) is used as is; otherwise each run may get its own workspace.
-    const target = this.workspaces && !targetPath ? this.workspaces.dirFor(store.runId) : base;
+    const base = path.resolve(this.config.dir || process.cwd(), checkoutPath || defaults.checkout || '.');
+    // An explicit checkout (CLI --checkout) is used as is; otherwise each run may get its own workspace.
+    let checkout = base;
+
+    if (!checkoutPath && !this.config.checkout) {
+      checkout = Workspaces.emptyDir(store.dir);
+    } else if (!checkoutPath && this.workspaces) {
+      checkout = this.workspaces.dirFor(store.runId);
+    }
     const orchestrator = new Orchestrator({
       config:      this.config,
       store,
@@ -152,9 +158,9 @@ export class RunManager {
         ...(settings.maxIterations ? { maxIterations: settings.maxIterations } : {}),
         ...limits
       },
-      targetPath:      target,
+      checkoutPath:      checkout,
       disabled,
-      lifecycle:       this.#workspaceLifecycle(base, target),
+      lifecycle:       this.#workspaceLifecycle(store, base, checkout),
       stateStore:      this.stateStore,
       attachments:     savedAttachments,
       interruptMode: interruptMode ?? defaults.interruptMode,
@@ -226,18 +232,21 @@ export class RunManager {
     this.#checkRequired(state.runner, settings, Object.values(state.steps).filter((st) => st.disabled).map((st) => st.id));
     // The cancellation of the previous pass would otherwise stop the resumed run at once.
     store.clearCancel();
+    const base = path.resolve(this.config.dir || process.cwd(), SettingsService.effectiveDefaults(this.config, settings).checkout || '.');
+    // The configuration had a checkout when the run started, and has none any more.
+    const checkout = this.config.checkout || fs.existsSync(state.checkout.path) ? state.checkout.path : Workspaces.emptyDir(store.dir);
     const orchestrator = new Orchestrator({
-      config:     this.config,
+      config:       this.config,
       store,
-      runner:     this.#runnerFor ? this.#runnerFor(state.runner, settings) : this.#runners.create(state.runner, settings),
-      runnerName: state.runner,
-      model:      state.model,
-      inputs:     state.inputs,
-      catalog:    this.catalog,
-      targetPath: state.target.path,
-      resume:     state,
-      lifecycle:  this.#workspaceLifecycle(path.resolve(this.config.dir || process.cwd(), SettingsService.effectiveDefaults(this.config, settings).target), state.target.path),
-      stateStore: this.stateStore
+      runner:       this.#runnerFor ? this.#runnerFor(state.runner, settings) : this.#runners.create(state.runner, settings),
+      runnerName:   state.runner,
+      model:        state.model,
+      inputs:       state.inputs,
+      catalog:      this.catalog,
+      checkoutPath: checkout,
+      resume:       state,
+      lifecycle:    this.#workspaceLifecycle(store, base, checkout),
+      stateStore:   this.stateStore
     });
 
     const saved = attachments?.length ? store.saveAttachments(attachments) : undefined;
@@ -281,19 +290,32 @@ export class RunManager {
     }
   }
 
-  /** For a run in its own workspace: create it when the run starts (again for a rerun), remove it once the run passed. */
-  #workspaceLifecycle(base: string, target: string) {
+  /** For a run in a folder of its own: create it when the run starts (again for a rerun), remove it once the run passed. */
+  #workspaceLifecycle(store: RunStore, base: string, checkout: string) {
+    if (checkout === Workspaces.emptyDir(store.dir)) {
+      return {
+        beforeRun: () => Workspaces.createEmpty(checkout),
+        afterRun:  async(state: RunState) => {
+          if (state.status === 'passed') {
+            fs.rmSync(checkout, {
+              recursive: true,
+              force:     true
+            });
+          }
+        }
+      };
+    }
     const ws = this.workspaces;
 
-    if (!ws || path.dirname(target) !== ws.root) {
+    if (!ws || path.dirname(checkout) !== ws.root) {
       return {};
     }
 
     return {
-      beforeRun: () => ws.ensure(base, target),
+      beforeRun: () => ws.ensure(base, checkout),
       afterRun:  async(state: RunState) => {
         if (state.status === 'passed') {
-          await ws.remove(base, target);
+          await ws.remove(base, checkout);
         }
       }
     };

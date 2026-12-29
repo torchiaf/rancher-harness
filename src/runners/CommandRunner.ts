@@ -96,7 +96,7 @@ export class CommandRunner implements Runner {
 
   async execute(ctx: RunnerContext): Promise<void> {
     if (!fs.existsSync(ctx.cwd)) {
-      throw new Error(`target repository not found at "${ ctx.cwd }" – clone it or pass --target <path>`);
+      throw new Error(`no checkout at "${ ctx.cwd }" – clone the repository or pass --checkout <path>`);
     }
 
     const { env, drop } = this.#scope ? this.#scope.envFor(ctx.agent, this.env) : {

@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import PipelinePreview from './PipelinePreview.vue';
-import type { DashboardConfig } from '../api.ts';
+import { repoUrl, type DashboardConfig } from '../api.ts';
 
-defineProps<{ config: DashboardConfig }>();
+const props = defineProps<{ config: DashboardConfig }>();
+
+/** The Target column is there when a step has one. */
+const hasTargets = computed(() => props.config.steps.some((s) => s.target));
 
 const agentOf = (c: DashboardConfig, name: string) => c.agents.find((a) => a.name === name);
 const titleOf = (c: DashboardConfig, name: string) => agentOf(c, name)?.title || name;
@@ -15,7 +19,7 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
     <div class="masthead">
       <h1><i class="icon-fork" /> Pipeline</h1>
       <p class="text-muted">
-        LangGraph pipeline <code>{{ config.name }}</code> for <code>{{ config.target?.repo }}</code>, from <code>harness.config.json</code>.
+        LangGraph pipeline <code>{{ config.name }}</code>, from <code>harness.config.json</code>.
         Default runner <b>{{ config.runner }}</b> (available: {{ config.runners.join(', ') }}).
       </p>
     </div>
@@ -81,7 +85,12 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
       </div>
       <table class="sortable-table">
         <thead>
-          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th></tr>
+          <tr>
+            <th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th>
+            <th v-if="hasTargets">
+              Target
+            </th>
+          </tr>
         </thead>
         <tbody>
           <tr
@@ -112,6 +121,21 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
               >off</span>
             </td>
             <td />
+            <td
+              v-if="hasTargets"
+              title="The repository this step's work is for: its code, or its review"
+              :data-testid="`pipeline-target-${ s.id }`"
+            >
+              <a
+                v-if="s.target && repoUrl(s.target)"
+                :href="repoUrl(s.target)"
+                target="_blank"
+                rel="noopener"
+              >{{ s.target }}</a>
+              <template v-else>
+                {{ s.target }}
+              </template>
+            </td>
           </tr>
           <tr
             v-for="s in config.builtins || []"
@@ -142,6 +166,7 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             <td title="A built-in step of the engine (the harness's builtins/ folder): every pipeline runs it, after its steps – passed or failed, and again after each rerun. It never changes the run's result.">
               <i class="icon-checkmark" />
             </td>
+            <td v-if="hasTargets" />
           </tr>
         </tbody>
       </table>

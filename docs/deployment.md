@@ -14,7 +14,7 @@ orchestrator, opened through Rancher. Running it locally does not change.
 | Config ConfigMap(s) | your config folder as a bundle: keys are its paths with `/` written as `__` (`agents__<name>__SKILL.md`) | mounted at `/config-bundle`, expanded into a folder at start |
 | ConfigMap `<release>-settings` | runner defaults (`settings.json`) and the non-sensitive settings declared in the config | read and written through the Kubernetes API |
 | Secret `<release>-secrets` | the secret settings declared in the config (tokens, passwords) and the MCP OAuth tokens | read and written through the Kubernetes API |
-| `/data` volume | runs, CLI logins, the target checkout (the config's `target.repo`, cloned at start) | a temporary `emptyDir` by default, lost when the pod restarts; `persistence.enabled=true` keeps it on a PersistentVolumeClaim |
+| `/data` volume | runs, CLI logins, the checkout the agents work in (the config's `checkout.repo`, cloned at start, if it has one) | a temporary `emptyDir` by default, lost when the pod restarts; `persistence.enabled=true` keeps it on a PersistentVolumeClaim |
 | Service `<release>-rancher-harness` | the dashboard | opened through Rancher's service proxy (below) |
 | Ingress (optional, `ingress.enabled`) | the dashboard on a host of its own, behind HTTP basic auth by default | the link Rancher shows in Service Discovery → Ingresses |
 
@@ -74,7 +74,7 @@ helm install … -f config.json
 
 From a local setup, `npm run chart:values` writes both at once to `chart.values.json` (gitignored, mode 600): the
 configuration your `.env` points to as `config.files`, and your `harness.settings.json` as `settingsFile` (its local
-`target` path is ignored in the cluster). Then:
+`checkout` path is ignored in the cluster). Then:
 
 ```bash
 helm install harness ./chart/rancher-harness -n rancher-harness --create-namespace -f chart.values.json
@@ -107,11 +107,14 @@ within 15 seconds. A Role lets the pod `get`/`patch` exactly these objects and t
 ## One checkout per run
 
 In the cluster (`workspaces.perRun`, on by default) each run works in its own `git worktree`
-of the target checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
-checkout, so runs never step on each other and the dashboard's New-run form has no target path. The config's
-`target.setup` (e.g. `yarn install`) runs in it when it is created. A run's worktree is removed once the run passed
+of the checkout – `/data/workspace/runs/<run id>`, started from the latest default branch – instead of the shared
+checkout, so runs never step on each other and the dashboard's New-run form has no checkout path. The config's
+`checkout.setup` (e.g. `yarn install`) runs in it when it is created. A run's worktree is removed once the run passed
 (publish the branch from the pipeline, e.g. with an agent that pushes it); a failed or cancelled run keeps it, so it can
-be rerun from a card. Locally, runs keep using the target path (settings, `--target` or the New-run form).
+be rerun from a card. Locally, runs keep using the same checkout (settings, `--checkout` or the New-run form).
+
+A configuration without a `checkout` needs none of this: nothing is cloned at the start, and each run, also locally, works in an
+empty folder of its own, `work/` in the run's folder – removed and kept in the same cases.
 
 ## Browsers and extra environment
 
@@ -136,7 +139,7 @@ do elsewhere in the cluster; none by default.
 ## Environment variables
 
 Environment the image and chart use – all optional, so local runs keep their defaults: `RANCHER_HARNESS_CONFIG`,
-`RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_TARGET`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
+`RANCHER_HARNESS_CONFIG_BUNDLE`, `RANCHER_HARNESS_CHECKOUT`, `RANCHER_HARNESS_HOST` (`dashboard --host`),
 `RANCHER_HARNESS_ALLOWED_HOSTS` (extra accepted `Host` headers; the chart sets `*`), `RANCHER_HARNESS_SETTINGS_BACKEND` /
 `_CONFIGMAP` / `_SECRET`, `RANCHER_HARNESS_STATE_CONFIGMAP` / `_DIR`, `RANCHER_HARNESS_NAMESPACE`, `RANCHER_HARNESS_RESTART_ON_CHANGE`, `RANCHER_HARNESS_WORKSPACES`
 (the folder of the per-run worktrees). `GET /healthz` answers probes.

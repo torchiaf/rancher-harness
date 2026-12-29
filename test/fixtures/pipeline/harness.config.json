@@ -1,7 +1,7 @@
 {
   "$comment": "Test-only pipeline: neutral agents that exercise the engine (parallel steps, an optional step, a join, a loop) without depending on the real pipeline.",
   "name": "fixture",
-  "target": {
+  "checkout": {
     "repo": "example/repo",
     "path": "."
   },

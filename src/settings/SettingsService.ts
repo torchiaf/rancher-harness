@@ -13,7 +13,7 @@ const MODEL = /^[\w.:/@-]{0,128}$/;
 
 export interface RunDefaults {
   runner: string;
-  target: string;
+  checkout?: string;
   maxIterations: number;
   interruptMode: boolean;
 }
@@ -71,7 +71,13 @@ export class SettingsService {
 
   load(): Settings {
     try {
-      return this.store.read() || {};
+      // Versions up to 1.4.1 have `checkout` as `target`.
+      const { target, ...settings } = (this.store.read() || {}) as Settings & { target?: string };
+
+      return target && !settings.checkout ? {
+        ...settings,
+        checkout: target
+      } : settings;
     } catch (e) {
       throw new SettingsError(`Invalid settings in ${ this.file }: ${ (e as Error).message }`);
     }
@@ -139,7 +145,7 @@ export class SettingsService {
       pipelineRunner: config.runner,
       settings:       {
         defaultRunner:   settings.defaultRunner,
-        target:          settings.target,
+        checkout:        settings.checkout,
         maxIterations:   settings.maxIterations,
         interruptMode:    settings.interruptMode,
         runners:         settings.runners || {}
@@ -169,7 +175,7 @@ export class SettingsService {
   /** Merges an update: string = set, null/'' = remove, absent = keep (so secrets never need to round-trip). */
   static apply(current: Settings, update: SettingsUpdate): Settings {
     const next: Settings = structuredClone(current);
-    const scalar = <K extends 'defaultRunner' | 'target' | 'maxIterations' | 'interruptMode'>(key: K) => {
+    const scalar = <K extends 'defaultRunner' | 'checkout' | 'maxIterations' | 'interruptMode'>(key: K) => {
       if (!(key in update)) {
         return;
       }
@@ -183,7 +189,7 @@ export class SettingsService {
     };
 
     scalar('defaultRunner');
-    scalar('target');
+    scalar('checkout');
     scalar('maxIterations');
     scalar('interruptMode');
     for (const [name, r] of Object.entries(update.runners || {})) {
@@ -237,8 +243,8 @@ export class SettingsService {
     if (settings.interruptMode !== undefined && typeof settings.interruptMode !== 'boolean') {
       errors.push('interruptMode must be true or false');
     }
-    if (settings.target !== undefined && typeof settings.target !== 'string') {
-      errors.push('target must be a string');
+    if (settings.checkout !== undefined && typeof settings.checkout !== 'string') {
+      errors.push('checkout must be a string');
     }
     for (const [name, r] of Object.entries(settings.runners || {})) {
       if (!config.runners[name]) {
@@ -272,7 +278,7 @@ export class SettingsService {
   static effectiveDefaults(config: HarnessConfig, settings: Settings): RunDefaults {
     return {
       runner:          settings.defaultRunner && config.runners[settings.defaultRunner] ? settings.defaultRunner : config.runner,
-      target:          settings.target || process.env.RANCHER_HARNESS_TARGET || config.target?.path || '.',
+      checkout:        config.checkout && (settings.checkout || process.env.RANCHER_HARNESS_CHECKOUT || config.checkout.path || '.'),
       maxIterations:   settings.maxIterations ?? config.limits?.maxIterations ?? 3,
       interruptMode:    settings.interruptMode ?? false
     };

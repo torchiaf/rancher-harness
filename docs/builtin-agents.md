@@ -11,7 +11,7 @@ configuration's agents everywhere:
   in the REST API and the MCP `startRun`; `getPipeline` lists them in `builtins`, their agents in `agents` (flagged
   `builtin`) and their defaults in `enabled`. A disabled built-in step is skipped: its agent does not start, no LLM is
   called. Rerunning a run from a step keeps the steps it turned off; `from` copies them.
-- **Running**: with the run's runner, in the run's checkout, with its `SKILL.md` and output contract; it never changes
+- **Running**: with the run's runner, in the run's working directory, with its `SKILL.md` and output contract; it never changes
   the run's result. The run stays **running** meanwhile: it is only passed or failed – with its
   notification, callback and result – once the built-in steps are done. Cancelling then stops only them; a rerun
   stops them too, and they run again after it.

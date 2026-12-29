@@ -4,9 +4,11 @@
 
 **New run** in the dashboard, or `node src/cli.ts run` ([CLI](cli.md)). A run takes the inputs the configuration declares, and
 optionally a prompt for every agent, attached files, a runner, and which agents take part. The dashboard follows it live: each
-agent's card, and for the selected one its log, prompt and artifact.
+agent's card, and for the selected one its log, prompt and artifact. Above them: what the run is about, its other links, its prompt
+(**Show more** opens all of a long text), the runner and the repositories it works on.
 
-The **Pipeline** page shows what a run will do before you start one: the steps, the inputs and a preview of the graph.
+The **Pipeline** page shows what a run will do before you start one: the steps, with the repository each one's
+work is for, the inputs and a preview of the graph.
 
 ## Turning steps off
 
@@ -70,7 +72,7 @@ In the dashboard, hover a card and click its edit icon (or use `rerun --from <st
 
 - The run restarts **in the same run**. The chosen card, every card after it and any card without a result run again; the other cards keep their result. Earlier attempts stay in the card's iteration history.
 - Iterations restart at 1, so the loop gets a fresh budget of `maxIterations`. Each rerun is numbered, and its prompts, logs and artifacts are named `<step>-r<rerun>-<iteration>`, so nothing from earlier attempts is overwritten.
-- Restarting the loop target keeps the loop source's last failures as feedback.
+- Restarting the step the loop goes back to keeps the loop source's last failures as feedback.
 - **While the run is executing**, the current work stops and the run restarts from the card. Interrupted cards are not counted as failures.
 - **`args.rerunEnabled`** in `agent.json` (default `true`) protects non-idempotent agents, for example one that pushes commits. With `false`, the run cannot restart from that agent, and no rerun can interrupt it while it runs: wait until it has finished. Cards after it can still run again in a later rerun.
 - A run executing in another process (CLI, LangGraph Studio) can only be rerun from that process, or after it has finished.

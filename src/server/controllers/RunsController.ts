@@ -20,7 +20,7 @@ const API_ANSWER_TIMEOUT_SEC = 30 * 60;
 /**
  * Mounted at /api/runs and /api/v1/runs (documented in openapi.ts):
  * GET    /api/runs[?status&limit&view] runs, newest first: summaries (`view=full`: whole states)
- * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, interruptMode?, target?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
+ * POST   /api/runs                    start a run { inputs, notes?, title?, enabled?, attachments?, runner?, maxIterations?, interruptMode?, checkout?, callbackUrl?, from? } (`issue`: inputs.issue; `from`: a run to start again)
  *                                     → 202 (Idempotency-Key header: a repeat returns the same run with 200)
  * GET    /api/runs/:id                run state
  * GET    /api/runs/:id/result         outcome and the latest artifact of every step
@@ -319,7 +319,7 @@ export class RunsController {
       inputs:          this.#toInputs(body),
       runnerName,
       limits,
-      targetPath:      body.target ? String(body.target) : undefined,
+      checkoutPath:    body.checkout ? String(body.checkout) : undefined,
       callbackUrl,
       idempotencyKey,
       enabled,

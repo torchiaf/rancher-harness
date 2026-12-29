@@ -74,7 +74,7 @@ ingress:
 
 # A whole local settings file, in the harness.settings.json format (defaultRunner, runners, maxIterations, env):
 #   --set-file settingsFile=./harness.settings.json
-# Its `target` (a local path) is ignored. Its `env` goes to the Secret (the harness moves the non-sensitive ones to the ConfigMap when it next saves). The values
+# Its `checkout` (a local path) is ignored. Its `env` goes to the Secret (the harness moves the non-sensitive ones to the ConfigMap when it next saves). The values
 # below win over the file.
 settingsFile: ""
 
@@ -97,13 +97,14 @@ state:
   # Use an existing ConfigMap instead (e.g. one that survives `helm uninstall`); the Role grants access to it.
   existingConfigMap: ""
 
-# Each run works in its own git worktree of the target checkout (/data/workspace/runs/<run id>), started from the latest
-# default branch, where the config's `target.setup` (e.g. yarn install) runs first. It is removed once the run passed
-# (its branch was pushed); failed runs keep it for reruns. Off: every run shares the checkout.
+# Each run works in its own git worktree of the checkout (/data/workspace/runs/<run id>), started from the latest
+# default branch, where the config's `checkout.setup` (e.g. yarn install) runs first. It is removed once the run passed
+# (its branch was pushed); failed runs keep it for reruns. Off: every run shares the checkout. A config without a
+# `checkout` ignores this: its runs always have an empty folder of their own.
 workspaces:
   perRun: true
 
-# Commit identity used by the agents in the target checkout.
+# Commit identity used by the agents in the checkout.
 git:
   userName: Rancher Harness
   userEmail: rancher-harness@users.noreply.github.com

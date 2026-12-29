@@ -61,9 +61,7 @@ const cancelling = ref(false);
 const cancelError = ref('');
 const deleteStale = computed(() => (toDelete.value || []).filter(isLive));
 
-const subtitle = computed(() => (config.value ? config.value.target?.repo || config.value.name : 'AI harness for Rancher'));
-// The open run's issue, otherwise the target repository on GitHub.
-const subtitleUrl = computed(() => run.value?.inputs.issue || (config.value?.target?.repo ? `https://github.com/${ config.value.target.repo }` : ''));
+const subtitle = computed(() => (config.value?.name || 'AI harness for Rancher'));
 // The step the user picked; otherwise the running step (also a built-in one, after the pipeline), else the first one.
 const activeStep = computed(() => {
   const r = run.value;
@@ -123,7 +121,7 @@ function selectRun(id: string): void {
 const stepIcons = computed(() => Object.fromEntries([...Object.values(run.value?.steps || {}), ...Object.values(run.value?.builtins || {})]
   .map((s) => [s.id, s.builtin ? s.icon : icons.value[agentOf(s)]])));
 
-// Settings change the defaults shown in the New-run form (runner, target, max iterations).
+// Settings change the defaults shown in the New-run form (runner, checkout, max iterations).
 async function reloadConfig(): Promise<void> {
   config.value = await api.config();
 }
@@ -341,7 +339,7 @@ function centerPanel(e: MouseEvent): void {
   <AppHeader
     :view="view"
     :subtitle="subtitle"
-    :subtitle-url="subtitleUrl"
+    :subtitle-url="config?.url"
     :chat="hasChat && run ? { open: chatOpen, unread } : undefined"
     @navigate="(v) => (v === 'pipeline' ? openPipeline() : v === 'agents' ? openAgents() : v === 'state' ? openState() : v === 'settings' ? openSettings() : openRuns(runId))"
     @new-run="openNewRun()"
@@ -496,7 +494,7 @@ function centerPanel(e: MouseEvent): void {
     </p>
     <p>
       This permanently removes the run folder: prompts, agent logs, artifacts and summary.
-      Code the agents changed in the target repo is not touched.
+      Code the agents changed in the checkout is not touched.
     </p>
     <p
       v-if="deleteStale.length"
@@ -569,7 +567,7 @@ function centerPanel(e: MouseEvent): void {
     </p>
     <p v-else>
       This stops the running agent and ends the run as <b>cancelled</b>. It cannot be resumed: start a new run to try again.
-      Logs, artifacts and any code the agents already changed in the target repo are kept.
+      Logs, artifacts and any code the agents already changed in the checkout are kept.
     </p>
   </ConfirmDialog>
 

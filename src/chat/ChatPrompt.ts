@@ -141,7 +141,7 @@ export class ChatPrompt {
       `- This run: \`${ runDir }\` – \`state.json\`, \`events.jsonl\` (every event, with times), and per step \`<step>-<iteration>\``,
       '  (`<step>-r<rerun>-<iteration>` after a rerun): `prompts/*.md` (exactly what the agent was told), `logs/*.log` (what it did),',
       '  `artifacts/*.json` and `*.md` (its result); `attachments/`, `questions/`, `chat/`.',
-      `- The code it works on: \`${ run.target.path }\`${ fs.existsSync(run.target.path) ? '' : ' (removed: the run passed)' }`,
+      `- The code it works on: \`${ run.checkout.path }\`${ fs.existsSync(run.checkout.path) ? '' : ' (removed: the run passed)' }`,
       `- The other runs: \`${ path.dirname(runDir) }\``,
       `- The pipeline and its agents (\`agents/<agent>/SKILL.md\`): \`${ config.dir || '.' }\`; the built-in agents: \`${ path.join(HARNESS_HOME, 'builtins') }\``,
       `- The harness itself: \`${ path.join(HARNESS_HOME, 'src') }\`${ fs.existsSync(readme) ? `, its documentation \`${ readme }\` and \`${ path.join(HARNESS_HOME, 'docs') }\`` : '' }`,

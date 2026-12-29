@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import ThemeToggle from './ThemeToggle.vue';
+import { homepage } from '../../../package.json';
 import type { View } from '../composables/useRoute.ts';
 
-/** `chat`: the open run's chat, when it has one; `unread`: the messages that came since the user closed it. */
+/** `subtitle`: which harness this is, with the page of its configuration; `chat`: the open run's chat, when it has one; `unread`: the messages that came since the user closed it. */
 defineProps<{ view: View; subtitle: string; subtitleUrl?: string; chat?: { open: boolean; unread: number } }>();
 defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
 </script>
@@ -30,7 +31,11 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
       <span class="product">
         <a
           class="product-name"
-          href="#/runs"
+          :href="homepage"
+          target="_blank"
+          rel="noopener"
+          :title="homepage"
+          data-testid="header-title"
         >Rancher Harness</a>
         <a
           v-if="subtitleUrl"
@@ -44,6 +49,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
         <span
           v-else
           class="product-sub"
+          data-testid="header-subtitle"
         >{{ subtitle }}</span>
       </span>
     </div>

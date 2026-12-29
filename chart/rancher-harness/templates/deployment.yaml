@@ -36,8 +36,8 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       initContainers:
-        # Prepares the data volume and clones the config's target repository when it is missing (and runs its
-        # `target.setup` there, unless each run gets its own workspace, set up when the run starts).
+        # Prepares the data volume and clones the config's `checkout.repo` when it is missing (and runs its
+        # `checkout.setup` there, unless each run gets its own workspace, set up when the run starts).
         - name: setup
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}

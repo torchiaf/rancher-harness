@@ -21,7 +21,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 ```bash
 node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
                     [--disable <step…>] [--enable <step…>]
-                    [--runner <runner>] [--target <repo-path>]
+                    [--runner <runner>] [--checkout <path>]
                     [--max-iterations 3] [--interrupt-mode | --no-interrupt-mode] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
 node src/cli.ts runs
@@ -35,7 +35,7 @@ node src/cli.ts state list | show <step> | clear [step]   # documents kept by th
 node src/cli.ts state export [file] | import <file>      # download them / upload them to another harness
 node src/cli.ts install --target <repo> [--force]
 node src/cli.ts settings [show|init|set|unset|test] [--live]
-node src/cli.ts prepare                       # clone the config's target.repo when the target checkout is missing
+node src/cli.ts prepare                       # clone the config's checkout.repo when it is missing; nothing to do without a `checkout`
 node src/cli.ts bundle [dir] [--configmap <name>] [--exclude <glob...>]   # a config folder as a ConfigMap / Helm values
 
 # global options, before or after the command

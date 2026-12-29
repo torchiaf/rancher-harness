@@ -36,7 +36,7 @@ shorten them, and drop the least important first (from the bottom of the list be
    artifacts of every step that ran, not only their summaries; write what the step should have done.
 4. **Patterns, conventions and rules of the code** that the change applied or that the checks enforced: how the code is
    structured, which APIs and components to use, how tests are written, performance or reactivity practices. Read the
-   change in the target checkout (the branch or commit the steps report: `git log`, `git show`).
+   change in your working directory (the branch or commit the steps report: `git log`, `git show`).
 5. **Requirements of the task** that will matter again, e.g. instructions of the issue.
 
 What the issue itself says, or how this run implemented it, is not a lesson: the next run on that issue reads the
@@ -126,7 +126,7 @@ Keep this structure (create it the first time; leave out empty sections and the 
 - Rewrite the document as a whole whenever that makes it shorter or clearer – reorder, merge, reword – but never drop
   a lesson without merging it somewhere, and never empty the document.
 - Nothing worth keeping: leave the document as it is.
-- Do not change, commit or push anything in the target checkout.
+- Do not change, commit or push anything in your working directory.
 
 ## Output
 

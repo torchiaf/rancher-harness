@@ -1,6 +1,6 @@
 {
   "defaultRunner": "<a runner of harness.config.json `runners`, e.g. copilot>",
-  "target": "<checkout of the target repo, relative to harness.config.json>",
+  "checkout": "<your checkout of the repository the agents work in, relative to harness.config.json>",
   "maxIterations": 3,
   "runners": {
     "<runner>": { "model": "<model name>", "extraArgs": [] }

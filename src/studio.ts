@@ -3,12 +3,14 @@
 // Studio invokes the graph itself; each Studio thread gets its own Orchestrator session, so its runs
 // are persisted under .runs/studio-<thread> and show up in the Rancher Harness dashboard as well.
 import './env.ts';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { LangGraphRunnableConfig } from '@langchain/langgraph';
 import { ConfigLoader } from './config/ConfigLoader.ts';
 import { AgentCatalog } from './config/AgentCatalog.ts';
 import { HarnessGraphBuilder, type GraphHooks } from './pipeline/HarnessGraphBuilder.ts';
 import { Orchestrator } from './pipeline/Orchestrator.ts';
+import { Workspaces } from './pipeline/Workspaces.ts';
 import { RunnerFactory } from './runners/RunnerFactory.ts';
 import { SettingsService } from './settings/SettingsService.ts';
 import { RunStore } from './storage/RunStore.ts';
@@ -71,15 +73,20 @@ export class StudioSessions {
     if (!s || (inputs && s.state.status !== 'running')) {
       const settings = this.#settings;
 
+      const store = new RunStore(DEFAULT_RUNS_DIR, `studio-${ id }-${ Date.now().toString(36) }`);
+      const { checkout } = SettingsService.effectiveDefaults(this.config, settings);
+      const checkoutPath = checkout ? path.resolve(this.config.dir || '.', process.env.RANCHER_HARNESS_CHECKOUT || checkout) : Workspaces.emptyDir(store.dir);
+
+      fs.mkdirSync(checkoutPath, { recursive: true });
       s = new Orchestrator({
-        config:     this.config,
-        store:      new RunStore(DEFAULT_RUNS_DIR, `studio-${ id }-${ Date.now().toString(36) }`),
-        runner:     this.#runners.create(this.#runnerName, settings),
-        runnerName: this.#runnerName,
-        model:      settings.runners?.[this.#runnerName]?.model,
-        inputs:     inputs || {},
-        catalog:    this.#catalog,
-        targetPath: path.resolve(this.config.dir || '.', process.env.RANCHER_HARNESS_TARGET || settings.target || this.config.target?.path || '.')
+        config:       this.config,
+        store,
+        runner:       this.#runners.create(this.#runnerName, settings),
+        runnerName:   this.#runnerName,
+        model:        settings.runners?.[this.#runnerName]?.model,
+        inputs:       inputs || {},
+        catalog:      this.#catalog,
+        checkoutPath
       });
       s.begin();
       this.#sessions.set(id, s);

@@ -231,7 +231,7 @@ export class ChatService {
         iteration:    1,
         attempt:      1,
         // A passed run's own checkout is gone.
-        cwd:          fs.existsSync(run.target.path) ? run.target.path : runDir,
+        cwd:          fs.existsSync(run.checkout.path) ? run.checkout.path : runDir,
         runDir,
         toolsDir:     Orchestrator.toolsDir(this.#runs.config),
         chat:         { message: message.text },

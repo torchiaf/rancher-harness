@@ -24,7 +24,7 @@ import type { HarnessConfig, RunEvent, RunInputs } from '../types.ts';
 
 interface GlobalOptions { config?: string; runsDir?: string }
 interface RunOptions {
-  issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; target?: string; disable?: string[]; enable?: string[];
+  issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; checkout?: string; disable?: string[]; enable?: string[];
   maxIterations?: number; interruptMode?: boolean; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
@@ -112,7 +112,7 @@ export class HarnessCli {
 
         return this.settings.ready();
       })
-      .addHelpText('after', '\nDefaults for --runner, --target and --max-iterations come from harness.settings.json, then harness.config.json.');
+      .addHelpText('after', '\nDefaults for --runner, --checkout and --max-iterations come from harness.settings.json, then harness.config.json.');
 
     program
       .command('run')
@@ -125,7 +125,7 @@ export class HarnessCli {
       .option('--disable <step...>', 'turn steps off for this run (they are reported skipped)')
       .option('--enable <step...>', 'turn steps on for this run (over their <AGENT>_ENABLED setting)')
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
-      .option('--target <repo-path>', 'checkout of the target repository')
+      .option('--checkout <path>', 'checkout the agents work in')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
       .option('--interrupt-mode', 'agents may ask you questions while they run, and wait for the answer (in the dashboard\'s chat, or `answer`)')
       .option('--no-interrupt-mode', 'agents never ask you anything (the default, unless the `interruptMode` setting is true)')
@@ -237,7 +237,7 @@ export class HarnessCli {
 
     program
       .command('prepare')
-      .description('clone the target repository (config `target.repo`) when its checkout is missing, then run `target.setup` in it (in each run\'s workspace instead with RANCHER_HARNESS_WORKSPACES)')
+      .description('clone the repository the agents work in (config `checkout.repo`) when its checkout is missing, then run `checkout.setup` in it (in each run\'s workspace instead with RANCHER_HARNESS_WORKSPACES)')
       .action(() => this.prepare());
 
     program
@@ -296,7 +296,7 @@ export class HarnessCli {
     const { orchestrator, store, done } = this.runs.start({
       inputs,
       runnerName:      opts.runner,
-      targetPath:      opts.target,
+      checkoutPath:    opts.checkout,
       limits,
       enabled,
       interruptMode: opts.interruptMode
@@ -304,7 +304,7 @@ export class HarnessCli {
     const { runner, model } = orchestrator.state;
 
     console.log(`▶ run ${ store.runId } (runner: ${ runner }${ model ? `, model: ${ model }` : '' }, max ${ orchestrator.limits.maxIterations } iterations)`);
-    console.log(`  target: ${ orchestrator.state.target.path }`);
+    console.log(`  works in: ${ orchestrator.state.checkout.path }`);
     if (server) {
       console.log(`  live: http://localhost:${ server.port }/#/runs/${ store.runId }`);
     }
@@ -453,33 +453,38 @@ export class HarnessCli {
   }
 
   prepare(): void {
-    const target = path.resolve(this.config.dir || '.', SettingsService.effectiveDefaults(this.config, this.settings.load()).target);
-    const repo = this.config.target?.repo;
+    const { checkout: configured } = SettingsService.effectiveDefaults(this.config, this.settings.load());
 
-    if (fs.existsSync(path.join(target, '.git'))) {
-      return console.log(`✔ ${ target } is already a checkout`);
+    if (!configured) {
+      return console.log('✔ nothing to check out: the config has no `checkout`');
+    }
+    const checkout = path.resolve(this.config.dir || '.', configured);
+    const repo = this.config.checkout?.repo;
+
+    if (fs.existsSync(path.join(checkout, '.git'))) {
+      return console.log(`✔ ${ checkout } is already a checkout`);
     }
     if (!repo) {
-      throw new Error(`${ target } is missing and the config has no \`target.repo\` to clone`);
+      throw new Error(`${ checkout } is missing and the config has no \`checkout.repo\` to clone`);
     }
     // `owner/name` is a GitHub repository; anything else (https://…, git@…, a path) is used as is.
     const url = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${ repo }.git` : repo;
 
-    console.log(`cloning ${ repo } into ${ target }…`);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (spawnSync('git', ['clone', url, target], { stdio: 'inherit' }).status !== 0) {
+    console.log(`cloning ${ repo } into ${ checkout }…`);
+    fs.mkdirSync(path.dirname(checkout), { recursive: true });
+    if (spawnSync('git', ['clone', url, checkout], { stdio: 'inherit' }).status !== 0) {
       throw new Error(`git clone of ${ repo } failed`);
     }
-    const setup = this.config.target?.setup;
+    const setup = this.config.checkout?.setup;
 
     // With one workspace per run, each run's workspace is set up instead (see Workspaces).
     if (setup && !process.env.RANCHER_HARNESS_WORKSPACES) {
       console.log(`setting up the checkout: ${ setup.join(' ') }`);
       if (spawnSync(setup[0], setup.slice(1), {
-        cwd:   target,
+        cwd:   checkout,
         stdio: 'inherit'
       }).status !== 0) {
-        fs.rmSync(target, {
+        fs.rmSync(checkout, {
           recursive: true,
           force:     true
         });

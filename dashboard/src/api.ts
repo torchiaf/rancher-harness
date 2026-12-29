@@ -11,10 +11,11 @@ import type {
 
 export type { McpServerView } from '../../src/types.ts';
 
-export type DashboardConfig = Pick<HarnessConfig, 'name' | 'target' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
+export type DashboardConfig = Pick<HarnessConfig, 'name' | 'checkout' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
+  url?: string;
   runners: string[];
   agents: Omit<Agent, 'dir' | 'skillMeta'>[];
-  /** Each run gets its own checkout (a cluster deployment): the target path is not chosen per run. */
+  /** Each run gets its own checkout (a cluster deployment): its path is not chosen per run. */
   workspaces?: boolean;
   /** Whether the agents may ask the user questions while they run, by default. */
   interruptMode: boolean;
@@ -37,7 +38,7 @@ export interface NewRunRequest {
   runner?: string;
   maxIterations?: number;
   interruptMode?: boolean;
-  target?: string;
+  checkout?: string;
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -191,6 +192,25 @@ export function issueLabel(url: string): string {
   const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(?:issues|pull)\/(\d+)(?:\/commits\/([0-9a-f]{7,40}))?/);
 
   return m ? `${ m[1] }#${ m[2] }${ m[3] ? `@${ m[3].slice(0, 7) }` : '' }` : url;
+}
+
+/** The page of a repository of the config: a GitHub `owner/name`, or the git URL it is; empty for any other (e.g. ssh). */
+export function repoUrl(repo: string): string {
+  if (/^https?:\/\//.test(repo)) {
+    return repo.replace(/\.git$/, '');
+  }
+
+  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${ repo }` : '';
+}
+
+/** The repositories in one short text: the only one in full, else the names of the first three and how many more. */
+export function reposLabel(repos: string[]): string {
+  if (repos.length < 2) {
+    return repos[0] || '';
+  }
+  const names = repos.slice(0, 3).map((r) => r.replace(/\.git$/, '').split('/').pop());
+
+  return `${ names.join(', ') }${ repos.length > 3 ? ` +${ repos.length - 3 }` : '' }`;
 }
 
 /** Whether a text does not fit in the two lines the run header gives it. */

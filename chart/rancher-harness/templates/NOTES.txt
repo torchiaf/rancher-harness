@@ -1,4 +1,4 @@
-Rancher Harness is starting (one replica; the first start clones the config's target repository onto the data volume).
+Rancher Harness is starting (one replica; the first start clones the repository the agents work in onto the data volume).
 {{- if .Values.ingress.enabled }}
 
 Dashboard: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}

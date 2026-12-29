@@ -6,7 +6,7 @@ import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
 import type { Runner, RunState } from '../src/types.ts';
-import { issueLabel } from '../dashboard/src/api.ts';
+import { issueLabel, repoUrl, reposLabel } from '../dashboard/src/api.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -656,4 +656,13 @@ test('POST /api/runs and /rerun save prompt attachments into the run folder and 
 test('issueLabel: a pull request commit URL shows the short commit', () => {
   assert.equal(issueLabel('https://github.com/rancher/dashboard/pull/20009'), 'dashboard#20009');
   assert.equal(issueLabel('https://github.com/rancher/dashboard/pull/20009/commits/079cbd32a341e72ea24803937a2ae2bcadd284a0'), 'dashboard#20009@079cbd3');
+});
+
+test('reposLabel and repoUrl: one repository in full, more by name, and only web pages as links', () => {
+  assert.equal(reposLabel(['rancher/dashboard']), 'rancher/dashboard');
+  assert.equal(reposLabel(['rancher/a', 'https://git.example.com/x/b.git']), 'a, b');
+  assert.equal(reposLabel(['o/a', 'o/b', 'o/c', 'o/d', 'o/e']), 'a, b, c +2');
+  assert.equal(repoUrl('rancher/dashboard'), 'https://github.com/rancher/dashboard');
+  assert.equal(repoUrl('https://git.example.com/x/b.git'), 'https://git.example.com/x/b');
+  assert.equal(repoUrl('git@github.com:rancher/dashboard.git'), '');
 });

@@ -45,7 +45,13 @@ export class RunRepository {
       return null;
     }
     try {
-      return RunRepository.interrupted(dir, JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as RunState);
+      const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as RunState & { target?: RunState['checkout'] };
+
+      // Runs of versions up to 1.4.1 have it as `target`.
+      state.checkout ??= state.target!;
+      delete state.target;
+
+      return RunRepository.interrupted(dir, state);
     } catch {
       return null;
     }

@@ -586,8 +586,8 @@ test('the prompt lists the bundled tools of the agent (the config\'s, then the h
 
   assert.equal(state.status, 'passed');
   assert.match(prompts[0], /## Bundled tools[^\n]*\n\n- `sample\.ts`: `[^`]*fixtures\/pipeline\/tools\/sample\.ts`/);
-  assert.match(prompts[0], /- `storybook\.ts`: `[^`]*\/tools\/storybook\.ts`/, 'a harness tool the config does not have');
-  assert.doesNotMatch(prompts[0], /fixtures\/pipeline\/tools\/storybook\.ts/);
+  assert.match(prompts[0], /- `figma\.ts`: `[^`]*\/tools\/figma\.ts`/, 'a harness tool the config does not have');
+  assert.doesNotMatch(prompts[0], /fixtures\/pipeline\/tools\/figma\.ts/);
   assert.doesNotMatch(prompts[0], /- `git`:/);
 });
 
@@ -628,7 +628,50 @@ test('steps after the loop do not run when the loop is exhausted', async() => {
   assert.equal(state.steps.report.status, 'pending');
 });
 
-test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up with target.setup, removed once it passed', async(t) => {
+test('without a `checkout` each run works in an empty folder of its own, a git repository, removed once it passed', async() => {
+  const { checkout: _checkout, ...cfg } = config;
+  const seen: { cwd: string; files: string[]; root: string; prompt: string }[] = [];
+  const start = (fail: boolean) => runManager({
+    cfg,
+    runner: {
+      async execute(ctx: RunnerContext) {
+        seen.push({
+          cwd:    ctx.cwd,
+          files:  fs.readdirSync(ctx.cwd),
+          root:   execFileSync('git', ['-C', ctx.cwd, 'rev-parse', '--show-toplevel']).toString().trim(),
+          prompt: ctx.prompt
+        });
+        fs.writeFileSync(ctx.artifactPath, JSON.stringify(fail ? { summary: 'no status' } : {
+          status:      'pass',
+          summary:     'ok',
+          items:       [],
+          changes:     [],
+          checksAdded: ['a'],
+          failures:    []
+        }));
+      }
+    }
+  }).start({
+    inputs,
+    limits: { retries: 0 }
+  });
+  const run = start(false);
+  const passed = await run.done;
+  const work = path.join(run.store.dir, 'work');
+
+  assert.equal(passed.status, 'passed');
+  assert.ok(seen.length && seen.every((s) => s.cwd === work && fs.realpathSync(run.store.dir) === path.dirname(s.root)), 'git stays in the folder of the run');
+  assert.deepEqual(seen[0].files, ['.git']);
+  assert.match(seen[0].prompt, /Your working directory: `[^`]*\/work`, a folder of this run/);
+  assert.ok(!fs.existsSync(work), 'a passed run\'s folder is removed');
+
+  const failing = start(true);
+
+  assert.equal((await failing.done).status, 'failed');
+  assert.ok(fs.existsSync(path.join(failing.store.dir, 'work')), 'a failed run keeps it, for a rerun');
+});
+
+test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up with checkout.setup, removed once it passed', async(t) => {
   const dir = tmpDir();
   const base = path.join(dir, 'checkout');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
@@ -645,8 +688,8 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
   t.after(() => delete process.env.RANCHER_HARNESS_WORKSPACES);
   const cfg = (setup: string[]) => ({
     ...config,
-    target: {
-      ...config.target,
+    checkout: {
+      ...config.checkout,
       path: base,
       setup
     }
@@ -681,7 +724,7 @@ test('with RANCHER_HARNESS_WORKSPACES each run works in its own worktree, set up
   const workspace = path.join(dir, 'workspaces', passed.id);
 
   assert.equal(passed.status, 'passed');
-  assert.ok(seen.length && seen.every((s) => s.cwd === workspace && s.head === git('rev-parse', 'HEAD') && s.setUp), 'every step ran in the run\'s worktree, after target.setup');
+  assert.ok(seen.length && seen.every((s) => s.cwd === workspace && s.head === git('rev-parse', 'HEAD') && s.setUp), 'every step ran in the run\'s worktree, after checkout.setup');
   assert.ok(!fs.existsSync(workspace), 'a passed run\'s workspace is removed');
   assert.ok(!git('worktree', 'list').includes(passed.id));
 

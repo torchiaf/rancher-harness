@@ -7,6 +7,8 @@ export interface StepConfig {
   /** Agent that runs this step (folder name under agents/). */
   agent: string;
   dependsOn?: string[];
+  /** The repository this step's work is for – its code, or its review – (a GitHub `owner/name`, or a git URL), shown in the dashboard. */
+  target?: string;
   optional?: boolean;
   /**
    * Steps this step is only useful with: when one of them is turned off for a run, this step is turned off too
@@ -78,12 +80,15 @@ export interface InstallConfig {
 
 export interface HarnessConfig {
   name: string;
+  /** The page of this configuration (e.g. its folder on GitHub), opened from its name in the dashboard; without one the name is not a link. */
+  url?: string | null;
   /**
-   * The target repository: `repo` (a GitHub `owner/name`, or any git URL), its checkout `path` (relative to the config),
+   * The repository the harness checks out, which the agents work in: `repo` (a GitHub `owner/name`, or any git URL), its local `path` (relative to the config),
    * and `setup`, a command run in a fresh checkout to install its dependencies (`prepare`, and every run's own workspace
-   * when the harness gives each run one: RANCHER_HARNESS_WORKSPACES).
+   * when the harness gives each run one: RANCHER_HARNESS_WORKSPACES). Without it, for a pipeline that works inside no
+   * repository, each run gets an empty folder of its own.
    */
-  target?: { repo?: string; path?: string; setup?: string[] };
+  checkout?: { repo?: string; path?: string; setup?: string[] };
   runner: string;
   runners: Record<string, RunnerConfig>;
   mcpConfig?: string;
@@ -302,7 +307,10 @@ export interface RunState {
   runner: string;
   /** Model configured for the runner in harness.settings.json, if any. */
   model?: string;
-  target: { repo?: string; path: string };
+  /** The agents' working directory, and the repository it is a checkout of. */
+  checkout: { repo?: string; path: string };
+  /** The repositories the pipeline works on (the config's `checkout`, and the `target` of its steps). Absent in runs of older versions. */
+  repos?: string[];
   limits: Limits;
   iteration: number;
   /** Reruns so far; the current pass is `reruns.length` (0 = the original run). Iterations restart at 1 on each rerun. */
@@ -379,7 +387,8 @@ export interface RunnerSettings {
 
 export interface Settings {
   defaultRunner?: string;
-  target?: string;
+  /** Path of the agents' working directory, instead of the config's `checkout.path`. */
+  checkout?: string;
   maxIterations?: number;
   /** Whether agents may ask the user questions while they run, by default (default false). */
   interruptMode?: boolean;
@@ -435,7 +444,7 @@ export interface EnvField {
 
 export interface SettingsUpdate {
   defaultRunner?: string | null;
-  target?: string | null;
+  checkout?: string | null;
   maxIterations?: number | null;
   interruptMode?: boolean | null;
   runners?: Record<string, RunnerSettings>;
@@ -456,10 +465,10 @@ export interface EnvView extends EnvField {
 export interface SettingsView {
   file: string;
   exists: boolean;
-  defaults: { runner: string; target: string; maxIterations: number; interruptMode: boolean };
+  defaults: { runner: string; checkout?: string; maxIterations: number; interruptMode: boolean };
   /** Runner committed in harness.config.json, used when no defaultRunner is set. */
   pipelineRunner: string;
-  settings: { defaultRunner?: string; target?: string; maxIterations?: number; interruptMode?: boolean; runners: Record<string, RunnerSettings> };
+  settings: { defaultRunner?: string; checkout?: string; maxIterations?: number; interruptMode?: boolean; runners: Record<string, RunnerSettings> };
   env: EnvView[];
   /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
   runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];

@@ -21,8 +21,8 @@ Start from a copy of the [existing configuration](../README.md#configurations) c
 one that reviews pull requests – and adapt:
 
 1. **Pipeline config (`harness.config.json`):**
-   - `name`
-   - `target.repo` (e.g. `<owner>/<repo>`) and `target.path` (a local clone, relative to the config file). You can also override the path per run with `--target <path>`, the `target` setting in `harness.settings.json`, or `RANCHER_HARNESS_TARGET` for LangGraph Studio.
+   - `name`, and `url`: the page its name opens in the dashboard (optional)
+   - `checkout.repo` (e.g. `<owner>/<repo>`), the repository the agents work in, if they work in one, and `checkout.path` (a local clone, relative to the config file). You can also override the path per run with `--checkout <path>`, the `checkout` setting in `harness.settings.json`, or `RANCHER_HARNESS_CHECKOUT` for LangGraph Studio.
    - `steps` (which agent each step uses, dependencies, optional steps) and `loop`, if you change step ids
 2. **Agent skills (`agents/<name>/SKILL.md`).** Replace the repo-specific instructions: package paths, build, test, lint and e2e commands, conventions and reference pull requests.
 3. **Agent manifests (`agents/<name>/agent.json`).** Update `title`, `description`, `settings`, `tools`, `mcp` and the `output` contract if the artifacts change. Settings and MCP servers appear in the dashboard on their own.
@@ -40,17 +40,18 @@ Things to keep in mind:
 
 | Key | Meaning |
 |---|---|
-| `steps[]` | `{ id, agent, dependsOn?, optional?, requires? }`. Each step becomes a LangGraph node. Steps whose dependencies are satisfied run in parallel. `requires`: steps this one is only useful with – when one of them is turned off for a run, this one is turned off too. The **Pipeline** page of the dashboard has a preview of them: the stages, what each step does and hands on, and what turns it off. |
+| `steps[]` | `{ id, agent, dependsOn?, target?, optional?, requires? }`. Each step becomes a LangGraph node. Steps whose dependencies are satisfied run in parallel. `requires`: steps this one is only useful with – when one of them is turned off for a run, this one is turned off too. `target`: the repository the step's work is for, if any – the one whose code it changes, or that gets its review (`owner/name`, or a git URL): the Pipeline page links it, and a run shows all those of its steps. Where the agents work is another thing: the config's `checkout`. The **Pipeline** page of the dashboard has a preview of them: the stages, what each step does and hands on, and what turns it off. |
 | `loop` | `{ from, to, until: { field, equals }, feedbackField }`. After `from` runs, the loop gate re-runs `to` and everything downstream of it, passing along `from.artifact[feedbackField]`. Steps that depend on `from` run **once, after the loop passed** (all of them in parallel); `from` must be their only direct dependency. They don't run when the loop is exhausted. |
 | `limits` | `maxIterations`, `retries` (extra attempts per step), `stepTimeoutSec`, `runTimeoutSec` |
 | `runner` / `runners` | Default runner and command templates. Placeholders: `{prompt}` `{promptFile}` `{artifact}` `{markdown}` `{cwd}` `{runDir}` `{agentDir}` `{toolsDir}` `{mcpConfig}`. `title`, `icon`, `login` and `settings` (its credentials, `{ key, label, help?, secret? }`) make up its Settings card; `simulate` takes `speed` and `failFirst`. |
 | `toolsDir` | The config's own tools, relative to the config; they add to the harness's [`tools/`](../tools) (a tool is looked up in `toolsDir` first). An agent's `tools` entries that are files there are listed with their path in its prompt and copied next to its skill by `install`; other entries (`git`, `gh`…) are CLIs. |
-| `inputs` | The run inputs, e.g. the URL of an issue or a pull request: `[{ key, label, type: "url" \| "urls" \| "list" \| "text", required?, placeholder?, help? }]`. They are the fields of the New-run form, set with `--input key=value` (`--issue <url>` is `--input issue=<url>`) or `inputs` in `POST /api/runs` and the MCP `startRun`; a run can't start without the `required` ones. `issue` is the run's main input: its URL becomes the run's title and link. It can be a pull request or any other URL; set its `label` to say what it is. Every agent gets all of them in its prompt. |
+| `inputs` | The run inputs, e.g. the URL of an issue or a pull request: `[{ key, label, type: "url" \| "urls" \| "list" \| "text", required?, placeholder?, help? }]`. They are the fields of the New-run form, set with `--input key=value` (`--issue <url>` is `--input issue=<url>`) or `inputs` in `POST /api/runs` and the MCP `startRun`; a run can't start without the `required` ones. `issue` is the run's main input: its URL becomes the run's title and link. It can be a pull request or any other URL; set its `label` to say what it is. The other links are shown under the title – a GitHub issue or pull request by its name (`repo#12`), any other by its `label`. Every agent gets all of them in its prompt. |
 | `install` | Targets of `install`: `skills` (folders), `orchestrator` (`{ source, targets }`), `mcp`, `hint`. |
 | `demo` | `{ title?, inputs? }` used by `run --demo` / `npm run demo`. |
-| `target` | Target repo (`repo`) and local checkout (`path`, relative to the config file; overridden by `--target` or the `target` setting). `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. `setup` also runs in each run's own workspace (see [One checkout per run](deployment.md#one-checkout-per-run)). |
+| `name`, `url` | The name of the configuration, shown under the title of the dashboard, and the page it opens, e.g. its folder on GitHub. Without a `url`, or with an empty one, the name is not a link. |
+| `checkout` | The repository the harness checks out, the agents' working directory: `repo`, and its local `path` (relative to the config file; overridden by `--checkout` or the `checkout` setting). There is one at most, however many repositories the steps work for (their `target`). A pipeline that works inside no repository – e.g. one that has other harnesses do the work – leaves it out: each run then starts in an empty folder of its own, `work/` in the run's folder, removed once the run passed. Up to 1.4.1 it was named `target`. `repo` is a GitHub `owner/name` or any git URL; `prepare` clones it into the path when it is missing, then runs `setup` (a command, e.g. `["yarn", "install", "--frozen-lockfile"]`) in the fresh checkout. `setup` also runs in each run's own workspace (see [One checkout per run](deployment.md#one-checkout-per-run)). |
 
-The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
+The config is validated at load time. Validation rejects unknown agents, agent folders with files other than `agent.json` and `SKILL.md`, invalid `inputs`, a `url` that is not http(s), a step's `target` that is not one repository, MCP servers that an agent lists but `mcp/mcp.json` doesn't define, unknown dependencies, cycles, a loop whose `from` step doesn't depend on its `to` step, and an undefined default runner.
 
 ## Adding an agent
 
@@ -68,10 +69,10 @@ For every step attempt the orchestrator:
 1. Builds a prompt and saves it to `.runs/<id>/prompts/<step>-<iteration>.md`. The prompt contains:
    - the task inputs
    - the upstream artifacts
-   - the loop feedback, for the loop target only
+   - the loop feedback, only for the step the loop goes back to
    - the agent `SKILL.md`
    - the output contract
-2. Runs the agent in the target repo, with the step's abort signal and timeout.
+2. Runs the agent in the checkout (or the run's own folder), with the step's abort signal and timeout.
 3. Reads `.runs/<id>/artifacts/<step>-<iteration>.json` and checks it:
    - **Missing file, invalid JSON or missing required fields**: the attempt fails and LangGraph's `retryPolicy` decides whether to retry.
    - **`"status": "skipped"`**: the step is marked skipped.
@@ -124,13 +125,12 @@ Any configuration's agents can list these in their `agent.json` `tools`; they ar
 | Tool | What it does |
 |---|---|
 | `figma.ts` | Figma REST API: node tree, styles, text, PNG/SVG exports (`FIGMA_TOKEN`) |
-| `storybook.ts` | the published Rancher Storybook: search components, stories, args, import paths |
 | `browser-sidecar.ts` | runs a command in the chart's browser sidecar (`$BROWSER_SIDECAR_URL`) |
 | `screen-record.ts` | records a browser page over CDP (`$BROWSER_CDP_URL`) into an animated GIF and a .webm |
 | `ask-user.ts` | asks the user a question and waits for the answer (given to every agent of a run in [Interrupt Mode](runs.md#interrupt-mode)) |
 | `deploy-rancher.sh` | a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally) |
 
-A configuration can add its own with `toolsDir`.
+A configuration adds its own with `toolsDir`: a tool that knows about one product or repository belongs there.
 
 ## Runners
 
@@ -141,6 +141,6 @@ is the harness's built-in offline runner. The ones the existing configurations d
 |---|---|
 | `copilot` | `copilot -p <prompt> --allow-all-tools --allow-all-paths --add-dir <run dir> --add-dir <tools dir> --additional-mcp-config @<mcp config>` (GitHub Copilot CLI). Headless mode can't approve permission prompts: `--allow-all-paths` lets commands use any path (newer CLIs otherwise refuse e.g. `2>/dev/null`), and `--add-dir` grants write access to the run folder (artifacts) and read access to the tools folder (bundled tools). Without it the agent can't write its artifact. `--additional-mcp-config` loads the config's MCP servers with the OAuth tokens of connected servers (see [Agent settings and MCP servers](#agent-settings-and-mcp-servers)). |
 | `claude` | `claude -p <prompt> --permission-mode acceptEdits --mcp-config <mcp config>` (Claude Code) |
-| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. In [Interrupt Mode](runs.md#interrupt-mode) the loop target asks two example questions and, unless you reply first, answers them in your place after a few seconds. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
+| `simulate` | Built in and offline. Writes a generic artifact for every agent from its output contract and fails the loop source `failFirst` times. In [Interrupt Mode](runs.md#interrupt-mode) the step the loop goes back to asks two example questions and, unless you reply first, answers them in your place after a few seconds. Speed: `RANCHER_HARNESS_SIM_SPEED=0.1`. `npm run demo` uses the config `demo` block. |
 
 If your CLI version takes the model differently, change `modelArgs` for that runner in the config's `harness.config.json` (for example `["--model", "{model}"]`). Check with `copilot --help` or `claude --help`.

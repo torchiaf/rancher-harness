@@ -8,6 +8,7 @@ import {
 } from '../errors.ts';
 import { HarnessGraphBuilder, type GraphHooks, type HarnessGraphState } from './HarnessGraphBuilder.ts';
 import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
+import { ConfigLoader } from '../config/ConfigLoader.ts';
 import { downstream } from './dag.ts';
 import { PausableTimer } from './PausableTimer.ts';
 import { Questions } from './Questions.ts';
@@ -28,7 +29,7 @@ export interface OrchestratorOptions {
   runnerName?: string;
   model?: string;
   inputs: RunInputs;
-  targetPath: string;
+  checkoutPath: string;
   catalog?: AgentCatalog;
   limits?: Partial<Limits>;
   checkpointer?: BaseCheckpointSaver;
@@ -85,7 +86,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   readonly #config: HarnessConfig;
   readonly #store: RunStore;
   readonly #runner: Runner;
-  readonly #targetPath: string;
+  readonly #checkoutPath: string;
   readonly #agents: Record<string, Agent>;
   readonly #controller = new AbortController();
   #pass: AbortController | null = null;
@@ -114,7 +115,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #sharedContext = '';
 
   constructor({
-    config, store, runner, runnerName = 'custom', model, inputs, targetPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false, answerTimeoutSec
+    config, store, runner, runnerName = 'custom', model, inputs, checkoutPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false, answerTimeoutSec
   }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
@@ -124,7 +125,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     this.#store = store;
     this.#questions = new Questions(store.path('questions'));
     this.#runner = runner;
-    this.#targetPath = targetPath;
+    this.#checkoutPath = checkoutPath;
     this.limits = {
       ...Orchestrator.DEFAULT_LIMITS,
       ...config.limits,
@@ -167,6 +168,10 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     this.state = resume ? {
       ...resume,
+      checkout: {
+        ...resume.checkout,
+        path: checkoutPath
+      },
       limits:   this.limits,
       steps,
       builtins: builtinStates
@@ -181,10 +186,11 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       answerTimeoutSec,
       runner:    runnerName,
       model,
-      target:    {
-        repo: config.target?.repo,
-        path: targetPath
+      checkout:  {
+        repo: config.checkout?.repo,
+        path: checkoutPath
       },
+      repos:     ConfigLoader.repos(config),
       limits:    this.limits,
       iteration: 1,
       loop:      config.loop || null,
@@ -439,7 +445,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         const prompt = [
           `# Rancher Harness · ${ agent.title } (built-in step \`${ step.id }\`, run \`${ this.state.id }\`)`, '',
           'You are a built-in agent of the Rancher Harness engine, run after the pipeline. Work autonomously: nobody will answer questions.',
-          `- Target checkout (your working directory): \`${ this.#targetPath }\``,
+          this.#workingDirectory(),
           `- Run directory (artifacts, prompts, logs): \`${ this.#store.dir }\``, '',
           this.#runMaterial(),
           ...ChatLog.toldTo(this.#store.dir, step.agent, '##'),
@@ -473,7 +479,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
           feedback:  null,
           iteration: 1,
           attempt:   1,
-          cwd:       this.#targetPath,
+          cwd:       this.#checkoutPath,
           runDir:    this.#store.dir,
           toolsDir:  Orchestrator.toolsDir(this.#config),
           signal:    AbortSignal.any([stop, AbortSignal.timeout(Math.min(this.limits.stepTimeoutSec, 900) * 1000)]),
@@ -522,6 +528,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       `- Initial prompt: ${ first?.trim() ? first.trim() : '(none)' }`,
       ...(state.reruns || []).map((r) => `- Rerun ${ r.pass }, from the \`${ r.from }\` step (${ r.steps.join(', ') } ran again): ${ r.prompt?.trim() || '(same prompt)' }`)
     ];
+    const repo = config.checkout?.repo;
     const steps = Object.values(state.steps).map((st) => [
       `### ${ st.title } (\`${ st.id }\`): ${ st.status }${ st.disabled ? ' (turned off)' : '' }${ st.summary || st.error ? ` – ${ st.summary || st.error }` : '' }`,
       ...st.history.map((h) => `- ${ h.pass ? `rerun ${ h.pass }, ` : '' }iteration ${ h.iteration }: ${ h.result || h.status }${ h.summary ? ` – ${ h.summary }` : '' }${ h.artifact ? ` (\`${ store.path(h.artifact) }\`)` : '' }`)
@@ -530,7 +537,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     return [
       '## The run', '',
-      `- Pipeline: \`${ config.name }\`${ config.target?.repo ? `, target repository \`${ config.target.repo }\`` : '' }`,
+      `- Pipeline: \`${ config.name }\`${ repo ? `, working in a checkout of \`${ repo }\`` : '' }`,
       `- Status: **${ state.outcome?.status }**${ state.outcome?.error ? ` – ${ state.outcome.error }` : '' }`,
       ...(loop ? [`- ${ loop }`] : []), '',
       '### Task inputs', Orchestrator.fence(state.inputs), '',
@@ -742,13 +749,20 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     });
   }
 
+  #workingDirectory(): string {
+    const { repo } = this.#config.checkout || {};
+    const what = !this.#config.checkout ? ', a folder of this run: what you clone goes there' : repo ? `, a checkout of \`${ repo }\`` : '';
+
+    return `- Your working directory: \`${ this.#checkoutPath }\`${ what }`;
+  }
+
   buildPrompt(step: StepConfig, ctx: { iteration: number; context: UpstreamContext[]; feedback: Feedback | null; artifactPath: string; markdownPath: string }): string {
     const a = this.#agents[step.id];
     const parts = [
       `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
       'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
       this.#interruptible ? 'The user follows this run and wants to be asked about what is not settled: see "Asking the user". Do the rest on your own.' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
-      `- Target repository: \`${ this.#config.target?.repo || '-' }\` checked out at \`${ this.#targetPath }\` (your working directory)`,
+      this.#workingDirectory(),
       `- Run directory: \`${ this.#store.dir }\``, '',
       '## Task inputs', Orchestrator.fence(this.state.inputs), ''
     ];
@@ -1054,7 +1068,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         feedback,
         iteration,
         attempt,
-        cwd:      this.#targetPath,
+        cwd:      this.#checkoutPath,
         runDir:   this.#store.dir,
         toolsDir: Orchestrator.toolsDir(this.#config),
         ...(this.#interruptible ? {

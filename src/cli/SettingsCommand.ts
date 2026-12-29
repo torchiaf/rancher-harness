@@ -28,7 +28,7 @@ export class SettingsCommand {
       .addHelpText('after', `
 Keys for "set" / "unset":
   defaultRunner <name>               a runner of the config, e.g. settings set defaultRunner simulate
-  target <path>                      checkout of the target repo, e.g. settings set target ../my-repo
+  checkout <path>                    checkout the agents work in, e.g. settings set checkout ../my-repo
   maxIterations <n>
   interruptMode <true|false>       true: agents may ask you questions while they run (default false)
   runners.<runner>.model <model>     model passed to the runner CLI
@@ -68,7 +68,7 @@ Keys for "set" / "unset":
 
     console.log(`file: ${ view.file }${ view.exists ? '' : ' (not created yet – run `npm run setup`)' }\n`);
     console.log(`default runner  ${ view.defaults.runner }`);
-    console.log(`target          ${ view.defaults.target }`);
+    console.log(`checkout        ${ view.defaults.checkout || '(none: each run has its own folder)' }`);
     console.log(`max iterations  ${ view.defaults.maxIterations }`);
     console.log(`interrupt mode  ${ view.defaults.interruptMode ? 'on (agents may ask you questions)' : 'off' }\n`);
     for (const r of view.runners) {
@@ -146,7 +146,9 @@ Keys for "set" / "unset":
         }
       }
 
-      change.target = await ask(`\nTarget repo (${ config.target?.repo || 'target' } checkout)`, current.target || config.target?.path || '');
+      if (config.checkout) {
+        change.checkout = await ask(`\nCheckout the agents work in (${ config.checkout?.repo || 'a repository' })`, current.checkout || config.checkout?.path || '');
+      }
       change.maxIterations = Number(await ask('Max implement/test iterations', String(current.maxIterations ?? config.limits?.maxIterations ?? 3)));
     } finally {
       rl.close();
@@ -160,7 +162,7 @@ Keys for "set" / "unset":
   }
 
   #parseSet(key: string, value: string): SettingsUpdate {
-    if (key === 'defaultRunner' || key === 'target') {
+    if (key === 'defaultRunner' || key === 'checkout') {
       return { [key]: value };
     }
     if (key === 'maxIterations') {
@@ -187,7 +189,7 @@ Keys for "set" / "unset":
   }
 
   #parseUnset(key: string): SettingsUpdate {
-    if (['defaultRunner', 'target', 'maxIterations', 'interruptMode'].includes(key)) {
+    if (['defaultRunner', 'checkout', 'maxIterations', 'interruptMode'].includes(key)) {
       return { [key]: null };
     }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);

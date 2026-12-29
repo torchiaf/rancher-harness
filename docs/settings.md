@@ -3,7 +3,7 @@
 The pipeline runs each step in a coding agent CLI: for example GitHub Copilot CLI or Claude Code, whichever [runners](configurations.md#runners) the configuration declares. Install one and log in once (`copilot` → `/login`, or `claude`). Then point the harness at it:
 
 ```bash
-npm run setup                      # interactive: default runner, model, tokens, target repo
+npm run setup                      # interactive: default runner, model, tokens, checkout
 npm run settings                   # show the current settings (secrets hidden)
 npm run settings:test              # check the CLI is installed and which credentials are set
 npm run settings:test -- --live    # also send a one-line prompt through the model (uses tokens)
@@ -24,7 +24,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.model` | Passed to the CLI through the runner's `modelArgs` (default `--model <model>`). Empty means the CLI's default. |
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](configurations.md#agent-settings-and-mcp-servers)). |
-| `target`, `maxIterations` | Defaults for `--target` and `--max-iterations` |
+| `checkout`, `maxIterations` | Defaults for `--checkout` and `--max-iterations` |
 | `interruptMode` | `false` (default): the agents never ask you anything. `true`: they can (see [Interrupt Mode](runs.md#interrupt-mode)). A run can override it. |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".

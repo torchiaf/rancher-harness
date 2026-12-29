@@ -4,6 +4,7 @@ import { StepSwitches } from '../../pipeline/StepSwitches.ts';
 import { Workspaces } from '../../pipeline/Workspaces.ts';
 import type { AgentCatalog } from '../../config/AgentCatalog.ts';
 import { Builtins } from '../../config/Builtins.ts';
+import { ConfigLoader } from '../../config/ConfigLoader.ts';
 import type { HarnessConfig } from '../../types.ts';
 
 /** GET /api/config – the pipeline, agents and run defaults (settings applied) for the dashboard. */
@@ -52,10 +53,12 @@ export class ConfigController {
 
     return {
       name:       config.name,
-      target:     {
-        ...config.target,
-        path: defaults.target
+      url:        config.url || undefined,
+      checkout:   config.checkout && {
+        ...config.checkout,
+        path: defaults.checkout
       },
+      repos:      ConfigLoader.repos(config),
       runner:     defaults.runner,
       runners:    Object.keys(config.runners),
       limits:     {
@@ -69,7 +72,7 @@ export class ConfigController {
       inputs:          config.inputs || [],
       // Whether each step – the configuration's and the built-in ones – runs by default; a run overrides it with `enabled`.
       enabled:         StepSwitches.defaults(config, this.#catalog, SettingsService.agentEnv(saved)),
-      // Each run gets its own checkout (no target path to choose).
+      // Each run gets its own checkout (no path to choose).
       workspaces:      !!Workspaces.fromEnv(),
       // The engine's built-in steps (builtins/), run by every pipeline; their agents are in `agents`, flagged `builtin`.
       builtins:        this.#builtins.steps,

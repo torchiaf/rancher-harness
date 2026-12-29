@@ -31,7 +31,14 @@ export function useRunStream(runId: Ref<string | null>) {
       return;
     }
 
+    // The browser reconnects by itself after a lost connection, and the server then sends the whole log again.
+    let received = 0;
+    let position = 0;
+
     source = new EventSource(api.eventsUrl(id));
+    source.addEventListener('open', () => {
+      position = 0;
+    });
     source.addEventListener('state', (e) => {
       run.value = JSON.parse((e as MessageEvent).data) as RunState;
     });
@@ -39,6 +46,10 @@ export function useRunStream(runId: Ref<string | null>) {
       chat.value = JSON.parse((e as MessageEvent).data) as ChatMessage[];
     });
     source.addEventListener('run-event', (e) => {
+      if (++position <= received) {
+        return;
+      }
+      received = position;
       const event = JSON.parse((e as MessageEvent).data) as RunEvent;
 
       if (event.type === 'step.log' && event.step) {

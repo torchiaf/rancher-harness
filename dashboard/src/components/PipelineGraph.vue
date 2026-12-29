@@ -335,7 +335,6 @@ watch(() => props.run, redraw, { deep: true });
   .edges path.active {
     stroke: var(--info);
     stroke-dasharray: 6 6;
-    animation: flow 1s linear infinite;
   }
 
   .edges path.loop {
@@ -344,7 +343,7 @@ watch(() => props.run, redraw, { deep: true });
   }
 
   .edges path.loop.active {
-    animation: flow 0.8s linear infinite;
+    stroke-width: 3;
   }
 
   .edges .arrow {
@@ -365,11 +364,5 @@ watch(() => props.run, redraw, { deep: true });
     stroke: var(--box-bg);
     stroke-width: 5px;
     stroke-linejoin: round;
-  }
-
-  @keyframes flow {
-    to {
-      stroke-dashoffset: -24;
-    }
   }
 </style>

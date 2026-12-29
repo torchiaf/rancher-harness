@@ -214,7 +214,12 @@ export function useGraphCanvas({
     });
   }
 
-  const redraw = () => nextTick(() => requestAnimationFrame(measureAndDraw));
+  let frame = 0;
+  // One at a time: a hidden tab runs no frames, so they would pile up until it is focused.
+  const redraw = () => nextTick(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measureAndDraw);
+  });
   let observer: ResizeObserver | null = null;
 
   watch(zoom, redraw);

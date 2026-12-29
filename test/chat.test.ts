@@ -120,6 +120,44 @@ test('what the user writes to an agent reaches its next iterations, and no other
   assert.deepEqual(told, ['make#2']);
 });
 
+test('an agent whose work is a run of another harness is told where that run is, and to pass on what the user wants', async() => {
+  const prompts: Record<string, string> = {};
+  const { runner } = fakeRunner({
+    reply: (ctx) => {
+      prompts[ctx.agent.name] = ctx.prompt;
+
+      return 'Ok.';
+    }
+  });
+  const manager = runManager({ runner });
+  const { id } = await manager.start({ inputs }).done;
+  const chat = new ChatService(manager);
+  const dir = path.join(manager.repository.runDir(id)!, 'subruns');
+
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'make.json'), JSON.stringify({
+    url: 'http://other/',
+    id:  'r-1'
+  }));
+  assert.deepEqual(manager.repository.get(id)?.subRuns, {
+    make: {
+      url: 'http://other/',
+      id:  'r-1'
+    }
+  });
+  for (const agent of ['maker', 'intake', undefined]) {
+    chat.send(id, {
+      text: 'No watchers',
+      agent
+    });
+  }
+  await waitFor(() => Object.keys(prompts).length === 3);
+  for (const prompt of Object.values(prompts)) {
+    assert.match(prompt, /- `make`: `http:\/\/other\/api\/v1\/runs\/r-1`/);
+  }
+  assert.deepEqual(Object.keys(prompts).filter((a) => prompts[a].includes('pass it on')), ['maker'], 'only the agent of that step writes there');
+});
+
 test('while an agent waits for the user nothing else can be sent; files attached to the answer reach the agent', async() => {
   let got: string[] | undefined;
   const { runner } = fakeRunner({
@@ -136,7 +174,7 @@ test('while an agent waits for the user nothing else can be sent; files attached
   const chat = new ChatService(manager);
   const { orchestrator: { state }, done } = manager.start({
     inputs,
-    interruptMode: true
+    interruptMode: 'all'
   });
 
   await waitFor(() => !!state.questions?.length);

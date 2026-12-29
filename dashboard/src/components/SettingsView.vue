@@ -5,10 +5,11 @@ import {
 } from 'vue';
 import BadgeState from './BadgeState.vue';
 import EnvInput from './EnvInput.vue';
+import InterruptModeSelect from './InterruptModeSelect.vue';
 import MultiSelect from './MultiSelect.vue';
 import { useNotifications } from '../composables/useNotifications.ts';
 import {
-  api, enabledKey, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView
+  api, enabledKey, type ConnectionResult, type DashboardConfig, type EnvView, type McpServerView, type SettingsUpdate, type SettingsView, type InterruptMode
 } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 
@@ -24,7 +25,7 @@ const form = reactive({
   defaultRunner:   '',
   checkout:        '',
   maxIterations:   3,
-  interruptMode: false,
+  interruptMode: 'off' as InterruptMode,
   notifications: false,
   runners:         {} as Record<string, { model: string; extraArgs: string }>
 });
@@ -354,18 +355,12 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           for="s-interrupt"
           data-match
         >Default Interrupt Mode</label>
-        <label class="checkbox">
-          <input
-            id="s-interrupt"
-            v-model="form.interruptMode"
-            type="checkbox"
-            data-testid="settings-interrupt"
-          >
-          {{ form.interruptMode ? 'On' : 'Off' }}
-        </label>
-        <span class="text-muted">
-          On: the agents can ask you questions in the chat of the run, which waits for your reply. Off: they never ask you anything. Each run can override it.
-        </span>
+        <InterruptModeSelect
+          id="s-interrupt"
+          v-model="form.interruptMode"
+          :agents="pipeline?.agents || []"
+          data-testid="settings-interrupt"
+        />
       </div>
     </section>
 

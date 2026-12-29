@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import InterruptModeSelect from './InterruptModeSelect.vue';
 import MultiSelect from './MultiSelect.vue';
 import PromptField, { type AttachmentDraft } from './PromptField.vue';
-import { api, type DashboardConfig, type RunState } from '../api.ts';
+import { api, type DashboardConfig, type InterruptMode, type RunState } from '../api.ts';
 
 // `from`: a run to start again – the form starts with its inputs, prompt, runner, iterations and agents.
 const props = defineProps<{ open: boolean; config: DashboardConfig; from?: RunState | null }>();
@@ -15,7 +16,7 @@ const form = reactive({
   notes:           '',
   runner:          '',
   maxIterations:   3,
-  interruptMode: false,
+  interruptMode: 'off' as InterruptMode,
   checkout:        ''
 });
 const attachments = ref<AttachmentDraft[]>([]);
@@ -57,7 +58,7 @@ watch(() => props.open, (open) => {
         notes:           from.inputs.notes || '',
         runner:          props.config.runners.includes(from.runner) ? from.runner : form.runner,
         maxIterations:   from.limits.maxIterations,
-        interruptMode: from.interruptMode === true
+        interruptMode: from.interruptMode ?? 'off'
       });
       for (const d of props.config.inputs || []) {
         const v = from.inputs[d.key];
@@ -216,18 +217,12 @@ async function submit(): Promise<void> {
 
       <div class="labeled-input">
         <label for="nr-interrupt">Interrupt Mode</label>
-        <label class="checkbox">
-          <input
-            id="nr-interrupt"
-            v-model="form.interruptMode"
-            type="checkbox"
-            data-testid="new-run-interrupt"
-          >
-          {{ form.interruptMode ? 'On' : 'Off' }}
-        </label>
-        <span class="text-muted help">
-          {{ form.interruptMode ? 'The agents can ask you questions in the chat, and the run waits for your reply.' : 'The agents never ask you anything: they decide by themselves.' }}
-        </span>
+        <InterruptModeSelect
+          id="nr-interrupt"
+          v-model="form.interruptMode"
+          :agents="config.agents"
+          data-testid="new-run-interrupt"
+        />
       </div>
 
       <div
@@ -300,10 +295,6 @@ async function submit(): Promise<void> {
     justify-content: flex-end;
     gap: 10px;
     margin-top: 6px;
-  }
-
-  .help {
-    font-size: 12px;
   }
 
   .icon-error {

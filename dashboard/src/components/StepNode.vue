@@ -3,14 +3,26 @@ import {
   computed, nextTick, onBeforeUnmount, onMounted, ref, watch
 } from 'vue';
 import BadgeState from './BadgeState.vue';
-import { agentOf, duration, type StepState } from '../api.ts';
+import {
+  agentOf, duration, subRunPage, type StepState, type SubRun
+} from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
-/** `rerunBlocker`: why the run cannot restart from this card now (null = it can). `waiting`: its agent asked the user something. */
-const props = defineProps<{ step: StepState; icon?: string; isHarness?: boolean; selected: boolean; rerunBlocker?: string | null; waiting?: boolean }>();
+/**
+ * `rerunBlocker`: why the run cannot restart from this card now (null = it can). `waiting`: its agent asked the user something.
+ * `subRun`: the run of another harness that does its work, once it is started. */
+const props = defineProps<{ step: StepState; icon?: string; isHarness?: boolean; subRun?: SubRun; selected: boolean; rerunBlocker?: string | null; waiting?: boolean }>();
 const emit = defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 
 const now = useNow();
+const subRunUrl = computed(() => (props.subRun ? subRunPage(props.subRun, location.pathname) : ''));
+const subRunTitle = computed(() => {
+  if (!props.subRun) {
+    return 'Its run in the other harness has not started yet';
+  }
+
+  return subRunUrl.value ? `Open its run in the other harness: ${ props.subRun.id }` : `Its run ${ props.subRun.id } is at ${ props.subRun.url }, an address inside the cluster: open this dashboard through Rancher to follow the link`;
+});
 const last = computed(() => props.step.history[props.step.history.length - 1]);
 const result = computed(() => (last.value?.result === 'pass' || last.value?.result === 'fail' ? last.value.result : null));
 const time = computed(() => (props.step.startedAt ? duration(props.step.startedAt, props.step.finishedAt, now.value) : ''));
@@ -71,10 +83,25 @@ onBeforeUnmount(() => observer?.disconnect());
         v-else-if="step.optional"
         class="tag outline"
       >optional</span>
+      <a
+        v-if="isHarness && !step.disabled"
+        class="action open"
+        :class="{ off: !subRunUrl }"
+        :href="subRunUrl || undefined"
+        target="_blank"
+        rel="noopener"
+        :title="subRunTitle"
+        :aria-label="subRunTitle"
+        :data-testid="`open-${ step.id }`"
+        @click.stop
+        @keydown.stop
+      >
+        <i class="icon-external-link" />
+      </a>
       <button
         v-if="!step.disabled && !step.builtin"
         type="button"
-        class="rerun"
+        class="action rerun"
         :disabled="!!rerunBlocker"
         :title="rerunBlocker || 'Edit the prompt and rerun from here'"
         :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
@@ -146,6 +173,8 @@ onBeforeUnmount(() => observer?.disconnect());
 
 <style scoped>
   .node {
+    --ring: var(--primary);
+
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -176,32 +205,32 @@ onBeforeUnmount(() => observer?.disconnect());
     box-shadow: var(--stack);
   }
 
-  .node:hover {
-    transform: translateY(-1px);
-    border-color: var(--primary);
-  }
-
   .node:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 
-  .node.selected {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px var(--primary);
-  }
-
   .node.running {
-    border-color: var(--info);
-    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg);
+    --ring: var(--info);
+    --glow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg);
+
+    border-color: var(--ring);
+    box-shadow: var(--glow), var(--stack, 0 0 transparent);
   }
 
-  .node.harness.running {
-    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg), var(--stack);
+  /* Pointed at (thin) or selected (thick), a card has one colour: that of its status when it runs, failed or was cancelled. */
+  .node:hover,
+  .node.selected {
+    border-color: var(--ring);
+    box-shadow: var(--glow, 0 0 transparent), var(--stack, 0 0 transparent);
   }
 
-  .node.harness.selected {
-    box-shadow: 0 0 0 2px var(--primary), var(--stack);
+  .node:hover {
+    transform: translateY(-1px);
+  }
+
+  .node.selected {
+    box-shadow: 0 0 0 2px var(--ring), var(--glow, 0 0 transparent), var(--stack, 0 0 transparent);
   }
 
   .node.done {
@@ -209,10 +238,14 @@ onBeforeUnmount(() => observer?.disconnect());
   }
 
   .node.failed {
+    --ring: var(--error);
+
     border-left: 4px solid var(--error);
   }
 
   .node.cancelled {
+    --ring: var(--warning);
+
     border-left: 4px solid var(--warning);
   }
 
@@ -233,8 +266,9 @@ onBeforeUnmount(() => observer?.disconnect());
     color: var(--primary);
   }
 
-  .running .node-icon {
-    color: var(--info);
+  .running .node-icon,
+  .selected .node-icon {
+    color: var(--ring);
   }
 
   .title {
@@ -270,8 +304,7 @@ onBeforeUnmount(() => observer?.disconnect());
     overflow-y: auto;
   }
 
-  /* Shown on hover/focus. */
-  .rerun {
+  .action {
     display: grid;
     place-items: center;
     width: 26px;
@@ -283,8 +316,21 @@ onBeforeUnmount(() => observer?.disconnect());
     background: none;
     color: var(--muted);
     cursor: pointer;
-    opacity: 0;
     transition: opacity 0.15s, color 0.15s, background-color 0.15s;
+  }
+
+  .action.open:not(.off) {
+    color: var(--link);
+  }
+
+  .action.off {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Shown on hover/focus. */
+  .rerun {
+    opacity: 0;
   }
 
   .node:hover .rerun,
@@ -292,7 +338,7 @@ onBeforeUnmount(() => observer?.disconnect());
     opacity: 1;
   }
 
-  .rerun:hover:not(:disabled) {
+  .action:hover:not(:disabled, .off) {
     color: var(--primary);
     background: var(--tertiary);
   }

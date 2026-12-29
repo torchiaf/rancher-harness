@@ -62,12 +62,13 @@ const entries = computed<Entry[]>(() => [
     text:     q.question,
     question: q
   }, ...(q.answer ? [{
-    key:   `${ q.id }-answer`,
-    at:    q.answeredAt!,
-    mine:  true,
-    agent: askerOf(q),
-    text:  q.answer,
-    files: q.attachments
+    key:    `${ q.id }-answer`,
+    at:     q.answeredAt!,
+    mine:   true,
+    agent:  askerOf(q),
+    text:   q.answer,
+    files:  q.attachments,
+    viaApi: forCaller.value
   }] : [])]),
   ...props.messages.map((m): Entry => ({
     key:    m.id,
@@ -81,8 +82,11 @@ const entries = computed<Entry[]>(() => [
   }))
 ].sort((a, b) => a.at.localeCompare(b.at)));
 
+// The questions of this run go to the harness that started it, not to the user.
+const forCaller = computed(() => props.run.interruptMode === 'agents');
 const noteOf = (q: RunQuestion) => ({
-  dismissed: q.expired ? 'No answer came in time: the agent decides' : 'You left the decision to the agent',
+  open:      forCaller.value ? 'Waiting for the harness that started this run' : '',
+  dismissed: q.expired ? 'No answer came in time: the agent decides' : `${ forCaller.value ? 'The harness that started this run' : 'You' } left the decision to the agent`,
   closed:    'The agent stopped waiting before a reply came'
 }[q.status as string]);
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], {
@@ -288,7 +292,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
                     <button
                       type="button"
                       class="option"
-                      :disabled="e.question.status !== 'open'"
+                      :disabled="e.question.status !== 'open' || forCaller"
                       @click="attempt(api.answerQuestion(run.id, e.key, o))"
                     >
                       {{ o }}

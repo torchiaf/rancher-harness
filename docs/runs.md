@@ -34,6 +34,8 @@ it, for each run on its own; drag its left edge to resize it.
   message has at most one tag, and only that agent replies. The reply comes from a new session of the agent, which reads
   its own prompts, logs and results: an agent at work cannot be reached. What you write also goes into its prompt
   in its next iterations and reruns of the run ("do not use watchers").
+- **An agent whose work is a run of another harness** asks that run before it replies, and passes on what you want done differently to
+  the agent there that it is for. The arrow on its card opens that run, with its own chat.
 - **Built-in agents** too: tell `#memory` what to remember, change or forget, and it updates the document it keeps.
 - **Attach files** with **+**, or paste them with Ctrl+V (up to 10, 5 MB each).
 - While an agent waits for your reply ([Interrupt Mode](#interrupt-mode)), its tag is fixed: answer it first.
@@ -44,16 +46,26 @@ the [API](api.md). The messages, and the prompt and log of each reply, are in th
 
 ## Interrupt Mode
 
-Interrupt Mode is **off** by default: the agents decide by themselves and never ask you anything. Turn it **on** – in
-the New-run form (for one run), in **Settings → Default Interrupt Mode** (for every run), or with `--interrupt-mode` in the CLI – and
-the agents can ask you a question when only you can answer it.
+Whom the agents of a run may ask, when something is not settled and they cannot find it out:
+
+| Mode | |
+|---|---|
+| **Off** (default) | nobody: they decide by themselves |
+| **Agents** | other harnesses, never you – see [Harnesses that ask each other](#harnesses-that-ask-each-other) |
+| **All** | you too |
+
+Set it in the New-run form (for one run), in **Settings → Default Interrupt Mode** (for every run), or with `--interrupt-mode
+[agents|all]` in the CLI. *Agents* is offered only by a pipeline that has other harnesses do some of its work: in any other it is
+the same as *Off*.
+
+With *All*:
 
 - The question appears in the run's [chat](#chat), with the agent's avatar and colour. Click one of the
   suggested answers, write your own, or choose *Let the agent decide*. The run list and the agent's card show *Your turn*; the chat
   opens by itself for each question, and a click on that card or run brings you back to it.
 - The agent waits for your reply, and no later step starts meanwhile. A step that was already running in parallel
   finishes its work. The time spent waiting does not count for `stepTimeoutSec` and `runTimeoutSec`.
-- Your answers also go to the steps that run afterwards, and to the Memory agent.
+- The answers also go to the steps that run afterwards, and to the Memory agent.
 - From a terminal: the run prints the question; reply with `node src/cli.ts answer <run-id> <question-id> "<answer>"`.
 - Runs started or rerun through the [API for other agents](api.md) (REST `/api/v1`, MCP) only have
   it when the request asks for it, whatever the setting; an agent then waits for 30 minutes at most.
@@ -62,6 +74,15 @@ the agents can ask you a question when only you can answer it.
 Any agent of any configuration can ask: the harness tells it how, and when, in its prompt – whenever something is not settled
 and the answer would change the result, instead of guessing, leaving it out or only recording an open question. Its `SKILL.md`
 needs nothing, but can say which doubts matter in its task (worded so that it also works with Interrupt Mode off).
+
+### Harnesses that ask each other
+
+A run that was started by an agent of another harness can ask **that agent**, when it is started with `interruptMode: "agents"`. The
+question waits in the API (`…/wait`), not for you: the dashboard shows it in the chat, without *Your turn* or a notification, and
+after 30 minutes without an answer the agent decides by itself.
+
+The agent that started it answers as its `SKILL.md` says: from what it knows, by asking another run in its [chat](#chat) – which stays
+open meanwhile, so two runs can ask each other at the same time –, or by asking you, when its own run is in the mode *All*.
 
 API of the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
 the agent is no longer waiting).

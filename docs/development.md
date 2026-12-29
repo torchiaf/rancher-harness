@@ -59,8 +59,9 @@ src/
   pipeline/
     HarnessGraphBuilder.ts       LangGraph StateGraph (nodes, joins, loop gate, retry/timeout policies)
     Orchestrator.ts              graph hooks: prompts, runner calls, artifact validation, state + events
-    Questions.ts                 the questions agents ask the user and the answers, as files of the run folder
-    PausableTimer.ts             the step and run timeouts, stopped while an agent waits for the user
+    Questions.ts                 the questions agents ask and the answers, as files of the run folder
+    InterruptMode.ts             whom the agents of a run may ask: nobody, the harness that started it, the user
+    PausableTimer.ts             the step and run timeouts, stopped while an agent waits for an answer
     RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them; callbacks, idempotency
     RunResult.ts                 a run's outcome for API callers (status, steps, every step's latest artifact)
     SubRuns.ts                   the runs of other harnesses a run started: cancelled with it

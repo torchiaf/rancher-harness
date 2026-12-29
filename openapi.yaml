@@ -6,7 +6,7 @@ info:
     Runs the configured pipeline of AI agents (e.g. on an issue or a pull request: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
     waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
     of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. The agents
-    of a run ask questions only when `interruptMode` is true in the request that starts or reruns it: waitForRun returns
+    of a run ask questions only when the request that starts or reruns it has an `interruptMode`: waitForRun returns
     them, answerQuestion answers. To ask about a run, or tell one of its agents something, write in its chat: sendMessage, then waitForReply.
 
     The API has no authentication of its own: locally it only answers localhost; in a cluster it is reached through
@@ -357,8 +357,9 @@ components:
           description: For services – called with the run's result (POST, RunResult) when the run ends. Agents use waitForRun instead.
 
     InterruptMode:
-      type: boolean
-      description: 'true: the agents may ask the user questions while they run – only when somebody will answer them (waitForRun `questions`, answerQuestion). An agent waits for 30 minutes at most, then decides by itself. Default false, also when the run it comes from had it on'
+      type: string
+      enum: ['off', agents, all]
+      description: 'Whom the agents may ask while they run – only when somebody will answer (waitForRun `questions`, answerQuestion). off: nobody. all: the user, through you or in the dashboard. agents: only you, the caller, answer; the user is not asked. An agent waits for 30 minutes at most, then decides by itself. Default off, also when the run it comes from had it on'
 
     RunCreated:
       type: object

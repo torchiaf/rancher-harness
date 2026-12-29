@@ -5,10 +5,13 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { PausableTimer } from '../src/pipeline/PausableTimer.ts';
 import { Questions } from '../src/pipeline/Questions.ts';
+import { toInterruptMode } from '../src/pipeline/InterruptMode.ts';
+import { openQuestions } from '../dashboard/src/api.ts';
+import { noticesBetween } from '../dashboard/src/notifications.ts';
 import { runManager, startServer, tmpDir } from './helpers.ts';
 import type { RunProgressView } from '../src/pipeline/RunResult.ts';
 import type {
-  Artifact, Limits, Runner, RunnerContext, RunState
+  Artifact, InterruptMode, Limits, Runner, RunnerContext, RunState
 } from '../src/types.ts';
 
 const inputs = { issue: 'https://github.com/example/repo/issues/1' };
@@ -24,8 +27,8 @@ const passed: Artifact = {
   summary:  'green',
   failures: []
 };
-const waitFor = async(cond: () => boolean) => {
-  for (const end = Date.now() + 10_000; !cond();) {
+const waitFor = async(cond: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 10_000; !await cond();) {
     assert.ok(Date.now() < end, 'timed out');
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -55,7 +58,7 @@ function askingRunner(prompts: Record<string, string> = {}, asked: (RunnerContex
   };
 }
 
-function start(runner: Runner, limits: Partial<Limits> = {}, interruptMode = true) {
+function start(runner: Runner, limits: Partial<Limits> = {}, interruptMode: InterruptMode = 'all') {
   const manager = runManager({ runner });
   const { orchestrator, done: end } = manager.start({
     inputs,
@@ -97,7 +100,7 @@ test('an agent asks, its step waits, and the answer reaches it and the prompts o
   assert.equal(final.steps.make.summary, 'picked Blue');
   assert.deepEqual([final.questions?.[0].status, final.questions?.[0].answer], ['answered', 'Blue']);
   assert.match(prompts.make, /ask-user\.ts/);
-  assert.match(prompts.make, /## Output contract[^]*ask the user about each point/, 'reminded before it writes its result');
+  assert.match(prompts.make, /## Output contract[^]*ask about each point/, 'reminded before it writes its result');
   assert.match(prompts.check, /Red or blue\?[^]*Blue/);
   assert.match(prompts.memory, /Red or blue\?[^]*Blue/, 'the Memory agent gets the answers');
 });
@@ -162,12 +165,12 @@ test('interrupt mode is off by default: agents are not told how to ask, and cann
   const final = await manager.start({ inputs }).done;
 
   assert.equal(final.status, 'passed');
-  assert.equal(final.interruptMode, false);
+  assert.equal(final.interruptMode, 'off');
   assert.deepEqual(asked, [undefined]);
   assert.doesNotMatch(prompts.make, /ask-user|ask the user/i);
 
-  await manager.settings.update({ interruptMode: true }, manager.config);
-  assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, true);
+  await manager.settings.update({ interruptMode: 'all' }, manager.config);
+  assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, 'all');
 });
 
 test('the dashboard API starts runs in interrupt mode and takes the answers; the API for other agents only when asked to', async(t) => {
@@ -188,7 +191,7 @@ test('the dashboard API starts runs in interrupt mode and takes the answers; the
   };
   const { id } = await (await post('/api/runs', {
     inputs,
-    interruptMode: true
+    interruptMode: 'all'
   })).json() as { id: string };
   let question = '';
 
@@ -202,21 +205,21 @@ test('the dashboard API starts runs in interrupt mode and takes the answers; the
   assert.equal((await post(`/api/runs/${ id }/questions/${ question }`, { answer: 'Blue' })).status, 409);
   assert.equal((await finished(id)).steps.make.summary, 'picked Red');
 
-  await runs.settings.update({ interruptMode: true }, runs.config);
+  await runs.settings.update({ interruptMode: 'all' }, runs.config);
   asked.length = 0;
   for (const body of [{ inputs }, { from: id }]) {
     const started = await (await post('/api/v1/runs', body)).json() as { id: string };
 
-    assert.equal((await finished(started.id)).interruptMode, false);
+    assert.equal((await finished(started.id)).interruptMode, 'off');
   }
   assert.equal((await post(`/api/v1/runs/${ id }/rerun`, { step: 'make' })).status, 202);
   await waitFor(() => asked.length === 3);
   assert.deepEqual(asked, [undefined, undefined, undefined], 'neither the setting nor the run it starts from makes it interactive');
-  assert.equal((await finished(id)).interruptMode, false);
+  assert.equal((await finished(id)).interruptMode, 'off');
 
   const { id: asking } = await (await post('/api/v1/runs', {
     inputs,
-    interruptMode: true
+    interruptMode: 'all'
   })).json() as { id: string };
   const wait = async(since = '') => (await fetch(`${ base }/api/v1/runs/${ asking }/wait?since=${ since }`)).json() as Promise<RunProgressView>;
   let progress = await wait();
@@ -239,7 +242,7 @@ test('the dashboard API starts runs in interrupt mode and takes the answers; the
 test('with a limit for the answers, an agent nobody answers decides by itself', async() => {
   const final = await runManager({ runner: askingRunner() }).start({
     inputs,
-    interruptMode:    true,
+    interruptMode:    'all',
     answerTimeoutSec: 0.5
   }).done;
 
@@ -252,7 +255,7 @@ test('in interrupt mode the simulate runner plays the user too: its questions ge
   const final = await runManager().start({
     inputs,
     runnerName:      'simulate',
-    interruptMode: true
+    interruptMode: 'all'
   }).done;
 
   assert.equal(final.status, 'passed');
@@ -299,6 +302,76 @@ test('ask-user.ts waits for the answer, can be resumed with `wait`, and says to 
   const waiting = ask(['wait', question.id]);
 
   new Questions(dir).answer(question.id, { answer: 'No!' });
-  assert.match(await waiting, /The user answered:\nNo!/);
+  assert.match(await waiting, /The answer:\nNo!/);
   assert.match(await ask(['ask', 'Anyone?'], { env: { RANCHER_HARNESS_QUESTIONS: '' } }), /Decide yourself/);
+});
+
+test('`agents`: the questions of a run go to the harness that started it, never to the user', async(t) => {
+  const prompts: Record<string, string> = {};
+  const asked: (RunnerContext['questions'])[] = [];
+  const { base } = await startServer(t, { runner: askingRunner(prompts, asked) });
+  const call = async(url: string, body?: unknown) => {
+    const res = await fetch(`${ base }${ url }`, body ? {
+      method:  'POST',
+      headers: { 'content-type': 'application/json' },
+      body:    JSON.stringify(body)
+    } : {});
+
+    return {
+      status: res.status,
+      body:   await res.json() as RunState
+    };
+  };
+  const byUser = (await call('/api/runs', {
+    inputs,
+    interruptMode: 'agents'
+  })).body.id;
+
+  await waitFor(async() => (await call(`/api/runs/${ byUser }`)).body.status === 'passed');
+  assert.deepEqual(asked, [undefined], 'the user started it: its own agents have nobody to ask');
+
+  const { id } = (await call('/api/v1/runs', {
+    inputs,
+    interruptMode: 'agents'
+  })).body;
+  let run: RunState;
+
+  do {
+    await new Promise((r) => setTimeout(r, 50));
+    run = (await call(`/api/runs/${ id }`)).body;
+  } while (!run.questions?.length);
+  assert.match(prompts.make, /You can ask the harness that started this run/);
+  assert.deepEqual(openQuestions(run), [], 'the dashboard does not ask the user');
+  assert.deepEqual(noticesBetween([], [{
+    ...run,
+    replies: []
+  }]), []);
+  const chat = await call(`/api/v1/runs/${ id }/chat`, { text: 'What will you send?' });
+
+  assert.equal(chat.status, 202, 'its chat stays open: two harnesses may ask each other at the same time');
+  assert.equal((await call(`/api/v1/runs/${ id }/questions/${ run.questions[0].id }`, { answer: 'Red' })).status, 200);
+  await waitFor(async() => (await call(`/api/runs/${ id }`)).body.status === 'passed');
+  assert.equal((await call('/api/runs', {
+    inputs,
+    interruptMode: 'sometimes'
+  })).status, 400);
+});
+
+test('interrupt mode was true or false up to 2.0.1: requests, settings and runs of then still work', async() => {
+  assert.deepEqual([true, false, 'agents', 'yes', undefined].map(toInterruptMode), ['all', 'off', 'agents', undefined, undefined]);
+  const manager = runManager({ runner: askingRunner() });
+
+  await manager.settings.update({ interruptMode: true as unknown as InterruptMode }, manager.config);
+  assert.equal(manager.settings.describe(manager.config).defaults.interruptMode, 'all');
+  const run = await manager.start({
+    inputs,
+    interruptMode: 'off'
+  }).done;
+  const file = path.join(manager.repository.dir, run.id, 'state.json');
+
+  fs.writeFileSync(file, JSON.stringify({
+    ...run,
+    interruptMode: true
+  }));
+  assert.equal(manager.repository.get(run.id)?.interruptMode, 'all');
 });

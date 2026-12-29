@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { SettingsError } from '../errors.ts';
+import { INTERRUPT_MODES, toInterruptMode } from '../pipeline/InterruptMode.ts';
 import { DEFAULT_SETTINGS_FILE } from '../paths.ts';
 import { FileJsonStore, KubernetesBackend, KubernetesSettingsStore, type JsonStore } from './SettingsStore.ts';
 import type {
-  EnvField, EnvView, HarnessConfig, RunnerSettings, Settings, SettingsUpdate, SettingsView
+  EnvField, EnvView, HarnessConfig, InterruptMode, RunnerSettings, Settings, SettingsUpdate, SettingsView
 } from '../types.ts';
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]*$/;
@@ -15,7 +16,7 @@ export interface RunDefaults {
   runner: string;
   checkout?: string;
   maxIterations: number;
-  interruptMode: boolean;
+  interruptMode: InterruptMode;
 }
 
 /**
@@ -147,7 +148,7 @@ export class SettingsService {
         defaultRunner:   settings.defaultRunner,
         checkout:        settings.checkout,
         maxIterations:   settings.maxIterations,
-        interruptMode:    settings.interruptMode,
+        interruptMode:    toInterruptMode(settings.interruptMode),
         runners:         settings.runners || {}
       },
       env:            fields,
@@ -240,8 +241,8 @@ export class SettingsService {
     if (settings.maxIterations !== undefined && !(Number.isInteger(settings.maxIterations) && settings.maxIterations >= 1 && settings.maxIterations <= 10)) {
       errors.push('maxIterations must be an integer between 1 and 10');
     }
-    if (settings.interruptMode !== undefined && typeof settings.interruptMode !== 'boolean') {
-      errors.push('interruptMode must be true or false');
+    if (settings.interruptMode !== undefined && !toInterruptMode(settings.interruptMode)) {
+      errors.push(`interruptMode must be one of ${ INTERRUPT_MODES.join(', ') }`);
     }
     if (settings.checkout !== undefined && typeof settings.checkout !== 'string') {
       errors.push('checkout must be a string');
@@ -280,7 +281,7 @@ export class SettingsService {
       runner:          settings.defaultRunner && config.runners[settings.defaultRunner] ? settings.defaultRunner : config.runner,
       checkout:        config.checkout && (settings.checkout || process.env.RANCHER_HARNESS_CHECKOUT || config.checkout.path || '.'),
       maxIterations:   settings.maxIterations ?? config.limits?.maxIterations ?? 3,
-      interruptMode:    settings.interruptMode ?? false
+      interruptMode:    toInterruptMode(settings.interruptMode) ?? 'off'
     };
   }
 

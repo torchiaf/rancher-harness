@@ -13,13 +13,13 @@ import { downstream } from './dag.ts';
 import { PausableTimer } from './PausableTimer.ts';
 import { Questions } from './Questions.ts';
 import { SubRuns } from './SubRuns.ts';
+import { answererOf } from './InterruptMode.ts';
 import { ChatLog } from '../chat/ChatLog.ts';
 import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
-  Agent, Artifact, Feedback, HarnessConfig, Limits, RunAttachment, RunEvent, RunInputs, Runner, RunQuestion, RunState,
-  StepConfig, StepState, UpstreamContext
+  Agent, Artifact, Feedback, HarnessConfig, InterruptMode, Limits, RunAttachment, RunEvent, RunInputs, RunQuestion, RunState, Runner, StepConfig, StepState, UpstreamContext
 } from '../types.ts';
 
 export interface OrchestratorOptions {
@@ -46,7 +46,7 @@ export interface OrchestratorOptions {
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
   /** Whether agents may ask the user questions while they run (default false). */
-  interruptMode?: boolean;
+  interruptMode?: InterruptMode;
   /** How long they wait for an answer before they decide by themselves (default: without limit). */
   answerTimeoutSec?: number;
 }
@@ -55,8 +55,8 @@ export interface OrchestratorOptions {
 export interface RerunOptions {
   /** Files to add to the run's attachments (already saved in the run folder). */
   attachments?: RunAttachment[];
-  /** Turns the run's interrupt mode on or off from this rerun on, with this limit for the answers. */
-  interruptMode?: boolean;
+  /** Changes the run's interrupt mode from this rerun on, with this limit for the answers. */
+  interruptMode?: InterruptMode;
   answerTimeoutSec?: number;
 }
 
@@ -71,7 +71,7 @@ interface PendingRerun extends RerunOptions { step: string; prompt?: string }
  *  - the run is bounded by `runTimeoutSec` and can be cancelled (cancel() or the CANCEL file)
  *  - every graph superstep is checkpointed (thread_id = run id, plus `:<n>` for the n-th rerun pass)
  *  - rerunFrom() restarts the pipeline from a step, in the same run: the steps before it keep their results
- *  - in interrupt mode, agents can ask the user questions: the step waits for the answer, and the
+ *  - in interrupt mode, agents can ask questions (see InterruptMode): the step waits for the answer, and the
  *    step and run timeouts wait with it
  *
  * The Orchestrator implements the graph's side effects: it builds prompts, invokes the runner,
@@ -115,7 +115,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #sharedContext = '';
 
   constructor({
-    config, store, runner, runnerName = 'custom', model, inputs, checkoutPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = false, answerTimeoutSec
+    config, store, runner, runnerName = 'custom', model, inputs, checkoutPath, catalog = new AgentCatalog(), limits = {}, checkpointer, resume, disabled = [], lifecycle = {}, stateStore, attachments, builtins = Builtins.default, interruptMode = 'off', answerTimeoutSec
   }: OrchestratorOptions) {
     super();
     this.#lifecycle = lifecycle;
@@ -761,7 +761,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     const parts = [
       `# Rancher Harness · ${ a.title } (step \`${ step.id }\`, iteration ${ ctx.iteration }/${ this.limits.maxIterations })`, '',
       'You are one agent in a multi-agent pipeline coordinated by the Rancher Harness orchestrator.',
-      this.#interruptible ? 'The user follows this run and wants to be asked about what is not settled: see "Asking the user". Do the rest on your own.' : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      this.#answerer ? `${ this.#answerer === 'user' ? 'The user follows this run' : 'The harness that started this run follows it' } and wants to be asked about what is not settled: see "Asking". Do the rest on your own.` : 'Work autonomously: nobody will answer questions. Record open questions in your output instead.', '',
+      ...(a.type === 'harness' && ['agents', 'all'].includes(this.state.interruptMode || '') ? ['The agents of the run you start may ask questions, when your skill says how to answer them.', ''] : []),
       this.#workingDirectory(),
       `- Run directory: \`${ this.#store.dir }\``, '',
       '## Task inputs', Orchestrator.fence(this.state.inputs), ''
@@ -811,9 +812,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
     parts.push(
       '## Skill', '', a.skill, '',
-      ...(this.#interruptible ? Orchestrator.ASKING : []),
+      ...(this.#answerer ? Orchestrator.asking(this.#answerer) : []),
       '## Output contract (mandatory)', '',
-      ...(this.#interruptible ? ['First go through what is still open or assumed in your work, and ask the user about each point that would change the result.', ''] : []),
+      ...(this.#answerer ? ['First go through what is still open or assumed in your work, and ask about each point that would change the result.', ''] : []),
       `1. Write valid JSON to \`${ ctx.artifactPath }\`. Required fields: ${ a.output.required.map((f) => `\`${ f }\``).join(', ') }.`,
       ...Object.entries(a.output.nonEmptyUnless || {}).map(([field, reason]) => `   \`${ field }\` must be a non-empty array, unless \`${ reason }\` explains why it is empty.`),
       '   Use `"status": "skipped"` with a `"reason"` when this step does not apply.',
@@ -835,42 +836,47 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   // ── questions to the user ─────────────────────────────────────────────────
 
   /** How an agent asks: told to every agent of a run in interrupt mode. */
-  static readonly ASKING = [
-    '## Asking the user', '',
-    'Ask when something is not settled and the answer would change your result or what the next steps do. Do not guess,',
-    'leave it out, or only write it down – also where your skill says to flag it or to record an open question. For example:', '',
-    '- the task can be read in more than one way, or does not say what should happen in a case you found;',
-    '- you are about to leave something out, or to add something, that the user may see differently;',
-    '- there are real alternatives with different consequences, or work that overlaps (e.g. an open pull request);',
-    '- an upstream artifact left a question open that your work depends on, and it is not answered above;',
-    '- you would report `blocked` for something the user can tell you.', '',
-    'Ask as soon as you know enough to ask well, before you build on a guess:', '',
-    '```bash',
-    `node ${ path.join(HARNESS_HOME, 'tools', 'ask-user.ts') } ask --option "<answer>" --option "<other answer>" <<'EOF'`,
-    '<the question>',
-    'EOF',
-    '```', '',
-    '- It blocks until they answer – maybe for a long time, which does not count against your time limit – and prints the',
-    '  answer. Run it in the foreground with the longest timeout your shell tool allows; when it ends or is cut off',
-    '  without an answer, run the `wait` command it printed. Never go on without the answer.',
-    '- They only see the question: say in a few sentences what you found, what you need and why it matters. One question',
-    '  at a time; put doubts that belong together in one, and ask what matters most first. `--option` is for clear alternatives (they can always answer something else); leave it out otherwise.',
-    '- Do not ask what your inputs, the code or your sources can tell you, what the user already answered, or for',
-    '  permission to do your task. Never ask for passwords or tokens: answers are stored with the run.',
-    '- Say in your output what they decided. An open question belongs there only when its answer changes nothing in this run,',
-    '  or when the user left it to you: then say what you chose.', ''
-  ];
+  static asking(answerer: 'user' | 'caller'): string[] {
+    const user = answerer === 'user';
 
-  get #interruptible(): boolean {
-    return this.state.interruptMode === true;
+    return [
+      '## Asking', '',
+      user ? 'You can ask the user.' : 'You can ask the harness that started this run: it knows the work this run is a part of, and can ask those who do the other parts. Where your skill says to ask the user, ask it.',
+      'Ask when something is not settled and the answer would change your result or what the next steps do. Do not guess,',
+      'leave it out, or only write it down – also where your skill says to flag it or to record an open question. For example:', '',
+      '- the task can be read in more than one way, or does not say what should happen in a case you found;',
+      '- you are about to leave something out, or to add something, that others may see differently;',
+      '- there are real alternatives with different consequences, or work that overlaps (e.g. an open pull request);',
+      '- an upstream artifact left a question open that your work depends on, and it is not answered above;',
+      '- you would report `blocked` for something they can tell you.', '',
+      'Ask as soon as you know enough to ask well, before you build on a guess:', '',
+      '```bash',
+      `node ${ path.join(HARNESS_HOME, 'tools', 'ask-user.ts') } ask --option "<answer>" --option "<other answer>" <<'EOF'`,
+      '<the question>',
+      'EOF',
+      '```', '',
+      '- It blocks until they answer – maybe for a long time, which does not count against your time limit – and prints the',
+      '  answer. Run it in the foreground with the longest timeout your shell tool allows; when it ends or is cut off',
+      '  without an answer, run the `wait` command it printed. Never go on without the answer.',
+      '- They only see the question: say in a few sentences what you found, what you need and why it matters. One question',
+      '  at a time; put doubts that belong together in one, and ask what matters most first. `--option` is for clear alternatives (they can always answer something else); leave it out otherwise.',
+      '- Do not ask what your inputs, the code or your sources can tell you, what was already answered, or for',
+      '  permission to do your task. Never ask for passwords or tokens: answers are stored with the run.',
+      '- Say in your output what they decided. An open question belongs there only when its answer changes nothing in this run,',
+      '  or when it was left to you: then say what you chose.', ''
+    ];
   }
 
-  /** What the user answered so far in this run, for the prompts: a decision taken once holds for every step. */
+  get #answerer(): 'user' | 'caller' | null {
+    return answererOf(this.state);
+  }
+
+  /** What was answered so far in this run, for the prompts: a decision taken once holds for every step. */
   #answers(heading: string): string[] {
     const answered = (this.state.questions || []).filter((q) => q.status === 'answered');
 
     return answered.length ? [
-      `${ heading } What the user answered during this run`, '',
+      `${ heading } What was answered during this run`, '',
       ...answered.flatMap((q) => [`- **${ this.state.steps[q.step]?.title || q.step } asked:** ${ q.question.replace(/\n/g, '\n  ') }`, `  **Answer:** ${ q.answer!.replace(/\n/g, '\n  ') }`, ...ChatLog.files(this.#store.dir, q).map((f) => `  - ${ f }`)]), ''
     ] : [];
   }
@@ -880,7 +886,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
    * of whatever waits for the user. Polled while the run executes: any process may write either file.
    */
   #syncQuestions(): void {
-    if (!this.#interruptible) {
+    if (!this.#answerer) {
       return;
     }
     const known = this.state.questions ||= [];
@@ -1071,7 +1077,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
         cwd:      this.#checkoutPath,
         runDir:   this.#store.dir,
         toolsDir: Orchestrator.toolsDir(this.#config),
-        ...(this.#interruptible ? {
+        ...(this.#answerer ? {
           questions: {
             dir: this.#questions.dir,
             asker

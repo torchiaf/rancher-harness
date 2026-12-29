@@ -2,6 +2,12 @@
 export type StepStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed' | 'cancelled';
 export type RunStatus = 'pending' | 'running' | 'passed' | 'failed' | 'cancelled';
 
+/**
+ * Whom the agents of a run may ask while they run. `off`: nobody. `agents`: only other harnesses – one that starts a run
+ * answers its questions – never the user. `all`: the user too.
+ */
+export type InterruptMode = 'off' | 'agents' | 'all';
+
 export interface StepConfig {
   id: string;
   /** Agent that runs this step (folder name under agents/). */
@@ -285,6 +291,9 @@ export interface ChatMessage {
 /** A finished reply of a run's chat, in the list of runs: enough to notify the user. */
 export interface ChatReply { id: string; agent?: string; text: string; failed?: boolean }
 
+/** A run of another harness that an agent of a run started: the base URL of that harness, and the run's id there. */
+export interface SubRun { url: string; id: string }
+
 export interface RunState {
   id: string;
   pipeline: string;
@@ -298,8 +307,8 @@ export interface RunState {
   inputs: RunInputs;
   /** Files attached to the run prompt (stored under `<runDir>/attachments/`). */
   attachments?: RunAttachment[];
-  /** True: the agents may ask the user questions and wait for the answers. Otherwise nobody is there to answer. */
-  interruptMode?: boolean;
+  /** Whom the agents may ask questions, and wait for the answers. */
+  interruptMode?: InterruptMode;
   /** What the agents asked the user, oldest first. */
   /** In interrupt mode, how long an agent waits for an answer before it decides by itself. Absent: without limit. */
   answerTimeoutSec?: number;
@@ -311,6 +320,8 @@ export interface RunState {
   checkout: { repo?: string; path: string };
   /** The repositories the pipeline works on (the config's `checkout`, and the `target` of its steps). Absent in runs of older versions. */
   repos?: string[];
+  /** The runs of other harnesses its steps started, by step id. Read from the run's folder (SubRuns). */
+  subRuns?: Record<string, SubRun>;
   limits: Limits;
   iteration: number;
   /** Reruns so far; the current pass is `reruns.length` (0 = the original run). Iterations restart at 1 on each rerun. */
@@ -390,8 +401,8 @@ export interface Settings {
   /** Path of the agents' working directory, instead of the config's `checkout.path`. */
   checkout?: string;
   maxIterations?: number;
-  /** Whether agents may ask the user questions while they run, by default (default false). */
-  interruptMode?: boolean;
+  /** Whom the agents may ask questions while they run, by default (default `off`). */
+  interruptMode?: InterruptMode;
   runners?: Record<string, RunnerSettings>;
   /** Environment for the agent process: credentials, endpoints, e2e settings. */
   env?: Record<string, string>;
@@ -446,7 +457,7 @@ export interface SettingsUpdate {
   defaultRunner?: string | null;
   checkout?: string | null;
   maxIterations?: number | null;
-  interruptMode?: boolean | null;
+  interruptMode?: InterruptMode | null;
   runners?: Record<string, RunnerSettings>;
   /** string = set, null = remove, absent = keep (so secrets never need to round-trip). */
   env?: Record<string, string | null>;
@@ -465,10 +476,10 @@ export interface EnvView extends EnvField {
 export interface SettingsView {
   file: string;
   exists: boolean;
-  defaults: { runner: string; checkout?: string; maxIterations: number; interruptMode: boolean };
+  defaults: { runner: string; checkout?: string; maxIterations: number; interruptMode: InterruptMode };
   /** Runner committed in harness.config.json, used when no defaultRunner is set. */
   pipelineRunner: string;
-  settings: { defaultRunner?: string; checkout?: string; maxIterations?: number; interruptMode?: boolean; runners: Record<string, RunnerSettings> };
+  settings: { defaultRunner?: string; checkout?: string; maxIterations?: number; interruptMode?: InterruptMode; runners: Record<string, RunnerSettings> };
   env: EnvView[];
   /** Command each runner executes, with model/extra args applied (prompt elided), and its settings card info. */
   runners: { name: string; command: string; agentCli: boolean; title: string; icon: string; login?: string }[];

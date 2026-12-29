@@ -6,7 +6,7 @@ import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
 import type { Runner, RunState } from '../src/types.ts';
-import { issueLabel, repoUrl, reposLabel } from '../dashboard/src/api.ts';
+import { issueLabel, repoUrl, reposLabel, subRunPage } from '../dashboard/src/api.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -665,4 +665,17 @@ test('reposLabel and repoUrl: one repository in full, more by name, and only web
   assert.equal(repoUrl('rancher/dashboard'), 'https://github.com/rancher/dashboard');
   assert.equal(repoUrl('https://git.example.com/x/b.git'), 'https://git.example.com/x/b');
   assert.equal(repoUrl('git@github.com:rancher/dashboard.git'), '');
+});
+
+test('subRunPage: a run of another harness, through Rancher\'s proxy when its address is one of the cluster', () => {
+  const run = (url: string) => ({
+    url,
+    id: '20261229-1'
+  });
+  const proxied = '/k8s/clusters/local/api/v1/namespaces/main/services/http:main:80/proxy/';
+
+  assert.equal(subRunPage(run('http://ui.apps.svc.cluster.local'), proxied), '/k8s/clusters/local/api/v1/namespaces/apps/services/http:ui:80/proxy/#/runs/20261229-1');
+  assert.equal(subRunPage(run('https://ui.apps.svc:8443/'), proxied), '/k8s/clusters/local/api/v1/namespaces/apps/services/https:ui:8443/proxy/#/runs/20261229-1');
+  assert.equal(subRunPage(run('http://ui.apps.svc.cluster.local'), '/'), '', 'not reachable from outside the cluster');
+  assert.equal(subRunPage(run('http://localhost:4850/'), '/'), 'http://localhost:4850/#/runs/20261229-1');
 });

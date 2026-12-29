@@ -4,6 +4,7 @@ import { ChatLog } from './ChatLog.ts';
 import { ChatPrompt } from './ChatPrompt.ts';
 import { Builtins } from '../config/Builtins.ts';
 import { ChatRejected, errorMessage } from '../errors.ts';
+import { answererOf } from '../pipeline/InterruptMode.ts';
 import { Orchestrator } from '../pipeline/Orchestrator.ts';
 import type { RunManager } from '../pipeline/RunManager.ts';
 import type {
@@ -76,7 +77,8 @@ export class ChatService {
     if (!run || !store) {
       return null;
     }
-    const waiting = run.questions?.find((q) => q.status === 'open');
+    // A question for another harness does not close the chat: two that work together may ask each other at the same time.
+    const waiting = answererOf(run) === 'user' && run.questions?.find((q) => q.status === 'open');
 
     if (waiting) {
       throw new ChatRejected(`${ run.steps[waiting.step]?.title || waiting.step } is waiting for your reply`);

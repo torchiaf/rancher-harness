@@ -127,7 +127,7 @@ Any configuration's agents can list these in their `agent.json` `tools`; they ar
 | `figma.ts` | Figma REST API: node tree, styles, text, PNG/SVG exports (`FIGMA_TOKEN`) |
 | `browser-sidecar.ts` | runs a command in the chart's browser sidecar (`$BROWSER_SIDECAR_URL`) |
 | `screen-record.ts` | records a browser page over CDP (`$BROWSER_CDP_URL`) into an animated GIF and a .webm |
-| `ask-user.ts` | asks the user a question and waits for the answer (given to every agent of a run in [Interrupt Mode](runs.md#interrupt-mode)) |
+| `ask-user.ts` | asks a question – to the user, or to the harness that started the run – and waits for the answer (given to every agent of a run in [Interrupt Mode](runs.md#interrupt-mode)) |
 | `deploy-rancher.sh` | a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally) |
 
 A configuration adds its own with `toolsDir`: a tool that knows about one product or repository belongs there.

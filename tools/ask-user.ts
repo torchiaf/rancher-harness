@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Asks the user of the run a question and waits for the answer. The harness gives it to every agent of a run that is
+// Asks a question – to the user of the run, or the harness that started it – and waits for the answer. The harness gives it to every agent of a run that is
 // in interrupt mode (see docs/runs.md "Interrupt Mode"): no need to list it in agent.json `tools`.
 //
 //   node ask-user.ts ask [--option <text>]... <<'EOF'   ask (the question on stdin, so the shell never expands it), then
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
 
   if (command === 'ask') {
     id = questions.ask(process.env.RANCHER_HARNESS_ASKER || '', arg || fs.readFileSync(0, 'utf8'), values.option);
-    console.log(`Asked the user (question ${ id }). Waiting for the answer…`);
+    console.log(`Asked (question ${ id }). Waiting for the answer…`);
   } else if (command === 'wait' && arg && questions.get(arg)) {
     id = arg;
   } else {
@@ -46,11 +46,11 @@ async function main(): Promise<void> {
   const reply = await questions.wait(id, { timeoutMs: Number(process.env.RANCHER_HARNESS_ASK_WAIT_SEC || 540) * 1000 });
 
   if (!reply) {
-    console.log(`No answer yet, the user may still be reading. Keep waiting, do not decide without them:\n  node ${ process.argv[1] } wait ${ id }`);
+    console.log(`No answer yet. Keep waiting, do not decide without it:\n  node ${ process.argv[1] } wait ${ id }`);
   } else if (reply.dismissed) {
-    console.log('The user leaves this to you: decide yourself, and say in your output what you decided and why.');
+    console.log('This is left to you: decide yourself, and say in your output what you decided and why.');
   } else {
-    console.log([`The user answered:\n${ reply.answer }`, ...(reply.attachments || []).map((f) => `Attached file ${ f.name }: ${ path.join(dir, '..', f.path) }`)].join('\n'));
+    console.log([`The answer:\n${ reply.answer }`, ...(reply.attachments || []).map((f) => `Attached file ${ f.name }: ${ path.join(dir, '..', f.path) }`)].join('\n'));
   }
 }
 

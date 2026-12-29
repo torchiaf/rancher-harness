@@ -1,4 +1,4 @@
-import { agentOf, runLabel, type RunListItem } from './api.ts';
+import { agentOf, openQuestions, runLabel, type RunListItem } from './api.ts';
 
 export interface RunNotice {
   /** The same thing seen by two tabs is one notification. */
@@ -24,8 +24,8 @@ export function noticesBetween(before: RunListItem[], after: RunListItem[]): Run
     const titleOf = (agent?: string) => (agent ? [...Object.values(run.steps), ...Object.values(run.builtins || {})].find((s) => agentOf(s) === agent)?.title || agent : 'Harness');
     const notices: RunNotice[] = [];
 
-    for (const q of run.questions || []) {
-      if (q.status === 'open' && !old?.questions?.some((o) => o.id === q.id)) {
+    for (const q of openQuestions(run)) {
+      if (!old?.questions?.some((o) => o.id === q.id)) {
         notices.push({
           tag:    q.id,
           run:    run.id,

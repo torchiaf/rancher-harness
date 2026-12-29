@@ -5,11 +5,12 @@ import { RunInputParser } from '../../pipeline/RunInputParser.ts';
 import { RunEventStream } from '../RunEventStream.ts';
 import { RunResult } from '../../pipeline/RunResult.ts';
 import { RunRepository } from '../../storage/RunRepository.ts';
+import { INTERRUPT_MODES, toInterruptMode } from '../../pipeline/InterruptMode.ts';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '../../storage/RunStore.ts';
 import { ChatService } from '../../chat/ChatService.ts';
 import { ChatRejected, RerunRejected } from '../../errors.ts';
 import type { RunManager } from '../../pipeline/RunManager.ts';
-import type { AttachmentInput, RunInputs, RunState } from '../../types.ts';
+import type { AttachmentInput, InterruptMode, RunInputs, RunState } from '../../types.ts';
 
 const MAX_CHAT_CHARS = 20_000;
 /** How long a call may wait for news: under the 5-minute read timeout of MCP clients. */
@@ -233,9 +234,6 @@ export class RunsController {
       if (body.prompt !== undefined && typeof body.prompt !== 'string') {
         throw HttpError.badRequest('"prompt" must be a string');
       }
-      if (body.interruptMode !== undefined && typeof body.interruptMode !== 'boolean') {
-        throw HttpError.badRequest('"interruptMode" must be a boolean');
-      }
       const attachments = this.#parseAttachments(body.attachments);
 
       try {
@@ -273,17 +271,21 @@ export class RunsController {
   }
 
   /** The interrupt mode of a run a request starts or reruns: what it asks for, else `inherited` – off for other agents. */
-  static #interruptMode(req: Request, inherited?: boolean): { interruptMode?: boolean; answerTimeoutSec?: number } {
-    const asked = (req.body as { interruptMode?: boolean } | undefined)?.interruptMode;
+  static #interruptMode(req: Request, inherited?: InterruptMode): { interruptMode?: InterruptMode; answerTimeoutSec?: number } {
+    const { interruptMode: asked } = (req.body || {}) as { interruptMode?: unknown };
+    const mode = toInterruptMode(asked);
 
+    if (asked !== undefined && !mode) {
+      throw HttpError.badRequest(`"interruptMode" must be one of ${ INTERRUPT_MODES.join(', ') }`);
+    }
     if (!RunsController.#isAgentApi(req)) {
-      return { interruptMode: asked ?? inherited };
+      return { interruptMode: mode ?? inherited };
     }
 
-    return asked ? {
-      interruptMode:    true,
+    return mode && mode !== 'off' ? {
+      interruptMode:    mode,
       answerTimeoutSec: API_ANSWER_TIMEOUT_SEC
-    } : { interruptMode: false };
+    } : { interruptMode: 'off' };
   }
 
   get #repository(): RunRepository {
@@ -311,9 +313,6 @@ export class RunsController {
     } catch (e) {
       throw HttpError.badRequest((e as Error).message);
     }
-    if (body.interruptMode !== undefined && typeof body.interruptMode !== 'boolean') {
-      throw HttpError.badRequest('"interruptMode" must be a boolean');
-    }
     const attachments = this.#parseAttachments(body.attachments);
     const run = this.#runs.start({
       inputs:          this.#toInputs(body),
@@ -324,7 +323,7 @@ export class RunsController {
       idempotencyKey,
       enabled,
       attachments,
-      ...RunsController.#interruptMode(req, body.interruptMode as boolean | undefined)
+      ...RunsController.#interruptMode(req, toInterruptMode(body.interruptMode))
     });
 
     return { id: run.store.runId };
@@ -388,7 +387,7 @@ export class RunsController {
       ...(title ? { title } : {}),
       ...(this.#runs.config.runners[from.runner] ? { runner: from.runner } : {}),
       maxIterations:   from.limits.maxIterations,
-      interruptMode: from.interruptMode === true,
+      interruptMode: from.interruptMode ?? 'off',
       ...rest,
       inputs:          {
         ...Object.fromEntries(Object.entries(declared).filter(([k]) => (this.#runs.config.inputs || []).some((d) => d.key === k))),

@@ -35,8 +35,14 @@ run in its own run's folder, in a file of its own, `<run folder>/subruns/<name>.
 { "url": "http://the-other-harness", "id": "<run id>" }
 ```
 
-then **cancelling the run cancels that one too**. The timeline says so, also when the other harness could not be reached and its run
-may still be going. When the run *fails*, the runs it started go on: a rerun may pick them up.
+then:
+
+- **Cancelling the run cancels that one too.** The timeline says so, also when the other harness could not be reached and its run
+  may still be going. When the run *fails*, the runs it started go on: a rerun may pick them up.
+- **The card of the step opens it**, when `<name>` is the id of the step that started it. An address inside the cluster
+  (`http://<service>.<namespace>.svc…`) opens through Rancher's service proxy, like this dashboard.
+- **The chat reaches it**: the agents that reply know where that run is. A question about its work is asked there, and what you write to
+  the agent of that step is passed on to the agent it is for ([Chat](runs.md#chat)).
 
 ## The chat of a run
 
@@ -50,8 +56,9 @@ The dashboard marks these messages *via API* and does not notify you of their re
 
 ## The agents' questions
 
-[Interrupt Mode](runs.md#interrupt-mode) is off, whatever the setting, unless the request that starts or reruns the run has
-`interruptMode: true`. `…/wait` then returns the open `questions`; answer with `POST …/runs/{id}/questions/{question}`
+[Interrupt Mode](runs.md#interrupt-mode) is off, whatever the setting, unless the request that starts or reruns the run has an
+`interruptMode`: `"all"` when a user answers, through the caller or in the dashboard; `"agents"` when the caller answers by itself – the
+dashboard then asks nobody, and the run's chat stays open. (`true` and `false`, of versions up to 2.0.1, are `all` and `off`.) `…/wait` then returns the open `questions`; answer with `POST …/runs/{id}/questions/{question}`
 (`answerQuestion`), or in the dashboard. After 30 minutes without an answer, the agent decides by itself.
 
 ## MCP

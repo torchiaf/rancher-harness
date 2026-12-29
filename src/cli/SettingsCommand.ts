@@ -1,6 +1,7 @@
 import readline from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import type { Command } from 'commander';
+import { INTERRUPT_MODES, toInterruptMode } from '../pipeline/InterruptMode.ts';
 import { ConnectionTester } from '../runners/ConnectionTester.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
 import type {
@@ -30,7 +31,7 @@ Keys for "set" / "unset":
   defaultRunner <name>               a runner of the config, e.g. settings set defaultRunner simulate
   checkout <path>                    checkout the agents work in, e.g. settings set checkout ../my-repo
   maxIterations <n>
-  interruptMode <true|false>       true: agents may ask you questions while they run (default false)
+  interruptMode <off|agents|all>     whom the agents may ask while they run: nobody (default), other harnesses, you too
   runners.<runner>.model <model>     model passed to the runner CLI
   runners.<runner>.extraArgs <args>  e.g. settings set runners.<runner>.extraArgs "--foo --bar"
   env.<NAME> <value>                 e.g. settings set env.MY_TOKEN <value>`)
@@ -70,7 +71,7 @@ Keys for "set" / "unset":
     console.log(`default runner  ${ view.defaults.runner }`);
     console.log(`checkout        ${ view.defaults.checkout || '(none: each run has its own folder)' }`);
     console.log(`max iterations  ${ view.defaults.maxIterations }`);
-    console.log(`interrupt mode  ${ view.defaults.interruptMode ? 'on (agents may ask you questions)' : 'off' }\n`);
+    console.log(`interrupt mode  ${ view.defaults.interruptMode }\n`);
     for (const r of view.runners) {
       const offline = !this.#config.runners[r.name].command;
 
@@ -169,11 +170,13 @@ Keys for "set" / "unset":
       return { maxIterations: Number(value) };
     }
     if (key === 'interruptMode') {
-      if (!/^(true|false)$/.test(value)) {
-        throw new Error('interruptMode must be true or false');
+      const mode = toInterruptMode(/^(true|false)$/.test(value) ? value === 'true' : value);
+
+      if (!mode) {
+        throw new Error(`interruptMode must be one of ${ INTERRUPT_MODES.join(', ') }`);
       }
 
-      return { interruptMode: value === 'true' };
+      return { interruptMode: mode };
     }
     const runner = key.match(/^runners\.([\w-]+)\.(model|extraArgs)$/);
 

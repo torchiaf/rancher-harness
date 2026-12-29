@@ -1,5 +1,5 @@
 import type {
-  Agent, AttachmentInput, HarnessConfig, RunQuestion, RunState, StepConfig, StepState
+  Agent, AttachmentInput, HarnessConfig, InterruptMode, RunQuestion, RunState, StepConfig, StepState, SubRun
 } from '../../src/types.ts';
 
 export type {
@@ -9,7 +9,9 @@ import type {
   ChatMessage, ChatReply, ConnectionResult, McpServerView, SettingsUpdate, SettingsView
 } from '../../src/types.ts';
 
-export type { McpServerView } from '../../src/types.ts';
+export type {
+  InterruptMode, McpServerView, SubRun
+} from '../../src/types.ts';
 
 export type DashboardConfig = Pick<HarnessConfig, 'name' | 'checkout' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
   url?: string;
@@ -17,8 +19,8 @@ export type DashboardConfig = Pick<HarnessConfig, 'name' | 'checkout' | 'runner'
   agents: Omit<Agent, 'dir' | 'skillMeta'>[];
   /** Each run gets its own checkout (a cluster deployment): its path is not chosen per run. */
   workspaces?: boolean;
-  /** Whether the agents may ask the user questions while they run, by default. */
-  interruptMode: boolean;
+  /** Whom the agents may ask questions while they run, by default. */
+  interruptMode: InterruptMode;
   /** Whether each step runs by default, by step id (its agent's `<AGENT>_ENABLED` setting). */
   enabled?: Record<string, boolean>;
   /** The engine's built-in steps (the harness's builtins/), run by every pipeline; their agents are in `agents` (`builtin`). */
@@ -37,7 +39,7 @@ export interface NewRunRequest {
   enabled?: Record<string, boolean>;
   runner?: string;
   maxIterations?: number;
-  interruptMode?: boolean;
+  interruptMode?: InterruptMode;
   checkout?: string;
 }
 
@@ -211,6 +213,23 @@ export function reposLabel(repos: string[]): string {
   const names = repos.slice(0, 3).map((r) => r.replace(/\.git$/, '').split('/').pop());
 
   return `${ names.join(', ') }${ repos.length > 3 ? ` +${ repos.length - 3 }` : '' }`;
+}
+
+/**
+ * The page of a run of another harness, as this browser reaches it; empty when it cannot. An address inside the cluster
+ * (`<service>.<namespace>.svc…`) is opened the way this page is: through Rancher's proxy to the services of the cluster.
+ */
+export function subRunPage({ url, id }: SubRun, pathname: string): string {
+  const { protocol, hostname, port } = new URL(url);
+  const service = hostname.match(/^([\w-]+)\.([\w-]+)\.svc(?:\.|$)/);
+  const page = `#/runs/${ encodeURIComponent(id) }`;
+
+  if (!service) {
+    return `${ url.replace(/\/+$/, '') }/${ page }`;
+  }
+  const proxy = pathname.match(/^(.*\/api\/v1\/namespaces\/)[^/]+\/services\/[^/]+\/proxy\//);
+
+  return proxy ? `${ proxy[1] }${ service[2] }/services/${ protocol.replace(':', '') }:${ service[1] }:${ port || (protocol === 'https:' ? 443 : 80) }/proxy/${ page }` : '';
 }
 
 /** Whether a text does not fit in the two lines the run header gives it. */
@@ -428,9 +447,9 @@ export function isLive(run: RunState): boolean {
   return run.status === 'running' || run.status === 'pending';
 }
 
-/** The questions the agents of a run are waiting on, oldest first. */
+/** The questions the agents of a run wait for the user to answer, oldest first; not those for the harness that started it. */
 export function openQuestions(run: RunState): RunQuestion[] {
-  return (run.questions || []).filter((q) => q.status === 'open');
+  return run.interruptMode === 'agents' ? [] : (run.questions || []).filter((q) => q.status === 'open');
 }
 
 /** Mirrors StepSwitches.key: the setting that says whether the agent runs by default. */

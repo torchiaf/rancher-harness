@@ -25,7 +25,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `runners.<name>.extraArgs` | Extra arguments appended to the runner command |
 | `env` | Variables for the agent processes. Runner settings (declared in the config's `runners.<name>.settings`, e.g. `GH_TOKEN` for Copilot, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Claude) and any custom variable go to every agent. Variables declared by an agent or used by an MCP server only go to those agents (see [Agent settings and MCP servers](configurations.md#agent-settings-and-mcp-servers)). |
 | `checkout`, `maxIterations` | Defaults for `--checkout` and `--max-iterations` |
-| `interruptMode` | `false` (default): the agents never ask you anything. `true`: they can (see [Interrupt Mode](runs.md#interrupt-mode)). A run can override it. |
+| `interruptMode` | Whom the agents may ask: `off` (default), nobody; `agents`, other harnesses; `all`, you too (see [Interrupt Mode](runs.md#interrupt-mode)). A run can override it. |
 
 - **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.

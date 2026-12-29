@@ -65,7 +65,7 @@ export class ConfigController {
         ...config.limits,
         maxIterations: defaults.maxIterations
       },
-      // Whether agents may ask the user questions while they run; a run overrides it with `interruptMode`.
+      // Whom the agents may ask questions while they run; a run overrides it with `interruptMode`.
       interruptMode: defaults.interruptMode,
       steps:           config.steps,
       loop:            config.loop,

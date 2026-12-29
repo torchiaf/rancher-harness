@@ -22,7 +22,7 @@ The CLI is built on [Commander](https://github.com/tj/commander.js): every comma
 node src/cli.ts run [--input <key>=<value>…] [--issue <url>] [--notes <text>] [--demo]
                     [--disable <step…>] [--enable <step…>]
                     [--runner <runner>] [--checkout <path>]
-                    [--max-iterations 3] [--interrupt-mode | --no-interrupt-mode] [--dashboard] [--verbose]
+                    [--max-iterations 3] [--interrupt-mode [agents|all] | --no-interrupt-mode] [--dashboard] [--verbose]
 node src/cli.ts dashboard [--port 4848]      # run `npm run build` once first
 node src/cli.ts runs
 node src/cli.ts answer <run-id> <question-id> [<answer>] [--dismiss]

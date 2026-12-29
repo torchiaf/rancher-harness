@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { RunInputParser } from '../pipeline/RunInputParser.ts';
 import { StepSwitches } from '../pipeline/StepSwitches.ts';
+import { INTERRUPT_MODES, toInterruptMode } from '../pipeline/InterruptMode.ts';
 import { ConfigWatcher } from '../server/ConfigWatcher.ts';
 import { Orchestrator } from '../pipeline/Orchestrator.ts';
 import type { AddressInfo } from 'node:net';
@@ -20,12 +21,12 @@ import { McpController } from '../server/controllers/McpController.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
 import { RunRepository } from '../storage/RunRepository.ts';
 import { agentsDirOf, defaultConfigFile, DEFAULT_RUNS_DIR, HARNESS_HOME } from '../paths.ts';
-import type { HarnessConfig, RunEvent, RunInputs } from '../types.ts';
+import type { HarnessConfig, InterruptMode, RunEvent, RunInputs } from '../types.ts';
 
 interface GlobalOptions { config?: string; runsDir?: string }
 interface RunOptions {
   issue?: string; notes?: string; title?: string; input?: string[]; demo?: boolean; runner?: string; checkout?: string; disable?: string[]; enable?: string[];
-  maxIterations?: number; interruptMode?: boolean; dashboard?: boolean; port: number; verbose?: boolean;
+  maxIterations?: number; interruptMode?: InterruptMode | boolean; dashboard?: boolean; port: number; verbose?: boolean;
 }
 
 const COLORS: Record<string, number> = {
@@ -127,8 +128,16 @@ export class HarnessCli {
       .option('--runner <name>', 'agent runner (one of the config `runners`)')
       .option('--checkout <path>', 'checkout the agents work in')
       .option('--max-iterations <n>', 'implement ⇄ test iteration cap', HarnessCli.integer('--max-iterations', 1))
-      .option('--interrupt-mode', 'agents may ask you questions while they run, and wait for the answer (in the dashboard\'s chat, or `answer`)')
-      .option('--no-interrupt-mode', 'agents never ask you anything (the default, unless the `interruptMode` setting is true)')
+      .option('--interrupt-mode [agents|all]', 'whom the agents may ask while they run: only other harnesses (agents), or you too (all, when no value is given: in the dashboard\'s chat, or with `answer`)', (value: string) => {
+        const mode = toInterruptMode(value);
+
+        if (!mode) {
+          throw new InvalidArgumentError(`One of ${ INTERRUPT_MODES.join(', ') }.`);
+        }
+
+        return mode;
+      })
+      .option('--no-interrupt-mode', 'the agents ask nobody (the default, unless the `interruptMode` setting says otherwise)')
       .option('--dashboard', 'also serve the dashboard while the run executes')
       .option('--port <n>', 'dashboard port', HarnessCli.integer('--port', 0), 4848)
       .option('-v, --verbose', 'print agent logs')
@@ -299,7 +308,7 @@ export class HarnessCli {
       checkoutPath:    opts.checkout,
       limits,
       enabled,
-      interruptMode: opts.interruptMode
+      interruptMode: toInterruptMode(opts.interruptMode)
     });
     const { runner, model } = orchestrator.state;
 

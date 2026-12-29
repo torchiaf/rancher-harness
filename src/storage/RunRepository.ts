@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { toInterruptMode } from '../pipeline/InterruptMode.ts';
+import { SubRuns } from '../pipeline/SubRuns.ts';
 import { RunStore } from './RunStore.ts';
 import type { RunState } from '../types.ts';
 
@@ -50,6 +52,10 @@ export class RunRepository {
       // Runs of versions up to 1.4.1 have it as `target`.
       state.checkout ??= state.target!;
       delete state.target;
+      // Up to 2.0.1: true or false.
+      state.interruptMode = toInterruptMode(state.interruptMode);
+
+      state.subRuns = SubRuns.byName(dir);
 
       return RunRepository.interrupted(dir, state);
     } catch {

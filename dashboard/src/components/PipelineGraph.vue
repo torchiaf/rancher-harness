@@ -193,6 +193,7 @@ watch(() => props.run, redraw, { deep: true });
               :step="run.steps[c.step.id]"
               :icon="icons[c.step.agent]"
               :is-harness="harnesses.has(c.step.agent)"
+              :sub-run="run.subRuns?.[c.step.id]"
               :selected="selected === c.step.id"
               :rerun-blocker="rerunBlocker(run, c.step.id)"
               :waiting="openQuestions(run).some((q) => q.step === c.step.id)"

@@ -16,7 +16,7 @@ import { Questions, type QuestionReply } from './Questions.ts';
 import { StateStore } from '../storage/StateStore.ts';
 import type { RunStore } from '../storage/RunStore.ts';
 import type {
-  AttachmentInput, HarnessConfig, Limits, RunInputs, Runner, RunState, Settings
+  AttachmentInput, HarnessConfig, InterruptMode, Limits, RunInputs, RunState, Runner, Settings
 } from '../types.ts';
 
 export interface StartOptions {
@@ -33,8 +33,8 @@ export interface StartOptions {
   enabled?: Record<string, boolean>;
   /** Files attached to the run prompt/notes (base64-encoded). */
   attachments?: AttachmentInput[];
-  /** True: the agents may ask the user questions while they run. Default: the `interruptMode` setting, else false. */
-  interruptMode?: boolean;
+  /** Whom the agents may ask questions while they run. Default: the `interruptMode` setting, else `off`. */
+  interruptMode?: InterruptMode;
   /** How long they wait for an answer before they decide by themselves (default: without limit). */
   answerTimeoutSec?: number;
 }
@@ -43,8 +43,8 @@ export interface StartOptions {
 export interface RerunRequest {
   /** Files to attach to the run prompt (base64-encoded). */
   attachments?: AttachmentInput[];
-  /** Turns the run's interrupt mode on or off from this rerun on, with this limit for the answers. */
-  interruptMode?: boolean;
+  /** Changes the run's interrupt mode from this rerun on, with this limit for the answers. */
+  interruptMode?: InterruptMode;
   answerTimeoutSec?: number;
 }
 

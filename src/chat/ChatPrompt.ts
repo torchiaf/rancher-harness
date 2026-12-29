@@ -43,6 +43,7 @@ export class ChatPrompt {
       ...ChatPrompt.#conversation(ctx),
       ...ChatPrompt.#run(ctx),
       ...ChatPrompt.#places(ctx),
+      ...ChatPrompt.#subRuns(ctx),
       ...(document ? [
         '## Your state document', '',
         `\`${ document.file }\` (${ document.name }) – kept across runs. Edit it in place **only when the user asks you to**`,
@@ -73,6 +74,33 @@ export class ChatPrompt {
       `You are ${ agent.title }: you answer the user's questions about this run, in its chat.`, '',
       readOnly
     ];
+  }
+
+  /**
+   * The work of some steps is a run of another harness: this one only has the progress it reported. That run has a chat
+   * too, where a message can be answered from its files, or reach the agent it is for.
+   */
+  static #subRuns({ run, agent }: ChatPromptContext): string[] {
+    const started = Object.entries(run.subRuns || {});
+    const own = started.filter(([step]) => run.steps[step]?.agent === agent.name);
+
+    return started.length ? [
+      '## The runs of other harnesses', '',
+      'These steps have their work done by a run of another harness. Its logs, files and code are there, not here:', '',
+      ...started.map(([step, { url, id }]) => `- \`${ step }\`: \`${ url.replace(/\/+$/, '') }/api/v1/runs/${ id }\``), '',
+      'At that address (RUN below), with `curl`:', '',
+      '- `GET RUN/result`: its status, its steps and their results;',
+      '- `POST RUN/chat` with the JSON `{ "text": "…" }` asks that harness about its run; its answer is `GET RUN/chat/<id of the message>/reply`,',
+      '  again while its `status` is `pending`. **When the message is about that work, ask there** before you reply: it reads the logs and',
+      '  the code. Make the question complete, it sees nothing of this chat;',
+      ...(own.length ? [
+        '- the same with `"agent": "<the agent of one of its steps>"` (`GET RUN`, `steps.<step>.agent`) writes to that agent, and its next iterations',
+        '  follow it. **When the user wants something of that work done differently, pass it on** to the agent it is for, in the user\'s words.',
+        '  This is the one thing you may do besides reading. Say in your reply to whom you passed it, and that it does not change what that agent is',
+        '  doing right now.'
+      ] : ['- to have something done differently there, the user writes to the agent of that step in this chat, or in the chat of that run.']),
+      '', 'Say what comes from there. When it does not answer, say so, and answer from what is here.', ''
+    ] : [];
   }
 
   static #conversation({ earlier, runDir }: ChatPromptContext): string[] {

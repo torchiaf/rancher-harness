@@ -3,7 +3,7 @@ info:
   title: Rancher Harness API
   version: 1.0.0
   description: >-
-    Runs the configured pipeline of AI agents (e.g. on a GitHub issue: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
+    Runs the configured pipeline of AI agents (e.g. on an issue or a pull request: its run inputs are in getPipeline `inputs`). Runs take minutes: start one, then follow it with
     waitForRun (returns each step as it finishes) and read the outcome with getRunResult. Operations marked `x-mcp-tool` are also the tools
     of the MCP endpoint (POST /mcp, streamable HTTP), which calls this API. The agents
     of a run ask questions only when `interruptMode` is true in the request that starts or reruns it: waitForRun returns
@@ -40,7 +40,7 @@ paths:
       operationId: listRuns
       summary: List runs, newest first – e.g. the running ones (status=running)
       description: >-
-        Returns a short summary of each run: its issue, status, runner, iteration, the steps running now and its
+        Returns a short summary of each run: its `issue` (what it is about: an issue, a pull request or another URL), status, runner, iteration, the steps running now and its
         summary or error. Use getRunResult for the details of one run.
       x-mcp-tool: true
       parameters:
@@ -448,7 +448,7 @@ components:
       properties:
         id: { type: string }
         status: { type: string, enum: [pending, running, passed, failed, cancelled] }
-        issue: { type: string }
+        issue: { type: string, description: 'The main input: the URL of what the run is about, an issue, a pull request or another page' }
         title: { type: string }
         runner: { type: string }
         iteration: { type: integer }

@@ -117,7 +117,7 @@ export class HarnessCli {
     program
       .command('run')
       .description('run the pipeline (its run inputs: the config `inputs`)')
-      .option('--issue <url>', 'the `issue` input, same as --input issue=<url>')
+      .option('--issue <url>', 'the main input of the run (an issue, a pull request or another URL), same as --input issue=<url>')
       .option('--notes <text>', 'extra instructions for the agents')
       .option('--title <text>', 'run title')
       .option('--input <key=value...>', 'a run input declared in the config `inputs` (repeat it for lists)')

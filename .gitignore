@@ -14,3 +14,6 @@ chart.values.json
 
 # Local development files
 dev/
+
+# Kubeconfig of the local cluster (credentials) – never commit
+/kube.yaml

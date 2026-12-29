@@ -166,7 +166,7 @@ async function submit(): Promise<void> {
         v-model:attachments="attachments"
         label="Prompt"
         :rows="2"
-        placeholder="e.g. reuse the existing Confirmation component"
+        placeholder="Anything the agents should know or do in this run"
       />
       <div class="row">
         <div class="labeled-input">

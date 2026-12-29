@@ -92,7 +92,7 @@ export interface HarnessConfig {
   loop?: LoopConfig;
   /** The config's own tools agents may list in agent.json `tools` (relative to the config), added to the harness's `tools/`. */
   toolsDir?: string;
-  /** The run inputs (e.g. the issue URL), besides the prompt (`notes`) and the title every run has. */
+  /** The run inputs (e.g. the URL of an issue or a pull request), besides the prompt (`notes`) and the title every run has. */
   inputs?: RunInputDecl[];
   install?: InstallConfig;
   /** `run --demo`: the title and inputs of the offline demo run. */
@@ -208,7 +208,10 @@ export interface StepState {
 }
 
 /** `notes` is the run prompt: sent to every step; a rerun may replace it. */
-/** The prompt (`notes`), the `title` and the declared inputs by key (e.g. `issue`). */
+/**
+ * The prompt (`notes`), the `title` and the declared inputs by key. `issue` is the main one, what the run is about: an
+ * issue, a pull request or any other URL (its `label` in the config says which).
+ */
 export type RunInputs = { issue?: string; notes?: string; title?: string; [declared: string]: string | string[] | undefined };
 
 /** A file uploaded with a run's prompt/notes (base64-encoded bytes). */

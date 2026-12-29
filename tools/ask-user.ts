@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Asks the user of the run a question and waits for the answer. The harness gives it to every agent of a run that is
-// in interrupt mode (see README "Interrupt Mode"): no need to list it in agent.json `tools`.
+// in interrupt mode (see docs/runs.md "Interrupt Mode"): no need to list it in agent.json `tools`.
 //
 //   node ask-user.ts ask [--option <text>]... <<'EOF'   ask (the question on stdin, so the shell never expands it), then
 //   …                                                   wait and print the answer

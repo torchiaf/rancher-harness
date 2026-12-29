@@ -144,7 +144,7 @@ export class ChatPrompt {
       `- The code it works on: \`${ run.target.path }\`${ fs.existsSync(run.target.path) ? '' : ' (removed: the run passed)' }`,
       `- The other runs: \`${ path.dirname(runDir) }\``,
       `- The pipeline and its agents (\`agents/<agent>/SKILL.md\`): \`${ config.dir || '.' }\`; the built-in agents: \`${ path.join(HARNESS_HOME, 'builtins') }\``,
-      `- The harness itself: \`${ path.join(HARNESS_HOME, 'src') }\`${ fs.existsSync(readme) ? `, its documentation \`${ readme }\`` : '' }`,
+      `- The harness itself: \`${ path.join(HARNESS_HOME, 'src') }\`${ fs.existsSync(readme) ? `, its documentation \`${ readme }\` and \`${ path.join(HARNESS_HOME, 'docs') }\`` : '' }`,
       `- What the built-in agents keep across runs: ${ stateLocation }`,
       `- Temporary files and caches of the agents: \`${ os.tmpdir() }\`, \`${ os.homedir() }\`; their processes: \`ps\``, ''
     ];

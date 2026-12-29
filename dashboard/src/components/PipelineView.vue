@@ -165,9 +165,8 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
     margin: 8px 0 0;
   }
 
-  /* 8px at the bottom: each box ends with a table, whose last row adds its own 8px of padding. */
   .pipeline {
-    padding: 16px 16px 8px;
+    padding: 16px;
   }
 
   .box + .box {

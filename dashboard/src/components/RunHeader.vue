@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BadgeState from './BadgeState.vue';
-import { duration, runLabel, type DashboardConfig, type RunState } from '../api.ts';
+import {
+  duration, issueLabel, runLabel, type DashboardConfig, type RunState
+} from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 const props = defineProps<{ run: RunState; inputs?: DashboardConfig['inputs'] }>();
 
 // The inputs declared in the config that this run has, as links (url, urls) or text; the issue is the title.
+// A link to a GitHub issue or pull request shows which one it is (rancher-ai-ui#382), any other the label of its input.
 const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 'issue').flatMap((d) => {
   const value = props.run.inputs[d.key];
   const values = Array.isArray(value) ? value : value ? [value] : [];
 
-  return values.map((v, i) => ({
-    key:   `${ d.key }-${ i }`,
-    label: values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label,
-    value: v,
-    url:   d.type === 'urls' || d.type === 'url'
-  }));
+  return values.map((v, i) => {
+    const url = d.type === 'urls' || d.type === 'url';
+    const name = values.length > 1 ? `${ d.label } ${ i + 1 }` : d.label;
+    const ticket = issueLabel(v);
+
+    return {
+      key:   `${ d.key }-${ i }`,
+      label: url && ticket !== v ? ticket : name,
+      title: `${ d.label }: ${ v }`,
+      value: v,
+      url
+    };
+  });
 }));
 
 const now = useNow();
@@ -105,7 +115,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
             :href="x.value"
             target="_blank"
             rel="noopener"
-            :title="x.value"
+            :title="x.title"
             data-testid="run-input-link"
           ><i class="icon-external-link" /> {{ x.label }}</a>
           <span

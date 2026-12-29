@@ -130,7 +130,7 @@ export class ChatPrompt {
       ...Object.values(run.steps).map((s) => ChatPrompt.#step(s, runDir)),
       ...Object.values(run.builtins || {}).map((s) => ChatPrompt.#step(s, runDir)), '',
       ...(run.questions?.length ? [
-        '### What the agents asked the user', '',
+        '### What the agents asked, and the answers', '',
         ...run.questions.map((q) => `- \`${ q.step }\` (${ q.status }): ${ ChatLog.indent(q.question) }${ q.answer ? `\n  **Answer:** ${ ChatLog.indent(q.answer) }` : '' }`), ''
       ] : [])
     ];

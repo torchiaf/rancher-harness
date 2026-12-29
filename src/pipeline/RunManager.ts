@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { answererOf } from './InterruptMode.ts';
 import { Orchestrator } from './Orchestrator.ts';
 import { Workspaces } from './Workspaces.ts';
 import { RunResult } from './RunResult.ts';
@@ -188,8 +189,11 @@ export class RunManager {
    * the same process; a finished run is resumed with its runner and current settings. Returns the started run when a
    * finished run was resumed, null when the run is unknown. Throws RerunRejected when the rerun is not allowed.
    */
-  async rerun(id: string, step: string, prompt?: string, { attachments, interruptMode, answerTimeoutSec }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
+  async rerun(id: string, step: string, prompt?: string, { attachments, interruptMode: asked, answerTimeoutSec }: RerunRequest = {}): Promise<StartedRun | 'restarted' | null> {
     const active = this.#active.get(id);
+    const before = active?.orchestrator.state || this.repository.get(id);
+    // A caller always says which mode it wants. Without one the user reruns it, and the harness that answered may not listen any more.
+    const interruptMode = asked ?? (before && answererOf(before) === 'caller' ? 'off' : undefined);
 
     if (active?.orchestrator.state.outcome) {
       const blocker = active.orchestrator.rerunBlocker(step);

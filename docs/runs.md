@@ -75,6 +75,9 @@ Any agent of any configuration can ask: the harness tells it how, and when, in i
 and the answer would change the result, instead of guessing, leaving it out or only recording an open question. Its `SKILL.md`
 needs nothing, but can say which doubts matter in its task (worded so that it also works with Interrupt Mode off).
 
+API of the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
+the agent is no longer waiting).
+
 ### Harnesses that ask each other
 
 A run that was started by an agent of another harness can ask **that agent**, when it is started with `interruptMode: "agents"`. The
@@ -84,8 +87,8 @@ after 30 minutes without an answer the agent decides by itself.
 The agent that started it answers as its `SKILL.md` says: from what it knows, by asking another run in its [chat](#chat) – which stays
 open meanwhile, so two runs can ask each other at the same time –, or by asking you, when its own run is in the mode *All*.
 
-API of the dashboard: `POST /api/runs/:id/questions/:question` with `{ "answer": "<text>", "attachments": […] }` or `{ "dismiss": true }` (409 when
-the agent is no longer waiting).
+When you rerun such a run yourself, from its own dashboard or the CLI, its agents ask nobody: the one that answered may not be
+following it any more.
 
 ## Rerunning from a card
 

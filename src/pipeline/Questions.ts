@@ -20,7 +20,7 @@ export const MAX_QUESTION_CHARS = 10_000;
 export const MAX_OPTIONS = 10;
 
 /**
- * The questions agents ask the user while they run, as files of the run folder – like everything of a run, so any
+ * The questions agents ask while they run (whom: InterruptMode), as files of the run folder – like everything of a run, so any
  * process can answer: the agent (through the bundled `ask-user.ts`) writes `questions/<id>.json` and waits for
  * `questions/<id>.answer.json`, written by the dashboard, the API or the CLI.
  */

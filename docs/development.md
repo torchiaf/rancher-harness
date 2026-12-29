@@ -64,7 +64,7 @@ src/
     PausableTimer.ts             the step and run timeouts, stopped while an agent waits for an answer
     RunManager.ts                starts runs with the current settings, tracks/cancels/deletes them; callbacks, idempotency
     RunResult.ts                 a run's outcome for API callers (status, steps, every step's latest artifact)
-    SubRuns.ts                   the runs of other harnesses a run started: cancelled with it
+    SubRuns.ts                   the runs of other harnesses a run started: opened from its cards, asked in its chat, cancelled with it
     Workspaces.ts                one git worktree per run (RANCHER_HARNESS_WORKSPACES), or an empty folder without a `checkout`; created and removed with the run
     dag.ts                       downstream() / directDependencies() helpers
   runners/

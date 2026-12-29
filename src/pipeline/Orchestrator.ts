@@ -45,7 +45,7 @@ export interface OrchestratorOptions {
   builtins?: Builtins;
   /** Files already saved under `<runDir>/attachments/` for this run. */
   attachments?: RunAttachment[];
-  /** Whether agents may ask the user questions while they run (default false). */
+  /** Whom the agents may ask questions while they run (default `off`). */
   interruptMode?: InterruptMode;
   /** How long they wait for an answer before they decide by themselves (default: without limit). */
   answerTimeoutSec?: number;
@@ -883,7 +883,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   /**
    * Takes the questions the running agents filed and the answers given to them into the run state, and stops the clocks
-   * of whatever waits for the user. Polled while the run executes: any process may write either file.
+   * of whatever waits for an answer. Polled while the run executes: any process may write either file.
    */
   #syncQuestions(): void {
     if (!this.#answerer) {

@@ -29,7 +29,7 @@ shorten them, and drop the least important first (from the bottom of the list be
    rerun, whose prompt usually tells what was wrong – find what changed and why it worked, and write it as a rule for
    the next time. Compare the failing and the passing artifacts; read the change in the code.
 2. **The user's decisions and preferences**: the prompts of the run, the rerun prompts first – they correct what the
-   agents did – and what the user answered during the run, read together with the question. Keep their meaning, in full.
+   agents did – and what was answered to the agents during the run, read together with the question. Keep their meaning, in full.
 3. **A step's result that did not hold** – any step, not only the checks: one the user corrected in a rerun, that a
    later step contradicted or had to work around, or that made the change fail later (e.g. a design mapping, a
    component choice, a requirement that was missed, a publish or deploy that failed because of the change). Read the

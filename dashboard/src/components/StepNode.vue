@@ -18,7 +18,7 @@ const now = useNow();
 const subRunUrl = computed(() => (props.subRun ? subRunPage(props.subRun, location.pathname) : ''));
 const subRunTitle = computed(() => {
   if (!props.subRun) {
-    return 'Its run in the other harness has not started yet';
+    return props.step.finishedAt ? 'It has no run of the other harness to open' : 'Its run in the other harness has not started yet';
   }
 
   return subRunUrl.value ? `Open its run in the other harness: ${ props.subRun.id }` : `Its run ${ props.subRun.id } is at ${ props.subRun.url }, an address inside the cluster: open this dashboard through Rancher to follow the link`;

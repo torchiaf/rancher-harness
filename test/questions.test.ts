@@ -357,6 +357,25 @@ test('`agents`: the questions of a run go to the harness that started it, never 
   })).status, 400);
 });
 
+test('`agents`: a run the user reruns asks nobody, the harness that started it may not listen any more', async() => {
+  const manager = runManager({ runner: askingRunner() });
+  const rerun = async(options: { answerTimeoutSec?: number }) => {
+    const { id } = await manager.start({
+      inputs,
+      interruptMode: 'agents',
+      ...options
+    }).done;
+    const again = await manager.rerun(id, 'make');
+
+    return (again as Exclude<typeof again, 'restarted' | null>).done;
+  };
+  const called = await rerun({ answerTimeoutSec: 0.2 });
+
+  assert.deepEqual([called.status, called.interruptMode], ['passed', 'off']);
+  assert.equal(called.questions?.length, 1, 'only the first pass asked');
+  assert.equal((await rerun({})).interruptMode, 'agents', 'its own mode stays: it says whether the runs it starts may ask');
+});
+
 test('interrupt mode was true or false up to 2.0.1: requests, settings and runs of then still work', async() => {
   assert.deepEqual([true, false, 'agents', 'yes', undefined].map(toInterruptMode), ['all', 'off', 'agents', undefined, undefined]);
   const manager = runManager({ runner: askingRunner() });

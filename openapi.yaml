@@ -229,7 +229,7 @@ paths:
         Works while the run is running and after it ended. Returns at once with the message (202); get the reply by
         passing its `id` to waitForReply. Without `agent` the harness replies: it knows the whole run, and changes nothing. An agent
         replies about its own work, and also follows the message in its next iterations and reruns in this run. Refused
-        (409) while an agent of the run waits for the user's answer in the dashboard, while 3 replies are being
+        (409) while an agent of the run waits for the user's answer (interruptMode all), while 3 replies are being
         written, or for a built-in agent that keeps a document across runs (e.g. memory).
       x-mcp-tool: true
       requestBody:
@@ -461,7 +461,7 @@ components:
 
     RunState:
       type: object
-      description: The full run state
+      description: The full run state. `subRuns` has the runs of other harnesses its steps started, by step id (`url` of the harness, `id` there)
 
     Error:
       type: object

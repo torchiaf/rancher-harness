@@ -243,7 +243,7 @@ export interface RunAttachment {
   type?: string;
 }
 
-/** A question an agent asked the user while it ran (see pipeline/Questions). */
+/** A question an agent asked while it ran (see pipeline/Questions). */
 export interface RunQuestion {
   id: string;
   step: string;
@@ -309,7 +309,7 @@ export interface RunState {
   attachments?: RunAttachment[];
   /** Whom the agents may ask questions, and wait for the answers. */
   interruptMode?: InterruptMode;
-  /** What the agents asked the user, oldest first. */
+  /** What the agents asked, oldest first. */
   /** In interrupt mode, how long an agent waits for an answer before it decides by itself. Absent: without limit. */
   answerTimeoutSec?: number;
   questions?: RunQuestion[];

@@ -84,7 +84,7 @@ export class SimulateRunner implements Runner {
     const questions = new Questions(ctx.questions.dir);
     const id = questions.ask(ctx.questions.asker, question, options);
 
-    ctx.log(`Asked the user (question ${ id }). Waiting for the answer…`);
+    ctx.log(`Asked (question ${ id }). Waiting for the answer…`);
     let reply = await questions.wait(id, {
       timeoutMs: (this.options.speed ?? 1) * SimulateRunner.REPLY_MS,
       signal:    ctx.signal
@@ -94,7 +94,7 @@ export class SimulateRunner implements Runner {
       questions.answer(id, { answer: mock });
       reply = questions.reply(id);
     }
-    ctx.log(reply?.answer ? `The user answered: ${ reply.answer }` : 'The user leaves this to the agent');
+    ctx.log(reply?.answer ? `The answer: ${ reply.answer }` : 'It is left to the agent');
 
     return reply?.answer || '';
   }

@@ -147,7 +147,7 @@ export class HarnessGraphBuilder {
         jitter:          false,
         retryOn:         (e: unknown) => !(e instanceof CancelledError) && !(e instanceof AgentFailure && !e.retryable)
       },
-      // No LangGraph `timeout`: the Orchestrator enforces stepTimeoutSec, on a clock that stops while a step waits for the user.
+      // No LangGraph `timeout`: the Orchestrator enforces stepTimeoutSec, on a clock that stops while a step waits for an answer.
       metadata:    {
         agent:    step.agent,
         optional: !!step.optional

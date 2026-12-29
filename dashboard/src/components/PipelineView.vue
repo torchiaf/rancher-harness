@@ -4,7 +4,10 @@ import type { DashboardConfig } from '../api.ts';
 
 defineProps<{ config: DashboardConfig }>();
 
-const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.name === agent)?.title || agent;
+const agentOf = (c: DashboardConfig, name: string) => c.agents.find((a) => a.name === name);
+const titleOf = (c: DashboardConfig, name: string) => agentOf(c, name)?.title || name;
+/** The harness an agent stands for: the one it is named after. */
+const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type === 'harness' ? name : '');
 </script>
 
 <template>
@@ -78,7 +81,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
       </div>
       <table class="sortable-table">
         <thead>
-          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th></tr>
+          <tr><th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th></tr>
         </thead>
         <tbody>
           <tr
@@ -88,6 +91,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
             <td><code>{{ s.id }}</code></td>
             <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
             <td>{{ (s.dependsOn || []).join(', ') || '–' }}</td>
+            <td>{{ harnessOf(config, s.agent) }}</td>
             <td title="Turned off when one of these is turned off">
               {{ (s.requires || []).join(', ') || '–' }}
             </td>
@@ -122,6 +126,7 @@ const titleOf = (c: DashboardConfig, agent: string) => c.agents.find((a) => a.na
                 · keeps <code>{{ s.state }}</code>{{ s.shares === 'steps' ? ', shared with every step' : '' }}
               </template>
             </td>
+            <td>{{ harnessOf(config, s.agent) }}</td>
             <td>–</td>
             <td />
             <td :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`">

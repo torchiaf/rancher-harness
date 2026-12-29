@@ -504,6 +504,7 @@ test('getPipeline returns a summary of the agents unless view=full', async(t) =>
   assert.equal((full.agents as { name: string; builtin?: boolean }[]).find((a) => a.name === 'memory')?.builtin, true, 'the full view has the built-in agents too');
   assert.ok(slim.steps.length && slim.enabled, 'steps and defaults stay');
   assert.ok('skill' in full.agents[0] && 'settings' in full.agents[0]);
+  assert.equal((full.agents as { name: string; type?: string }[]).find((a) => a.name === 'shipper')?.type, 'harness', 'the dashboard shows which agents are another harness');
 });
 
 test('startRun with `from` starts a new run with the inputs and agents of an earlier run, overridable', async(t) => {

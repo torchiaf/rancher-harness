@@ -9,6 +9,12 @@
 
 html {
   color-scheme: light;
+
+  /* The cards of agents whose work is a run of another harness: a colour no status has, and a second card behind. */
+  --harness: light-dark(#7C4DDB, #A78BFA);
+  --harness-bg: color-mix(in srgb, var(--harness) 11%, var(--body-bg));
+  --harness-border: color-mix(in srgb, var(--harness) 65%, var(--border));
+  --harness-stack: 5px 5px 0 -1px var(--harness-bg), 5px 5px 0 0 var(--harness-border);
 }
 
 html[data-theme="dark"] {

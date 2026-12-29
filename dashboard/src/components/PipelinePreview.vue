@@ -62,16 +62,17 @@ function describe(step: StepConfig) {
   const direct = directDeps(props.config.steps, step);
 
   return {
-    id:     step.id,
-    agent:  step.agent,
-    title:  titles.value.get(step.id),
-    icon:   agent?.rancherIcon || 'gear',
-    text:   agent?.description || '',
-    off:    off.value.has(step.id),
-    fields: fields.slice(0, MAX_FIELDS),
-    more:   fields.slice(MAX_FIELDS),
-    also:   names((step.dependsOn || []).filter((d) => !direct.includes(d))),
-    rules:  [
+    id:        step.id,
+    agent:     step.agent,
+    title:     titles.value.get(step.id),
+    icon:      agent?.rancherIcon || 'gear',
+    isHarness: agent?.type === 'harness',
+    text:      agent?.description || '',
+    off:       off.value.has(step.id),
+    fields:    fields.slice(0, MAX_FIELDS),
+    more:      fields.slice(MAX_FIELDS),
+    also:      names((step.dependsOn || []).filter((d) => !direct.includes(d))),
+    rules:     [
       ...(props.config.enabled?.[step.id] === false ? ['Off by default'] : []),
       ...(step.requires?.length ? [`Skipped when ${ names(step.requires) } is off`] : []),
       ...(step.optional ? ['The run goes on if it fails'] : [])
@@ -287,7 +288,7 @@ function draw({ w, h, box }: Measured): void {
               v-for="c in cards"
               :key="c.id"
               class="node"
-              :class="{ off: c.off, dim: isDim(c.id) }"
+              :class="{ off: c.off, dim: isDim(c.id), harness: c.isHarness }"
               :href="`#/agents/${ c.agent }`"
               :data-step="c.id"
               :data-testid="`preview-${ c.id }`"
@@ -481,6 +482,13 @@ function draw({ w, h, box }: Measured): void {
   a.node:hover,
   a.node:focus-visible {
     outline: 1px solid var(--ink);
+  }
+
+  .node.harness {
+    --ink: var(--harness);
+
+    background: var(--harness-bg);
+    box-shadow: var(--harness-stack);
   }
 
   .node.off {

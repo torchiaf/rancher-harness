@@ -208,17 +208,24 @@ onBeforeUnmount(() => {
               data-match
             >{{ h.name }}</code>
             <span class="spacer" />
-            <span
-              v-if="h.builtin"
-              class="tag outline"
-              title="A built-in agent of the engine (the harness's builtins/ folder): every pipeline runs it"
-              data-testid="agent-builtin"
-            ><i class="icon-gear" />&nbsp;<span data-match>builtin</span></span>
-            <span
-              v-else
-              class="tag outline"
-              :title="h.args?.rerunEnabled === false ? 'args.rerunEnabled: false – the run cannot restart from this agent, and reruns wait until it has finished' : 'args.rerunEnabled: true – the run can restart from this agent'"
-            ><i :class="h.args?.rerunEnabled === false ? 'icon-lock' : 'icon-refresh'" />&nbsp;<span data-match>{{ rerunTag(h) }}</span></span>
+            <span class="card-tags">
+              <span
+                v-if="h.builtin"
+                class="tag outline"
+                title="A built-in agent of the engine (the harness's builtins/ folder): every pipeline runs it"
+                data-testid="agent-builtin"
+              ><i class="icon-gear" />&nbsp;<span data-match>builtin</span></span>
+              <span
+                v-else
+                class="tag outline"
+                :title="h.args?.rerunEnabled === false ? 'args.rerunEnabled: false – the run cannot restart from this agent, and reruns wait until it has finished' : 'args.rerunEnabled: true – the run can restart from this agent'"
+              ><i :class="h.args?.rerunEnabled === false ? 'icon-lock' : 'icon-refresh'" />&nbsp;<span data-match>{{ rerunTag(h) }}</span></span>
+              <span
+                v-if="h.type === 'harness'"
+                class="tag outline"
+                :title="`Its work is a run of the ${ h.name } harness`"
+              ><i class="icon-pipeline" />&nbsp;<span data-match>harness</span></span>
+            </span>
           </header>
           <p class="text-muted description">
             {{ h.description }}
@@ -450,6 +457,14 @@ onBeforeUnmount(() => {
     flex-direction: column;
     gap: 12px;
     padding-bottom: 8px;
+  }
+
+  .card-tags {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   .card-head {

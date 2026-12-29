@@ -74,12 +74,13 @@ export class ConfigController {
       // The engine's built-in steps (builtins/), run by every pipeline; their agents are in `agents`, flagged `builtin`.
       builtins:        this.#builtins.steps,
       agents:          [...this.#catalog.list(), ...this.#builtins.agents()].map(({
-        name, title, icon, rancherIcon, description, args, settings, mcp, tools, output, skill, builtin
+        name, title, icon, rancherIcon, type, description, args, settings, mcp, tools, output, skill, builtin
       }) => ({
         name,
         title,
         icon,
         rancherIcon,
+        type,
         description,
         args,
         settings,

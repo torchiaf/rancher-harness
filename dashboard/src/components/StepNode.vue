@@ -7,7 +7,7 @@ import { agentOf, duration, type StepState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
 /** `rerunBlocker`: why the run cannot restart from this card now (null = it can). `waiting`: its agent asked the user something. */
-const props = defineProps<{ step: StepState; icon?: string; selected: boolean; rerunBlocker?: string | null; waiting?: boolean }>();
+const props = defineProps<{ step: StepState; icon?: string; isHarness?: boolean; selected: boolean; rerunBlocker?: string | null; waiting?: boolean }>();
 const emit = defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 
 const now = useNow();
@@ -48,7 +48,7 @@ onBeforeUnmount(() => observer?.disconnect());
     role="button"
     tabindex="0"
     class="node"
-    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, builtin: step.builtin }]"
+    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, builtin: step.builtin, harness: isHarness }]"
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
@@ -163,6 +163,12 @@ onBeforeUnmount(() => observer?.disconnect());
     transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
   }
 
+  .node.harness {
+    border-color: var(--harness-border);
+    background: var(--harness-bg);
+    box-shadow: var(--harness-stack);
+  }
+
   .node:hover {
     transform: translateY(-1px);
     border-color: var(--primary);
@@ -181,6 +187,14 @@ onBeforeUnmount(() => observer?.disconnect());
   .node.running {
     border-color: var(--info);
     box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg);
+  }
+
+  .node.harness.running {
+    box-shadow: 0 0 0 2px var(--info-banner-bg), 0 0 18px var(--info-banner-bg), var(--harness-stack);
+  }
+
+  .node.harness.selected {
+    box-shadow: 0 0 0 2px var(--primary), var(--harness-stack);
   }
 
   .node.done {
@@ -210,6 +224,10 @@ onBeforeUnmount(() => observer?.disconnect());
   .node-icon {
     font-size: 20px;
     color: var(--primary);
+  }
+
+  .harness .node-icon {
+    color: var(--harness);
   }
 
   .running .node-icon {

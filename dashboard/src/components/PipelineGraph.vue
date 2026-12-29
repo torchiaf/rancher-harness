@@ -31,6 +31,7 @@ const below = computed(() => Math.max(0, (loopLabel.value?.y ?? 0) + 8 - size.va
 const layout = computed(() => graphLayout(props.config.steps));
 const colOf = computed(() => Object.fromEntries(layout.value.cells.map((c) => [c.step.id, c.col])));
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
+const harnesses = computed(() => new Set(props.config.agents.filter((a) => a.type === 'harness').map((a) => a.name)));
 // The engine's built-in steps (run after the pipeline), in their own column at the end.
 const builtins = computed(() => Object.values(props.run.builtins || {}));
 
@@ -191,6 +192,7 @@ watch(() => props.run, redraw, { deep: true });
             <StepNode
               :step="run.steps[c.step.id]"
               :icon="icons[c.step.agent]"
+              :is-harness="harnesses.has(c.step.agent)"
               :selected="selected === c.step.id"
               :rerun-blocker="rerunBlocker(run, c.step.id)"
               :waiting="openQuestions(run).some((q) => q.step === c.step.id)"

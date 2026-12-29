@@ -108,6 +108,8 @@ export interface AgentManifest {
   icon: string;
   /** @rancher/icons glyph name used by the dashboard (e.g. "github" → class icon-github). */
   rancherIcon?: string;
+  /** `harness`: its work is a run of the harness it is named after; the dashboard draws its card differently. None: a normal agent. */
+  type?: 'harness';
   description: string;
   mcp: string[];
   tools: string[];

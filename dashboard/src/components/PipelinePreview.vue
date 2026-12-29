@@ -36,6 +36,8 @@ const loopLabel = ref<{ x: number; y: number } | null>(null);
 /** The card under the pointer or with the focus: its connections stand out. */
 const active = ref('');
 
+/** How far the loop's label (two lines) goes below the lowest card. */
+const below = computed(() => Math.max(0, (loopLabel.value?.y ?? 0) + 24 - size.value.h));
 const layout = computed(() => graphLayout(props.config.steps));
 const starts = computed(() => startStages(props.config.steps));
 const agentOf = (name: string) => props.config.agents.find((a) => a.name === name);
@@ -184,6 +186,7 @@ function draw({ w, h, box }: Measured): void {
         ref="wrap"
         class="wrap"
         :class="{ panning: !!pan }"
+        :style="{ paddingBottom: `${ 16 + below * zoom }px` }"
         @pointerdown="startPan"
         @pointermove="movePan"
         @pointerup="endPan"
@@ -199,7 +202,7 @@ function draw({ w, h, box }: Measured): void {
             class="edges"
             :class="{ following: !!active }"
             :width="size.w"
-            :height="size.h + 64"
+            :height="size.h"
             aria-hidden="true"
           >
             <defs>
@@ -414,7 +417,7 @@ function draw({ w, h, box }: Measured): void {
 
   .wrap {
     overflow-x: auto;
-    padding: 56px 16px 64px;
+    padding: 56px 16px 16px;
 
     /* The page's sticky header (56px), and some air: what Fit keeps clear of. */
     scroll-margin: 64px 0 8px;

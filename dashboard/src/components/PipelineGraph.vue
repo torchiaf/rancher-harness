@@ -26,6 +26,8 @@ const size = ref({
   w: 0,
   h: 0
 });
+/** How far the loop's label goes below the lowest card. */
+const below = computed(() => Math.max(0, (loopLabel.value?.y ?? 0) + 8 - size.value.h));
 const layout = computed(() => graphLayout(props.config.steps));
 const colOf = computed(() => Object.fromEntries(layout.value.cells.map((c) => [c.step.id, c.col])));
 const icons = computed(() => Object.fromEntries(props.config.agents.map((a) => [a.name, a.rancherIcon])));
@@ -122,6 +124,7 @@ watch(() => props.run, redraw, { deep: true });
       ref="wrap"
       class="graph-wrap"
       :class="{ panning: !!pan }"
+      :style="{ paddingBottom: `${ 16 + below * zoom }px` }"
       @pointerdown="startPan"
       @pointermove="movePan"
       @pointerup="endPan"
@@ -136,7 +139,7 @@ watch(() => props.run, redraw, { deep: true });
         <svg
           class="edges"
           :width="size.w"
-          :height="size.h + 64"
+          :height="size.h"
         >
           <defs>
             <marker
@@ -244,7 +247,7 @@ watch(() => props.run, redraw, { deep: true });
 
   .graph-wrap {
     overflow-x: auto;
-    padding: 56px 16px 64px;
+    padding: 56px 16px 16px;
 
     /* The page's sticky header (56px), and some air: what Fit keeps clear of. */
     scroll-margin: 64px 0 8px;

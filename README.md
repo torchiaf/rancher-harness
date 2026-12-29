@@ -57,15 +57,8 @@ Then click **New run**. The configuration's README says which credentials its ag
 
 ## Configurations
 
-A configuration is a folder, usually a repository of its own: `harness.config.json` (the pipeline), a `SKILL.md` and an
-`agent.json` for each agent, and the MCP servers. These exist already:
-
-| Configuration | What its pipeline does |
-|---|---|
-| [rancher-ai-ui-harness-config](https://github.com/torchiaf/rancher-ai-ui-harness-config) | implements issues of `rancher/rancher-ai-ui` |
-| [rancher-dashboard-reviewer-harness-config](https://github.com/torchiaf/rancher-dashboard-reviewer-harness-config) | reviews pull requests of `rancher/dashboard` |
-| [rancher-ai-agent-reviewer-harness-config](https://github.com/torchiaf/rancher-ai-agent-reviewer-harness-config) | reviews pull requests of `rancher/rancher-ai-agent` |
-| [rancher-shell-adapter-harness-config](https://github.com/torchiaf/rancher-shell-adapter-harness-config) | adapts the Rancher shell for extensions (a mock for now) |
+A configuration is a folder: `harness.config.json` (the pipeline), a `SKILL.md` and an `agent.json` for each agent, and the
+MCP servers. You can find many examples in [rancher-harness-configs](https://github.com/torchiaf/rancher-harness-configs).
 
 To write yours, see [Writing a configuration](docs/configurations.md).
 

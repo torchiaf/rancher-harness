@@ -29,6 +29,10 @@ helm install harness oci://ghcr.io/<owner>/charts/rancher-harness --version <x.y
   --set-file settingsFile=./harness.settings.json
 ```
 
+When the repository holds several configurations, like
+[rancher-harness-configs](https://github.com/torchiaf/rancher-harness-configs), add the folder of the one to install:
+`--set config.git.path=<folder>`.
+
 ## Opening the dashboard
 
 Rancher serves it through its service proxy, behind Rancher's own login and permissions – no

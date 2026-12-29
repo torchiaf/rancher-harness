@@ -123,7 +123,9 @@ against: the chart creates each one and lets the harness manage Deployments, Ser
 there – and only there. It only gives the permission; what runs there is up to the agents. The bundled
 `deploy-rancher.sh` needs `--set "rbac.namespaces={rancher-harness-test}"` for its test Rancher (a privileged pod with
 its own k3s, so the namespace must allow privileged pods); for another namespace, also set
-`settings.env.TEST_RANCHER_NAMESPACE`. `rbac.clusterRules`
+`settings.env.TEST_RANCHER_NAMESPACE`. Each Rancher takes about 40 inotify instances, and Linux allows 128 per user by
+default: to run more than one on a node, e.g. for several harnesses, raise it there
+(`sysctl -w fs.inotify.max_user_instances=512`). `rbac.clusterRules`
 adds cluster-wide permissions to the harness's ServiceAccount (ClusterRole rules), for what the agents of a configuration
 do elsewhere in the cluster; none by default.
 

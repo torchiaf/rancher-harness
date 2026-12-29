@@ -148,7 +148,11 @@ ensure_up() {
     fi
     wait_pong && setup_rancher && return 0
   done
-  log "the test Rancher did not come up after 3 attempts"; return 1
+  log "the test Rancher did not come up after 3 attempts"
+  local limit; limit=$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 512)
+  # Its k3s then stops with "too many open files". Each Rancher takes about 40 of them.
+  [ "$limit" -ge 512 ] || log "probably because this machine allows only $limit inotify instances, too few for several Ranchers: raise it there with 'sudo sysctl -w fs.inotify.max_user_instances=512'"
+  return 1
 }
 
 # The UI's "Welcome to Rancher / What's new" dialog covers the page for a new user, until the user preference

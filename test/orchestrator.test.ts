@@ -7,9 +7,9 @@ import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
 import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
 import {
-  catalog, config, fixtureAgents, runManager, tmpDir
+  catalog, config, fixtureAgents, runManager, startServer, tmpDir
 } from './helpers.ts';
-import type { Artifact, Runner, RunnerContext } from '../src/types.ts';
+import type { Artifact, RunEvent, Runner, RunnerContext } from '../src/types.ts';
 
 /** Fake agent: per step, returns an artifact (or throws) based on the iteration/attempt. Records the pipeline's steps (not the built-ins). */
 function fakeRunner(behaviour: Record<string, (ctx: RunnerContext) => Artifact | Promise<Artifact>>, calls: string[] = []): Runner {
@@ -255,6 +255,68 @@ test('a cancelled run can be rerun: the cancellation request does not stop the r
 
   assert.ok(again && again !== 'restarted');
   assert.equal((await again.done).status, 'passed');
+});
+
+test('cancelling a run cancels the runs of other harnesses it started; a failed run leaves them alone', async(t) => {
+  // Another harness, with a run that goes on until it is cancelled.
+  const other = await startServer(t, { runner: fakeRunner({ start: (ctx) => blockUntilAborted(ctx) }) });
+  const status = (id: string) => other.runs.repository.get(id)?.status;
+  const subRun = async(end: 'cancel' | 'fail') => {
+    const { orchestrator: sub } = other.runs.start({ inputs });
+    const manager = runManager({
+      runner: fakeRunner({
+        start: (ctx) => {
+          const dir = path.join(ctx.runDir, 'subruns');
+
+          fs.mkdirSync(dir);
+          fs.writeFileSync(path.join(dir, 'other.json'), JSON.stringify({
+            url: `${ other.base }/`,
+            id:  sub.state.id
+          }));
+          fs.writeFileSync(path.join(dir, 'gone.json'), JSON.stringify({
+            url: 'http://127.0.0.1:1',
+            id:  'x'
+          }));
+          fs.writeFileSync(path.join(dir, 'result.json'), '{"id": "not a sub-run"}');
+          if (end === 'fail') {
+            throw new Error('HTTP 404');
+          }
+
+          return blockUntilAborted(ctx);
+        }
+      })
+    });
+    const { orchestrator, done } = manager.start({
+      inputs,
+      limits: { retries: 0 }
+    });
+    const events: RunEvent[] = [];
+
+    orchestrator.on('event', (e: RunEvent) => events.push(e));
+    await waitFor(() => fs.existsSync(path.join(manager.repository.runDir(orchestrator.state.id)!, 'subruns', 'result.json')));
+    if (end === 'cancel') {
+      manager.cancel(orchestrator.state.id);
+    }
+
+    return {
+      sub:    sub.state.id,
+      state:  await done,
+      events: events.filter((e) => e.type.startsWith('subrun')).map((e) => e.type).sort()
+    };
+  };
+
+  const cancelled = await subRun('cancel');
+
+  assert.equal(cancelled.state.status, 'cancelled');
+  assert.deepEqual(cancelled.events, ['subrun.cancelled', 'subrun.error'], 'a harness that does not answer is reported, and does not stop the cancellation');
+  await waitFor(() => status(cancelled.sub) === 'cancelled');
+
+  const failed = await subRun('fail');
+
+  assert.equal(failed.state.status, 'failed');
+  assert.deepEqual(failed.events, []);
+  assert.equal(status(failed.sub), 'running', 'a rerun may pick it up');
+  other.runs.cancel(failed.sub);
 });
 
 test('a run exceeding runTimeoutSec is stopped and fails', async() => {

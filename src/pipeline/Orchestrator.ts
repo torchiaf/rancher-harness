@@ -11,6 +11,7 @@ import { Builtins, type BuiltinStepConfig } from '../config/Builtins.ts';
 import { downstream } from './dag.ts';
 import { PausableTimer } from './PausableTimer.ts';
 import { Questions } from './Questions.ts';
+import { SubRuns } from './SubRuns.ts';
 import { ChatLog } from '../chat/ChatLog.ts';
 import { MAX_STATE_BYTES, StateStore } from '../storage/StateStore.ts';
 import { HARNESS_HOME } from '../paths.ts';
@@ -334,6 +335,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       this.#endPipeline(this.signal.aborted ? this.signal.reason : err);
     } finally {
       runTimer.clear();
+    }
+    if (this.state.outcome?.status === 'cancelled') {
+      await this.#cancelSubRuns();
     }
     try {
       await this.#runBuiltins();
@@ -1214,6 +1218,12 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
   #setStep(id: string, patch: Partial<StepState>): void {
     Object.assign(this.state.steps[id], patch);
     this.#persist();
+  }
+
+  async #cancelSubRuns(): Promise<void> {
+    for (const { id, url, error } of await SubRuns.cancel(this.#store.dir)) {
+      this.#emit(error ? 'subrun.error' : 'subrun.cancelled', { summary: error ? `run ${ id } of ${ url } was not cancelled and may still be running: ${ error }` : `asked ${ url } to cancel run ${ id }` });
+    }
   }
 
   #setOutcome(outcome: RunState['outcome']): void {

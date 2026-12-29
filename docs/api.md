@@ -26,6 +26,18 @@ Runs take minutes, so it is asynchronous:
   the same run from one step.
 - **The served description** (and the MCP `startRun` tool) has the schema of the configuration's inputs.
 
+## Runs that start runs
+
+An agent of one harness can start a run of another: through MCP, or with a tool that calls the REST API. When that tool records the
+run in its own run's folder, in a file of its own, `<run folder>/subruns/<name>.json`:
+
+```json
+{ "url": "http://the-other-harness", "id": "<run id>" }
+```
+
+then **cancelling the run cancels that one too**. The timeline says so, also when the other harness could not be reached and its run
+may still be going. When the run *fails*, the runs it started go on: a rerun may pick them up.
+
 ## The chat of a run
 
 `POST …/runs/{id}/chat` with `{ "text", "agent"? }` (`sendMessage`) writes in the run's [chat](runs.md#chat): it asks the harness, or one

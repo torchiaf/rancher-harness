@@ -624,6 +624,8 @@ export class HarnessCli {
     case 'step.completed': return console.log(`${ it } ${ e.result !== 'fail' ? paint('done', '✔') : paint('cancelled', '✖') } ${ e.step } – ${ e.summary }`);
     case 'step.skipped': return console.log(`${ it } ${ paint('skipped', '↷') } ${ e.step } – ${ e.summary }`);
     case 'step.error': return console.log(`${ it } ${ paint('failed', '!') } ${ e.step } attempt ${ e.attempt }: ${ e.error }`);
+    case 'subrun.cancelled': return console.log(`${ paint('cancelled', '✖') } ${ e.summary }`);
+    case 'subrun.error': return console.log(`${ paint('failed', '!') } ${ e.summary }`);
     case 'step.failed': return console.log(`${ it } ${ paint('failed', '✖') } ${ e.step } – ${ e.error }`);
     case 'loop.iteration': {
       const fb = e.feedback as { items: unknown[] };

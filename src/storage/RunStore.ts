@@ -17,6 +17,7 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
  *   <runsDir>/<runId>/logs/           raw agent output (<step>-<iteration>.log)
  *   <runsDir>/<runId>/questions/      what the agents asked the user (<id>.json) and the replies (<id>.answer.json)
  *   <runsDir>/<runId>/chat/           the chat's messages (messages.json), and the prompt, log and text of each reply
+ *   <runsDir>/<runId>/subruns/        the runs of other harnesses its agents started (see SubRuns)
  *   <runsDir>/<runId>/CANCEL          created to request cancellation
  *   <runsDir>/<runId>/HEARTBEAT       touched every few seconds by the process executing the run
  *   <runsDir>/<runId>/SUMMARY.md      final report

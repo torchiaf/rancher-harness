@@ -4,6 +4,8 @@ An AI harness for building **Rancher**: it runs pipelines of specialised AI agen
 (GitHub Copilot CLI, Claude Code…), and shows every run live in a dashboard. It is built on LangGraph.js and runs
 locally or in a Rancher cluster.
 
+## How it works
+
 What a pipeline does is up to its **configuration**: implement an issue, review a pull request, or any other job you can
 split between agents. The harness is only the engine, with nothing in it about a specific project.
 
@@ -12,12 +14,16 @@ split between agents. The harness is only the engine, with nothing in it about a
   <img src="docs/images/overview-light.svg" alt="A configuration and the run inputs go into Rancher Harness, which gives each agent its task, checks the result and loops until it is good; you follow it from the dashboard, the CLI, the REST API or MCP" width="860">
 </picture>
 
+## Features
+
 - **Pipelines** – steps run in order or in parallel, retry, and can loop until a check passes.
 - **Checked results** – every agent hands on a structured result, validated before the next step reads it.
 - **You stay in control** – chat with a run, let the agents ask you questions, change the prompt and rerun from any step.
 - **Least privilege** – each agent gets only the credentials and MCP servers it declares.
 - **Memory** – a built-in agent keeps what each run taught, for the next ones.
 - **Open to other agents** – every run can be started and followed through REST and MCP.
+
+## The dashboard
 
 ![The dashboard during a run: the pipeline graph with a card for each agent](docs/images/run.png)
 
@@ -32,15 +38,19 @@ npm install
 npm run build
 ```
 
-**Try it** without an LLM or a configuration: this simulates a run of a small example pipeline and opens the dashboard on
-http://localhost:4848.
+### Try it
+
+This needs no LLM and no configuration. It simulates a run of a small example pipeline, and opens the dashboard on
+http://localhost:4848:
 
 ```bash
 node src/cli.ts run --config test/fixtures/pipeline/harness.config.json --runner simulate \
   --issue https://github.com/rancher/dashboard/issues/1 --dashboard
 ```
 
-**Use it** with a [configuration](#configurations):
+### Use it
+
+You need a [configuration](#configurations):
 
 ```bash
 git clone https://github.com/<owner>/<my-harness-config> ../my-harness-config

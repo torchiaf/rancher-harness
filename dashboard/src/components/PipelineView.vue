@@ -5,8 +5,10 @@ import { repoUrl, type DashboardConfig } from '../api.ts';
 
 const props = defineProps<{ config: DashboardConfig }>();
 
-/** The Target column is there when a step has one. */
+/** The Target, Ref and Optional columns are there when a step has one. */
 const hasTargets = computed(() => props.config.steps.some((s) => s.target));
+const hasRefs = computed(() => [...props.config.steps, ...(props.config.builtins || [])].some((s) => harnessOf(props.config, s.agent)));
+const hasOptional = computed(() => props.config.steps.some((s) => s.optional));
 
 const agentOf = (c: DashboardConfig, name: string) => c.agents.find((a) => a.name === name);
 const titleOf = (c: DashboardConfig, name: string) => agentOf(c, name)?.title || name;
@@ -102,12 +104,18 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
       <table class="sortable-table">
         <thead>
           <tr>
-            <th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th>
+            <th>Step</th><th>Agent</th><th>Depends on</th>
+            <th v-if="hasRefs">
+              Ref
+            </th>
             <th v-if="hasTargets">
               Target
             </th>
             <th>Requires</th>
-            <th class="flag">
+            <th
+              v-if="hasOptional"
+              class="flag"
+            >
               Optional
             </th><th class="flag">
               Enabled
@@ -124,7 +132,9 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             <td><code>{{ s.id }}</code></td>
             <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
             <td>{{ (s.dependsOn || []).join(', ') || '–' }}</td>
-            <td>{{ harnessOf(config, s.agent) }}</td>
+            <td v-if="hasRefs">
+              {{ harnessOf(config, s.agent) }}
+            </td>
             <td
               v-if="hasTargets"
               title="The repository this step's work is for: its code, or its review"
@@ -143,7 +153,10 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             <td title="Turned off when one of these is turned off">
               {{ (s.requires || []).join(', ') || '–' }}
             </td>
-            <td class="flag">
+            <td
+              v-if="hasOptional"
+              class="flag"
+            >
               <i
                 v-if="s.optional"
                 class="icon-checkmark"
@@ -173,10 +186,12 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 · keeps <code>{{ s.state }}</code>{{ s.shares === 'steps' ? ', shared with every step' : '' }}
               </template>
             </td>
-            <td>{{ harnessOf(config, s.agent) }}</td>
+            <td v-if="hasRefs">
+              {{ harnessOf(config, s.agent) }}
+            </td>
             <td v-if="hasTargets" />
             <td>–</td>
-            <td />
+            <td v-if="hasOptional" />
             <td
               class="flag"
               :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`"

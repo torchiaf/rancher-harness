@@ -7,14 +7,10 @@ locally or in a Rancher cluster.
 What a pipeline does is up to its **configuration**: implement an issue, review a pull request, or any other job you can
 split between agents. The harness is only the engine, with nothing in it about a specific project.
 
-```mermaid
-flowchart LR
-  C["Configuration<br/>pipeline · agents · MCP servers"] --> H
-  I["Run inputs<br/>e.g. the URL of an issue or a pull request"] --> H
-  H["Rancher Harness<br/>runs the steps, checks each result,<br/>loops until it is good"] --> A["Agents<br/>in a coding agent CLI"]
-  A --> H
-  H --> D["Dashboard · CLI · REST API · MCP"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
+  <img src="docs/images/overview-light.svg" alt="A configuration and the run inputs go into Rancher Harness, which gives each agent its task, checks the result and loops until it is good; you follow it from the dashboard, the CLI, the REST API or MCP" width="860">
+</picture>
 
 - **Pipelines** – steps run in order or in parallel, retry, and can loop until a check passes.
 - **Checked results** – every agent hands on a structured result, validated before the next step reads it.

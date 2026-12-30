@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="276" viewBox="0 12 860 276" role="img" aria-labelledby="t">
+  <title id="t">A configuration and the run inputs go into Rancher Harness. It gives each agent its task, checks the result, and loops until it is good. You follow and steer it from the dashboard, the CLI, the REST API or MCP.</title>
+  <!-- overview-light.svg and overview-dark.svg are the same drawing: only the colours of this style differ. -->
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .card { fill: #1b2027; stroke: #353d48; }
+    .main { fill: #17302a; stroke: #4dd192; stroke-width: 1.5; }
+    .title { fill: #f2f4f7; font-size: 15.5px; font-weight: 600; }
+    .name { fill: #f2f4f7; font-size: 19px; font-weight: 700; text-anchor: middle; }
+    .step { fill: #f2f4f7; font-size: 14px; }
+    .soft { fill: #9aa4b2; font-size: 13px; }
+    .label { fill: #9aa4b2; font-size: 12px; text-anchor: middle; }
+    .icon, .check { fill: none; stroke: #4dd192; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow { fill: none; stroke: #6f7a8a; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+
+  <rect class="card" x="10" y="24" width="224" height="96" rx="12"/>
+  <g class="icon" transform="translate(28 44)"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4H9l2.5 3h8A2.5 2.5 0 0 1 22 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5z"/></g>
+  <text class="title" x="68" y="60">Configuration</text>
+  <text class="soft" x="68" y="82">the pipeline, its agents</text>
+  <text class="soft" x="68" y="100">and MCP servers</text>
+  <rect class="card" x="10" y="180" width="224" height="96" rx="12"/>
+  <g class="icon" transform="translate(28 200)"><path d="M14 3h4.5A2.5 2.5 0 0 1 21 5.5v13a2.5 2.5 0 0 1-2.5 2.5H14M3 12h11M10 7.5l4.5 4.5-4.5 4.5"/></g>
+  <text class="title" x="68" y="216">Run inputs</text>
+  <text class="soft" x="68" y="238">such as an issue or</text>
+  <text class="soft" x="68" y="256">a pull request</text>
+  <rect class="card" x="626" y="24" width="224" height="96" rx="12"/>
+  <g class="icon" transform="translate(644 44)"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13v2M15 13v2M1.5 13v3M22.5 13v3"/><circle cx="12" cy="3.2" r="1.2"/></g>
+  <text class="title" x="684" y="60">Agents</text>
+  <text class="soft" x="684" y="82">each one runs in</text>
+  <text class="soft" x="684" y="100">a coding agent CLI</text>
+  <rect class="card" x="626" y="180" width="224" height="96" rx="12"/>
+  <g class="icon" transform="translate(644 200)"><rect x="2" y="4" width="20" height="13" rx="2.5"/><path d="M8 21h8M12 17v4M6.5 12.5l3-3 3 2.5 5-4.5"/></g>
+  <text class="title" x="684" y="216">You and other tools</text>
+  <text class="soft" x="684" y="238">dashboard, CLI,</text>
+  <text class="soft" x="684" y="256">REST API and MCP</text>
+
+  <rect class="main" x="326" y="24" width="208" height="252" rx="14"/>
+  <g class="icon" transform="translate(412 50) scale(1.5)"><path d="M20.5 8.5A9 9 0 0 0 4.5 7M3.5 15.5A9 9 0 0 0 19.5 17M4 2.5V7.2h4.700M20 21.5v-4.700h-4.700"/></g>
+  <text class="name" x="430" y="132">Rancher Harness</text>
+  <path class="check" d="M357 174l4 4 7-8"/>
+  <text class="step" x="378" y="178">runs the steps</text>
+  <path class="check" d="M357 200l4 4 7-8"/>
+  <text class="step" x="378" y="204">checks each result</text>
+  <path class="check" d="M357 226l4 4 7-8"/>
+  <text class="step" x="378" y="230">loops until it is good</text>
+
+  <path class="arrow" d="M242 72H316M310 66l6 6-6 6"/>
+  <path class="arrow" d="M242 228H316M310 222l6 6-6 6"/>
+  <text class="label" x="580" y="52">task</text>
+  <path class="arrow" d="M544 62H616M610 56l6 6-6 6"/>
+  <path class="arrow" d="M616 84H544M550 78l-6 6 6 6"/>
+  <text class="label" x="580" y="103">result</text>
+  <path class="arrow" d="M544 228H616M610 222l6 6-6 6M550 222l-6 6 6 6"/>
+</svg>

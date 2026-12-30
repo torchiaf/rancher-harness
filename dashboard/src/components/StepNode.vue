@@ -335,6 +335,7 @@ onBeforeUnmount(() => observer?.disconnect());
   .actions {
     display: flex;
     flex-shrink: 0;
+    align-self: flex-start;
     gap: 4px;
     width: calc(var(--buttons) * 30px - 4px);
     height: 26px;

@@ -1,6 +1,6 @@
 {
   "name": "rancher-harness",
-  "version": "2.1.6",
+  "version": "2.1.7",
   "homepage": "https://github.com/torchiaf/rancher-harness",
   "description": "Rancher Harness: an AI harness (LangGraph orchestrator, specialised agents, skills, dashboard) for implementing Rancher products",
   "type": "module",

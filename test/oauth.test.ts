@@ -209,7 +209,7 @@ test('MCP API: lists servers, starts sign-in with a localhost callback, and the 
   assert.equal(((await (await fetch(`${ base }/api/mcp`)).json()) as { auth: string }[])[0].auth, 'connected');
 });
 
-test('MCP OAuth: a server URL with ${VAR:-default} is filled from the settings before sign-in, else its default', async(t) => {
+test('MCP OAuth: a server URL with ${VAR:-default} and a client id are filled from the settings before sign-in, not from the environment under them; else the default', async(t) => {
   const { base } = await fakeAuthServer(t);
   const dir = tmpDir('rh-oauth-');
   const mcpConfigFile = path.join(dir, 'mcp.json');
@@ -217,12 +217,19 @@ test('MCP OAuth: a server URL with ${VAR:-default} is filled from the settings b
   fs.writeFileSync(mcpConfigFile, JSON.stringify({
     mcpServers: {
       remote: {
-        type: 'http',
-        url:  '${REMOTE_URL:-http://localhost:1}/mcp'
+        type:  'http',
+        url:   '${REMOTE_URL:-http://localhost:1}/mcp',
+        oauth: { clientId: '${REMOTE_CLIENT}' }
       }
     }
   }));
-  const env: Record<string, string> = { REMOTE_URL: base };
+  const env: Record<string, string> = {
+    REMOTE_URL:    base,
+    REMOTE_CLIENT: 'from-settings'
+  };
+
+  process.env.REMOTE_URL = 'http://localhost:2';
+  t.after(() => delete process.env.REMOTE_URL);
   const oauth = new McpOAuth({
     file: path.join(dir, 'oauth.json'),
     mcpConfigFile,
@@ -231,5 +238,6 @@ test('MCP OAuth: a server URL with ${VAR:-default} is filled from the settings b
   const authUrl = new URL(await oauth.begin('remote', 'http://localhost:4848/api/mcp/oauth/callback'));
 
   assert.equal(authUrl.searchParams.get('resource'), `${ base }/mcp`);
+  assert.equal(authUrl.searchParams.get('client_id'), 'from-settings');
   assert.equal(oauth.url(oauth.entries().remote, {}), 'http://localhost:1/mcp');
 });

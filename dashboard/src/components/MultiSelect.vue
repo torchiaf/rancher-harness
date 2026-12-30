@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-// A dropdown of checkboxes; v-model is the list of selected values. `down`: the menu opens below the field, not above it.
-const props = defineProps<{ id: string; label: string; options: { value: string; label: string; title?: string }[]; modelValue: string[]; down?: boolean }>();
+// A dropdown of checkboxes; v-model is the list of selected values. `down`: the menu opens below the field, not above it. `disabled`: this
+// option cannot be changed here.
+const props = defineProps<{ id: string; label: string; options: { value: string; label: string; title?: string; disabled?: boolean }[]; modelValue: string[]; down?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
 
 const open = ref(false);
@@ -67,10 +68,14 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
         v-for="o in options"
         :key="o.value"
       >
-        <label :title="o.title">
+        <label
+          :class="{ disabled: o.disabled }"
+          :title="o.title"
+        >
           <input
             type="checkbox"
             :checked="modelValue.includes(o.value)"
+            :disabled="o.disabled"
             :data-testid="`${ id }-${ o.value }`"
             @change="toggle(o.value, ($event.target as HTMLInputElement).checked)"
           > {{ o.label }}
@@ -140,6 +145,12 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
     padding: 6px 12px;
     color: var(--input-text);
     cursor: pointer;
+  }
+
+  .menu label.disabled,
+  .menu label.disabled input {
+    color: var(--muted);
+    cursor: not-allowed;
   }
 
   .menu label:hover {

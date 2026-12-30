@@ -1,4 +1,5 @@
 import { Builtins } from '../config/Builtins.ts';
+import { shellVariable } from '../settings/Environment.ts';
 import type { AgentCatalog } from '../config/AgentCatalog.ts';
 import type { AgentManifest, HarnessConfig, SettingDecl } from '../types.ts';
 
@@ -46,7 +47,7 @@ export class StepSwitches {
 
     return Object.fromEntries(StepSwitches.steps(config, builtins).map((s) => {
       const key = StepSwitches.key(s.agent);
-      const value = StepSwitches.parse(process.env[key]) ?? StepSwitches.parse(env[key]);
+      const value = [shellVariable(key), env[key], process.env[key]].map(StepSwitches.parse).find((v) => v !== undefined);
 
       return [s.id, value ?? agent(s.agent)?.args?.enabled !== false];
     }));

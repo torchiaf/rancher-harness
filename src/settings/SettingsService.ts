@@ -2,6 +2,7 @@ import path from 'node:path';
 import { SettingsError } from '../errors.ts';
 import { INTERRUPT_MODES, toInterruptMode } from '../pipeline/InterruptMode.ts';
 import { DEFAULT_SETTINGS_FILE } from '../paths.ts';
+import { shellVariable } from './Environment.ts';
 import { FileJsonStore, KubernetesBackend, KubernetesSettingsStore, type JsonStore } from './SettingsStore.ts';
 import type {
   EnvField, EnvView, HarnessConfig, InterruptMode, RunnerSettings, Settings, SettingsUpdate, SettingsView
@@ -22,7 +23,7 @@ export interface RunDefaults {
 /**
  * LLM and agent settings: locally `harness.settings.json` (gitignored, mode 0600) next to the committed pipeline config;
  * in Kubernetes a ConfigMap and a Secret (see SettingsStore.ts). Precedence: CLI flags > settings file > harness.config.json; for `env`,
- * variables already exported in the shell win over the file.
+ * variables already exported in the shell win over the file, and the file over those of the harness's `.env`.
  *
  * Instance methods own the store; static methods are the pure rules shared with the runners.
  */
@@ -126,14 +127,18 @@ export class SettingsService {
           custom: true
         }))
     ].map((f) => {
-      const value = env[f.key];
+      const saved = env[f.key];
+      const shell = shellVariable(f.key);
+      const unlessShell = saved || (shell === undefined ? process.env[f.key] : undefined);
+      // What is used. Of a secret of the shell, nothing is told.
+      const value = (f.secret ? unlessShell : shell ?? unlessShell) || undefined;
 
       return {
         ...f,
         set:             !!value,
         value:           f.secret ? undefined : value,
         hint:            f.secret && value ? SettingsService.hint(value) : undefined,
-        fromEnvironment: process.env[f.key] !== undefined
+        fromEnvironment: shell !== undefined
       };
     });
     const mcpConfig = config.mcpConfig ? path.resolve(config.dir || '.', config.mcpConfig) : '';
@@ -287,7 +292,7 @@ export class SettingsService {
 
   /** Settings env vars to inject into the agent process; shell-exported variables take precedence. */
   static agentEnv(settings: Settings): Record<string, string> {
-    return Object.fromEntries(Object.entries(settings.env || {}).filter(([k, v]) => v && process.env[k] === undefined));
+    return Object.fromEntries(Object.entries(settings.env || {}).filter(([k, v]) => v && shellVariable(k) === undefined));
   }
 
   /** The argv appended to a runner's command for the configured model and extra args. */

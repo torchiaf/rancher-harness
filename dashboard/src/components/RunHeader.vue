@@ -140,7 +140,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         <span
           :title="reposTitle"
           data-testid="run-repos"
-        ><i class="icon-repository" /> <code>{{ reposLabel(repos) }}</code></span>
+        ><i class="icon-repository" /> <code class="repos">{{ reposLabel(repos) }}</code></span>
       </div>
     </div>
 
@@ -223,6 +223,11 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  /* A space of this font is wider than the gap after the icon. */
+  .repos {
+    word-spacing: -0.45em;
   }
 
   .banner {

@@ -96,8 +96,8 @@ export class RunManager {
 
     // A server's URL may use settings variables, like the agents' mcp.json: shell-exported ones take precedence.
     const oauthEnv = () => ({
-      ...settings.load().env,
-      ...process.env
+      ...process.env,
+      ...SettingsService.agentEnv(settings.load())
     });
 
     // Next to the settings: the settings Secret in Kubernetes, harness.oauth.json beside the settings file locally.

@@ -53,7 +53,7 @@ function onInput(e: Event): void {
         <span
           v-if="field.fromEnvironment"
           class="tag outline"
-          title="Exported in the shell that started the harness: it overrides this value"
+          title="Set by a variable of the shell that started the harness: a change here has no effect"
         ><i class="icon-terminal" />&nbsp;from shell</span>
       </label>
       <label
@@ -64,6 +64,7 @@ function onInput(e: Event): void {
           :id="`env-${ field.key }`"
           type="checkbox"
           :checked="checked"
+          :disabled="field.fromEnvironment"
           :data-testid="`env-${ field.key }`"
           @change="onToggle"
         > {{ checked ? 'on' : 'off' }}<span

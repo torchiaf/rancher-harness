@@ -27,7 +27,7 @@ Both the CLI and the dashboard edit `harness.settings.json`.
 | `checkout`, `maxIterations` | Defaults for `--checkout` and `--max-iterations` |
 | `interruptMode` | Whom the agents may ask: `off` (default), nobody; `agents`, other harnesses; `all`, you too (see [Interrupt Mode](runs.md#interrupt-mode)). A run can override it. |
 
-- **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, variables already exported in your shell win over the file. The dashboard marks them "from shell".
+- **Precedence:** CLI flags (or the New-run form) beat `harness.settings.json`, which beats `harness.config.json`. For `env`, from the strongest: a variable of the shell that started the harness (`API=… npm start`), the file, the harness's `.env`, the default. A shell variable is marked "from shell" in the dashboard: a change there has no effect on it.
 - **Dashboard layout:** Settings is generated from the config: one card per runner (`title`, `icon`, `login` in `harness.config.json`), one row per MCP server in `mcp/mcp.json` (connect, token, used by), plus custom variables. Agent settings are on each agent's card in the **Agents** page. Nothing in the UI is specific to an agent.
 - **Security:** secret values are never sent back by the API, so the UI only shows a hint such as `••••1234`. `PATH`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `HOME` can't be set from settings.
 

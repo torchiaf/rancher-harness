@@ -472,7 +472,7 @@ export interface EnvView extends EnvField {
   value?: string;
   set: boolean;
   hint?: string;
-  /** Exported in the shell that started the harness – it overrides the file. */
+  /** Set in the shell that started the harness, which overrides the file: `value` is that one. */
   fromEnvironment: boolean;
   custom: boolean;
 }

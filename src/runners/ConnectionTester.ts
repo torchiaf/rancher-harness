@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CommandRunner } from './CommandRunner.ts';
 import { RunnerFactory } from './RunnerFactory.ts';
+import { shellVariable } from '../settings/Environment.ts';
 import { SettingsService } from '../settings/SettingsService.ts';
 import { Orchestrator } from '../pipeline/Orchestrator.ts';
 import type { ConnectionCheck, ConnectionResult, HarnessConfig, Settings } from '../types.ts';
@@ -55,7 +56,7 @@ export class ConnectionTester {
     });
 
     for (const f of SettingsService.runnerFields(this.config).filter((x) => x.runner === name && x.secret)) {
-      const source = process.env[f.key] !== undefined ? 'set in the environment' : settings.env?.[f.key] ? 'set in settings' : 'not set – relies on the CLI login';
+      const source = shellVariable(f.key) !== undefined ? 'set in the shell' : settings.env?.[f.key] ? 'set in settings' : process.env[f.key] ? 'set in .env' : 'not set – relies on the CLI login';
 
       checks.push({
         name:   f.key,

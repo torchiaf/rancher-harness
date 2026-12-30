@@ -77,7 +77,7 @@ const defaultAgents = computed({
     }
   }
 });
-const fromShell = computed(() => runAgents.value.filter((a) => envField(enabledKey(a.name)).fromEnvironment));
+const fromEnv = computed(() => runAgents.value.filter((a) => envField(enabledKey(a.name)).fromEnvironment));
 const usedBy = (server: string) => agents.value.filter((a) => a.mcp?.includes(server));
 /** A variable has a value (saved, from the shell, or typed in the form). */
 const isSet = (k: string) => (env[k] !== undefined ? !!env[k] : envField(k).set);
@@ -258,9 +258,11 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     <div class="masthead">
       <div>
         <h1><i class="icon-gear" /> Settings</h1>
-        <p class="text-muted">
-          LLM connection for the agents. Saved locally to <code>{{ view.file }}</code> (gitignored, file mode 600).
-          The CLI uses the same file: <code>npm run setup</code>, <code>npm run settings</code>.
+        <p
+          class="text-muted"
+          :title="`Saved in ${ view.file }`"
+        >
+          Defaults of the runs, runners and MCP servers. What an agent needs is on the <a href="#/agents">Agents</a> page.
         </p>
       </div>
       <input
@@ -342,13 +344,13 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
         class="run-default"
         label="Default agents"
         down
-        :options="runAgents.map((a) => ({ value: a.name, label: a.title, title: a.description }))"
+        :options="runAgents.map((a) => ({ value: a.name, label: a.title, title: a.description, disabled: fromEnv.includes(a) }))"
       />
       <p
-        v-if="fromShell.length"
-        class="text-muted from-shell"
+        v-if="fromEnv.length"
+        class="text-muted from-env"
       >
-        <i class="icon-terminal" /> Exported in the shell that started the harness, which overrides this: {{ fromShell.map((a) => a.title).join(', ') }}
+        <i class="icon-terminal" /> Set by a variable of the shell that started the harness, so a change here has no effect: {{ fromEnv.map((a) => a.title).join(', ') }}
       </p>
       <div class="labeled-input run-default">
         <label
@@ -718,7 +720,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
     text-decoration: underline;
   }
 
-  .from-shell {
+  .from-env {
     margin: 6px 0 0;
   }
 

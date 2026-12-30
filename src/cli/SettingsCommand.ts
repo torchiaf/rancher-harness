@@ -84,7 +84,7 @@ Keys for "set" / "unset":
 
       const owners = e.runner ? `runner ${ e.runner }` : [...e.agents || [], ...(e.mcpServers || []).map((m) => `MCP ${ m }`)].join(', ') || 'all agents';
 
-      console.log(`  ${ e.key.padEnd(20) } ${ String(value).padEnd(28) } ${ owners }${ e.fromEnvironment ? ' (overridden by shell environment)' : '' }`);
+      console.log(`  ${ e.key.padEnd(20) } ${ String(value).padEnd(28) } ${ owners }${ e.fromEnvironment ? ' (a variable of this shell wins)' : '' }`);
     }
   }
 

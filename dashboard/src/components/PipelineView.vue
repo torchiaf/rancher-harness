@@ -243,6 +243,11 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
     margin: 8px 0;
   }
 
+  /* In a narrow window the table scrolls in its box. */
+  .box:has(> .sortable-table) {
+    overflow-x: auto;
+  }
+
   .sortable-table {
     width: 100%;
     margin-top: 12px;
@@ -250,6 +255,7 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
   }
 
   .sortable-table th {
+    white-space: nowrap;
     padding: 8px 10px;
     background: var(--sortable-table-header-bg);
     color: var(--muted);

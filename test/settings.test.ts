@@ -7,12 +7,14 @@ import { RunnerFactory } from '../src/runners/RunnerFactory.ts';
 import { CommandRunner } from '../src/runners/CommandRunner.ts';
 import { ConnectionTester } from '../src/runners/ConnectionTester.ts';
 import { AgentScope } from '../src/settings/AgentScope.ts';
+import { addFromFile } from '../src/settings/Environment.ts';
 import { KubernetesBackend, KubernetesOAuthStore, KubernetesSettingsStore } from '../src/settings/SettingsStore.ts';
 import { KubernetesClient } from '../src/kubernetes/KubernetesClient.ts';
 import { hostGuard } from '../src/server/middleware.ts';
 import { SettingsService } from '../src/settings/SettingsService.ts';
 import { ConfigLoader } from '../src/config/ConfigLoader.ts';
 import { RunInputParser } from '../src/pipeline/RunInputParser.ts';
+import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
 import { AgentCatalog } from '../src/config/AgentCatalog.ts';
 import { ConfigBundle } from '../src/config/ConfigBundle.ts';
 import { RunRepository } from '../src/storage/RunRepository.ts';
@@ -36,6 +38,60 @@ test('SettingsService.describe never exposes secret values, only a hint', () => 
   assert.equal(view.env.find((e) => e.key === 'A_API_KEY')?.hint, '••••1234');
   assert.equal(view.env.find((e) => e.key === 'PLAIN_URL')?.value, 'https://localhost');
   assert.ok(view.env.find((e) => e.key === 'MY_TOKEN')?.custom, 'unknown variables are listed as custom (and treated as secret by name)');
+});
+
+test('SettingsService.describe shows the value of the environment when it wins, but never a secret one', () => {
+  Object.assign(process.env, {
+    RH_TEST_ENABLED: 'false',
+    RH_TEST_TOKEN:   SECRET
+  });
+  try {
+    const { env } = describe({
+      env: {
+        RH_TEST_ENABLED: 'true',
+        RH_TEST_TOKEN:   'saved-5678'
+      }
+    });
+    const field = (key: string) => {
+      const { value, hint, fromEnvironment } = env.find((e) => e.key === key)!;
+
+      return [value, hint, fromEnvironment];
+    };
+
+    assert.deepEqual(field('RH_TEST_ENABLED'), ['false', undefined, true]);
+    assert.deepEqual(field('RH_TEST_TOKEN'), [undefined, '••••5678', true]);
+  } finally {
+    delete process.env.RH_TEST_ENABLED;
+    delete process.env.RH_TEST_TOKEN;
+  }
+});
+
+test('a shell variable wins over the settings, and the settings over the `.env`', () => {
+  const key = 'SIDE_ENABLED';
+  const used = (saved?: string) => {
+    const settings: Settings = { env: saved ? { [key]: saved } : {} };
+    const field = new SettingsService(path.join(tmpDir(), 'none.json')).describe(config, settings, new AgentScope(catalog.list(), {}).fields()).env.find((e) => e.key === key)!;
+
+    return [
+      StepSwitches.defaults(config, catalog, SettingsService.agentEnv(settings)).side,
+      {
+        ...process.env,
+        ...SettingsService.agentEnv(settings)
+      }[key],
+      field.value,
+      field.fromEnvironment
+    ];
+  };
+
+  process.env[key] = 'false';
+  try {
+    assert.deepEqual(used('true'), [false, 'false', 'false', true], 'exported in the shell');
+    addFromFile([key]);
+    assert.deepEqual(used('true'), [true, 'true', 'true', false], 'in the .env, and saved');
+    assert.deepEqual(used(), [false, 'false', 'false', false], 'only in the .env');
+  } finally {
+    delete process.env[key];
+  }
 });
 
 test('SettingsService.apply keeps omitted secrets, removes nulls and empty runner entries', () => {

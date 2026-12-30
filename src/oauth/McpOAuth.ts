@@ -103,13 +103,11 @@ export class McpOAuth {
   // ── authorization flow ─────────────────────────────────────────────────
 
   /** Starts the flow for `server`: discovery, client registration, PKCE. Returns the URL to open in a browser. */
-  async begin(server: string, redirectUri: string, env: Record<string, string | undefined> = process.env): Promise<string> {
+  async begin(server: string, redirectUri: string): Promise<string> {
+    const env = this.#env();
     const entry = this.#entry(server);
     const store = this.#load();
-    const serverUrl = this.url(entry, {
-      ...this.#env(),
-      ...env
-    });
+    const serverUrl = this.url(entry, env);
     const saved: StoredServer = store[server]?.url === serverUrl ? store[server] : {
       url: serverUrl,
       ...await this.discover(serverUrl)

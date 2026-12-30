@@ -350,21 +350,20 @@ onBeforeUnmount(() => observer?.disconnect());
     border: 0;
     border-radius: var(--border-radius);
     background: none;
-    color: var(--link);
+    color: var(--muted);
     cursor: pointer;
-    transition: color 0.15s, background-color 0.15s;
+    transition: color 0.15s;
   }
 
   .action.off,
   .action:disabled {
-    color: var(--muted);
     opacity: 0.5;
     cursor: not-allowed;
   }
 
   .action:hover:not(:disabled, .off) {
     color: var(--primary);
-    background: var(--tertiary);
+    text-decoration: none;
   }
 
   .action:focus-visible {

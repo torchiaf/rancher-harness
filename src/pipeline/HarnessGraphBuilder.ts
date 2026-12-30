@@ -222,8 +222,9 @@ export class HarnessGraphBuilder {
         return { verdict };
       };
 
-      // A loop source turned off for this run has nothing to check: the loop ends as if it passed.
-      if (out?.[loop.until.field] === loop.until.equals || out?.disabled === true) {
+      // A loop source that is off or skipped its work found nothing to fix: another iteration would change nothing.
+      // An optional one that crashed checked nothing either, but nobody decided so: it does not pass.
+      if (out?.[loop.until.field] === loop.until.equals || (out?.status === 'skipped' && !out.crashed)) {
         return end('pass');
       }
       if (state.iteration >= this.limits.maxIterations) {

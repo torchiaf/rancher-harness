@@ -533,7 +533,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       `### ${ st.title } (\`${ st.id }\`): ${ st.status }${ st.disabled ? ' (turned off)' : '' }${ st.summary || st.error ? ` – ${ st.summary || st.error }` : '' }`,
       ...st.history.map((h) => `- ${ h.pass ? `rerun ${ h.pass }, ` : '' }iteration ${ h.iteration }: ${ h.result || h.status }${ h.summary ? ` – ${ h.summary }` : '' }${ h.artifact ? ` (\`${ store.path(h.artifact) }\`)` : '' }`)
     ].join('\n'));
-    const loop = config.loop ? `The pipeline loops \`${ config.loop.to }\` ⇄ \`${ config.loop.from }\` until \`${ config.loop.from }\` reports \`${ config.loop.until.field }: ${ config.loop.until.equals }\`; its \`${ config.loop.feedbackField }\` go back to \`${ config.loop.to }\`.` : '';
+    const loop = config.loop ? `The pipeline loops \`${ config.loop.to }\` ⇄ \`${ config.loop.from }\` until \`${ config.loop.from }\` reports \`${ config.loop.until.field }: ${ config.loop.until.equals }\` (or is skipped); its \`${ config.loop.feedbackField }\` go back to \`${ config.loop.to }\`.` : '';
 
     return [
       '## The run', '',
@@ -1198,8 +1198,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
 
   skipStep(step: StepConfig, error: Error): Artifact {
     const artifact: Artifact = {
-      status: 'skipped',
-      reason: `optional step failed: ${ error.message }`
+      status:  'skipped',
+      crashed: true,
+      reason:  `optional step failed: ${ error.message }`
     };
     const iteration = this.state.steps[step.id].iteration || this.state.iteration;
 

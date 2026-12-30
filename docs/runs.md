@@ -19,7 +19,7 @@ Every agent has an `<AGENT>_ENABLED` setting, added by the harness: a checkbox i
 
 - A step whose agent is off is reported `skipped` and its agent does not start, and so are the steps that list it in their `requires`
   (transitively, e.g. `"requires": ["test"]` on a step that only prepares the tests).
-- The steps after it still run, and a loop source that is off ends the loop as passed.
+- The steps after it still run. A loop source that is off, or skips its work (e.g. your prompt asks for no tests), ends the loop as passed.
 - A run can turn steps on or off: the Agents dropdown of the New-run form, `--disable <step…>` / `--enable <step…>` of the CLI,
   `enabled: { "<step id>": false }` in `POST /api/runs` and the MCP `startRun` (`getPipeline` returns the defaults as `enabled`).
 - In a cluster: `--set settings.env.TESTER_ENABLED=false`.

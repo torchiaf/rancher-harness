@@ -805,6 +805,43 @@ test('a step turned off is skipped without running its agent; a disabled loop so
   }), /unknown step "nope"/);
 });
 
+test('a loop source that reports `skipped` ends the loop: there is nothing to fix', async() => {
+  const calls: string[] = [];
+  const state = await run(fakeRunner({
+    check: () => ({
+      status:   'skipped',
+      reason:   'the prompt asks for no checks',
+      summary:  'nothing checked',
+      failures: []
+    })
+  }, calls)).done;
+
+  assert.equal(state.status, 'passed');
+  assert.equal(state.steps.check.status, 'skipped');
+  assert.equal(calls.filter((c) => c.startsWith('make#')).length, 1, 'no second iteration');
+  assert.ok(calls.some((c) => c.startsWith('ship#')), 'the steps after the loop run');
+});
+
+test('an optional loop source that crashes does not pass the loop', async() => {
+  const calls: string[] = [];
+  const cfg = {
+    ...config,
+    steps: config.steps.map((s) => (s.id === 'check' ? {
+      ...s,
+      optional: true
+    } : s))
+  };
+  const state = await run(fakeRunner({
+    check: () => {
+      throw new Error('boom');
+    }
+  }, calls), { maxIterations: 2 }, cfg).done;
+
+  assert.equal(state.status, 'failed');
+  assert.match(state.error || '', /still not passing after 2 iteration/);
+  assert.ok(!calls.some((c) => c.startsWith('ship#')), 'the steps after the loop do not run');
+});
+
 test('a step runs by default unless its agent\'s <AGENT>_ENABLED setting (or agent.json args.enabled) turns it off', async() => {
   const dir = tmpDir();
   const manager = runManager({ dir });

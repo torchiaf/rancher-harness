@@ -40,7 +40,12 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
       >
         <thead>
           <tr>
-            <th>Key</th><th>Label</th><th>Type</th><th>Description</th><th>Required</th><th title="Given by a harness that starts this one for a part of its own run: not in the New-run form">
+            <th>Key</th><th>Label</th><th>Type</th><th>Description</th><th class="flag">
+              Required
+            </th><th
+              class="flag"
+              title="Given by a harness that starts this one for a part of its own run: not in the New-run form"
+            >
               Sub-runs only
             </th>
           </tr>
@@ -58,13 +63,13 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 <br><small>e.g. {{ i.placeholder }}</small>
               </template>
             </td>
-            <td>
+            <td class="flag">
               <i
                 v-if="i.required"
                 class="icon-checkmark"
               />
             </td>
-            <td>
+            <td class="flag">
               <i
                 v-if="i.form === false"
                 class="icon-checkmark"
@@ -97,9 +102,17 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
       <table class="sortable-table">
         <thead>
           <tr>
-            <th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th><th>Requires</th><th>Optional</th><th>Enabled</th><th>Built-in</th>
+            <th>Step</th><th>Agent</th><th>Depends on</th><th>Ref</th>
             <th v-if="hasTargets">
               Target
+            </th>
+            <th>Requires</th>
+            <th class="flag">
+              Optional
+            </th><th class="flag">
+              Enabled
+            </th><th class="flag">
+              Built-in
             </th>
           </tr>
         </thead>
@@ -112,26 +125,6 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             <td><a :href="`#/agents/${ s.agent }`">{{ titleOf(config, s.agent) }}</a> <code class="text-muted">{{ s.agent }}</code></td>
             <td>{{ (s.dependsOn || []).join(', ') || '–' }}</td>
             <td>{{ harnessOf(config, s.agent) }}</td>
-            <td title="Turned off when one of these is turned off">
-              {{ (s.requires || []).join(', ') || '–' }}
-            </td>
-            <td>
-              <i
-                v-if="s.optional"
-                class="icon-checkmark"
-              />
-            </td>
-            <td :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`">
-              <i
-                v-if="config.enabled?.[s.id] !== false"
-                class="icon-checkmark"
-              />
-              <span
-                v-else
-                class="text-muted"
-              >off</span>
-            </td>
-            <td />
             <td
               v-if="hasTargets"
               title="The repository this step's work is for: its code, or its review"
@@ -147,6 +140,29 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 {{ s.target }}
               </template>
             </td>
+            <td title="Turned off when one of these is turned off">
+              {{ (s.requires || []).join(', ') || '–' }}
+            </td>
+            <td class="flag">
+              <i
+                v-if="s.optional"
+                class="icon-checkmark"
+              />
+            </td>
+            <td
+              class="flag"
+              :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`"
+            >
+              <i
+                v-if="config.enabled?.[s.id] !== false"
+                class="icon-checkmark"
+              />
+              <span
+                v-else
+                class="text-muted"
+              >off</span>
+            </td>
+            <td />
           </tr>
           <tr
             v-for="s in config.builtins || []"
@@ -162,9 +178,13 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
               </template>
             </td>
             <td>{{ harnessOf(config, s.agent) }}</td>
+            <td v-if="hasTargets" />
             <td>–</td>
             <td />
-            <td :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`">
+            <td
+              class="flag"
+              :title="`Default of ${ s.agent }'s Enabled setting (Agents page); a run can override it`"
+            >
               <i
                 v-if="config.enabled?.[s.id] !== false"
                 class="icon-checkmark"
@@ -174,10 +194,12 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 class="text-muted"
               >off</span>
             </td>
-            <td title="A built-in step of the engine (the harness's builtins/ folder): every pipeline runs it, after its steps – passed or failed, and again after each rerun. It never changes the run's result.">
+            <td
+              class="flag"
+              title="A built-in step of the engine (the harness's builtins/ folder): every pipeline runs it, after its steps – passed or failed, and again after each rerun. It never changes the run's result."
+            >
               <i class="icon-checkmark" />
             </td>
-            <td v-if="hasTargets" />
           </tr>
         </tbody>
       </table>
@@ -247,6 +269,10 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
   .sortable-table td {
     padding: 8px 10px;
     border-bottom: 1px solid var(--border);
+  }
+
+  .sortable-table .flag {
+    text-align: center;
   }
 
   .sortable-table tbody tr:last-child td {

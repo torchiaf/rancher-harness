@@ -60,7 +60,7 @@ onBeforeUnmount(() => observer?.disconnect());
     role="button"
     tabindex="0"
     class="node"
-    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, builtin: step.builtin, harness: isHarness }]"
+    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, waiting, builtin: step.builtin, harness: isHarness }]"
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
@@ -261,14 +261,28 @@ onBeforeUnmount(() => observer?.disconnect());
     gap: 10px;
   }
 
+  /* The colour of the status badge (base.css); green, red and yellow a bit brighter. */
   .node-icon {
     font-size: 20px;
-    color: var(--primary);
+    color: var(--muted);
   }
 
-  .running .node-icon,
-  .selected .node-icon {
-    color: var(--ring);
+  .running .node-icon {
+    color: var(--info);
+  }
+
+  .done .node-icon {
+    color: oklch(from var(--success) calc(l + (1 - l) * 0.35) c h);
+  }
+
+  .failed .node-icon {
+    color: oklch(from var(--error) calc(l + (1 - l) * 0.35) c h);
+  }
+
+  /* On white, a brighter yellow cannot be seen. */
+  .cancelled .node-icon,
+  .waiting .node-icon {
+    color: light-dark(var(--warning), oklch(from var(--warning) calc(l + (1 - l) * 0.35) c h));
   }
 
   .title {

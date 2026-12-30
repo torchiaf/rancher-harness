@@ -283,6 +283,8 @@ export interface ChatMessage {
   attachments?: RunAttachment[];
   /** Of a reply. */
   status?: 'pending' | 'done' | 'failed' | 'stopped';
+  /** Of a `pending` reply: what its agent does now, from its log. Its `text` is there as soon as it is written. */
+  doing?: string;
   error?: string;
   /** Something the reply did besides answering, e.g. a saved state document. */
   note?: string;

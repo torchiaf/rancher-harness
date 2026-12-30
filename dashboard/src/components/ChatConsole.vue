@@ -8,9 +8,11 @@ export interface ChatDraft { text: string; agent: string; files: AttachmentDraft
 
 /**
  * Where the user writes in the chat: the message, at most one agent tag and the attached files. `waiting`: the agent
- * that waits for the user's reply; its tag is then fixed, and everything written goes to it.
+ * that waits for the user's reply; its tag is then fixed, and everything written goes to it. `replying`: the reply to the last
+ * message is not there yet: Stop is in the place of Send, and nothing can be sent before.
  */
-const props = defineProps<{ agents: ChatAgent[]; waiting?: string; send:(draft: ChatDraft) => Promise<void> }>();
+const props = defineProps<{ agents: ChatAgent[]; waiting?: string; replying?: boolean; send:(draft: ChatDraft) => Promise<void> }>();
+const emit = defineEmits<{ stop: [] }>();
 
 const blank = (): ChatDraft => ({
   text:  '',
@@ -156,7 +158,7 @@ async function submit(): Promise<void> {
   const target = draft.value;
   const text = target.text.trim();
 
-  if (!text || busy.value) {
+  if (!text || busy.value || props.replying) {
     return;
   }
   busy.value = true;
@@ -310,6 +312,20 @@ function closeMenus(e: FocusEvent): void {
           >
         </div>
         <button
+          v-if="replying"
+          key="stop"
+          type="button"
+          class="btn send stop"
+          aria-label="Stop the reply"
+          title="Stop"
+          data-testid="chat-stop"
+          @click="emit('stop'); focus()"
+        >
+          <i class="icon-stop" />
+        </button>
+        <button
+          v-else
+          key="send"
           type="submit"
           class="btn role-primary send"
           :disabled="!draft.text.trim() || busy"
@@ -402,6 +418,16 @@ function closeMenus(e: FocusEvent): void {
     width: 32px;
     min-height: 32px;
     padding: 0;
+  }
+
+  .btn.stop {
+    border: 0;
+    background: var(--tertiary);
+    color: var(--primary);
+  }
+
+  .btn.stop:hover {
+    background: var(--tertiary-hover);
   }
 
   .menu {

@@ -38,7 +38,10 @@ export class SimulateRunner implements Runner {
 
   async execute(ctx: RunnerContext): Promise<void> {
     if (ctx.chat) {
-      await sleep((this.options.speed ?? 1) * 2000, ctx.signal);
+      for (const line of ['Reading the log of the run', 'Looking at its artifacts']) {
+        ctx.log(line);
+        await sleep((this.options.speed ?? 1) * 1000, ctx.signal);
+      }
       fs.writeFileSync(ctx.markdownPath, `This is a **simulated reply** from \`${ ctx.agent.name }\`. A real agent would read the logs and files of the run to answer:\n\n- ${ ctx.chat.message.split('\n')[0] }\n`);
 
       return;

@@ -439,7 +439,8 @@ components:
         text: { type: string, description: Markdown in a reply }
         at: { type: string, format: date-time }
         attachments: { type: array, items: { type: object } }
-        status: { type: string, enum: [pending, done, failed, stopped], description: Of a reply }
+        status: { type: string, enum: [pending, done, failed, stopped], description: 'Of a reply. While it is pending, `text` may be there already, but not its end' }
+        doing: { type: string, description: 'Of a pending reply: what its agent does now' }
         error: { type: string }
         note: { type: string, description: 'Something the reply did besides answering, e.g. saved a document' }
         replyTo: { type: string, description: The id of the message a reply answers }

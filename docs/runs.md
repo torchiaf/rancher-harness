@@ -38,6 +38,9 @@ it, for each run on its own; drag its left edge to resize it.
 - **An agent whose work is a run of another harness** asks that run before it replies, and passes on what you want done differently to
   the agent there that it is for. The arrow on its card opens that run, with its own chat.
 - **Built-in agents** too: tell `#memory` what to remember, change or forget, and it updates the document it keeps.
+- **While you wait**, a row above the input shows what the agent does, from its log. The reply appears as soon as it is written, a few
+  seconds before the agent ends (*Finishing…*). Until then **Stop** is in the place of Send: write your next message meanwhile, and
+  send it when the reply is there, or stop it first – what is already written stays.
 - **Attach files** with **+**, or paste them with Ctrl+V (up to 10, 5 MB each).
 - While an agent waits for your reply ([Interrupt Mode](#interrupt-mode)), its tag is fixed: answer it first.
 

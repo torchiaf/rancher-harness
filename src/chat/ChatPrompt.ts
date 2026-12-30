@@ -52,7 +52,7 @@ export class ChatPrompt {
       ] : []),
       '## Skill', '', agent.skill, '',
       '## Your reply (mandatory)', '',
-      `Write it to \`${ replyFile }\`: the user sees only this file, as a chat message.`,
+      `Write it to \`${ replyFile }\`: the user sees only this file, as a chat message. They see it as soon as it is there: write it once, whole, as the last thing you do.`,
       '- Answer the question first, then the reasons, with the evidence you found. Say what you could not find out.',
       '- Short, in the language of the user\'s message. Simple Markdown: paragraphs, lists, `code`, code blocks, bold.',
       '- Never write passwords, tokens or keys in it, also when you find them in a file.'

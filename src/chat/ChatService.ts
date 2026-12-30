@@ -22,7 +22,7 @@ export interface ChatInput {
 /**
  * The chat of each run: the user writes to one of its agents or, without a tag, to the harness, at any time – also
  * after the run ended. Each message starts a session of that agent with the run's runner (ChatPrompt), which writes the
- * reply to a file. While an agent of the run waits for the user (Questions), its question must be answered first.
+ * reply to a file: it is shown as soon as it is there, and before that, what the agent does. While an agent of the run waits for the user (Questions), its question must be answered first.
  */
 export class ChatService {
   static readonly MAX_REPLIES = 3;
@@ -31,7 +31,7 @@ export class ChatService {
   readonly #runs: RunManager;
   readonly #builtins: Builtins;
   /** The replies being written in this process, by message id. */
-  readonly #active = new Map<string, { run: string; abort: AbortController }>();
+  readonly #active = new Map<string, { run: string; abort: AbortController; doing?: string }>();
 
   constructor(runs: RunManager, builtins: Builtins = Builtins.default) {
     this.#runs = runs;
@@ -41,12 +41,46 @@ export class ChatService {
   messages(runId: string): ChatMessage[] {
     const dir = this.#runs.repository.runDir(runId);
 
-    // A reply nobody is writing any more: the harness restarted meanwhile.
-    return dir ? new ChatLog(dir).messages().map((m) => (m.status === 'pending' && !this.#active.has(m.id) ? {
-      ...m,
-      status: 'failed',
-      error:  'interrupted: the harness restarted'
-    } : m)) : [];
+    if (!dir) {
+      return [];
+    }
+    const log = new ChatLog(dir);
+
+    return log.messages().map((m) => {
+      if (m.status !== 'pending') {
+        return m;
+      }
+      const active = this.#active.get(m.id);
+
+      // A reply nobody is writing any more: the harness restarted meanwhile.
+      return active ? {
+        ...m,
+        text:  ChatService.#written(log, m.id),
+        doing: active.doing
+      } : {
+        ...m,
+        status: 'failed',
+        error:  'interrupted: the harness restarted'
+      };
+    });
+  }
+
+  /** The text of a reply, as far as its agent wrote it. */
+  static #written(log: ChatLog, id: string): string {
+    const file = log.path(`${ id }.md`);
+
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
+  }
+
+  /**
+   * What an agent does, from new lines of its log: the last one that is not indented, as the details of a step are, without the
+   * symbols before it and what comes after a gap (how long it took). Undefined when there is none.
+   */
+  static doing(lines: string): string | undefined {
+    return lines.split('\n').filter((l) => /^ ?\S/.test(l)).at(-1)?.replace(/[*`]/g, '')
+      .replace(/^[^\p{L}\p{N}~/]+/u, '')
+      .replace(/\s{2,}.*$/, '')
+      .slice(0, 200) || undefined;
   }
 
   /** The reply to a message; undefined for an unknown one. */
@@ -133,7 +167,10 @@ export class ChatService {
       if (fs.existsSync(log.dir)) {
         log.save(log.messages().map((m) => (m.id === reply.id ? {
           ...m,
-          ...(abort.signal.aborted ? { status: 'stopped' as const } : result),
+          ...(abort.signal.aborted ? {
+            status: 'stopped' as const,
+            text:   ChatService.#written(log, reply.id)
+          } : result),
           at: new Date().toISOString()
         } : m)));
       }
@@ -243,9 +280,15 @@ export class ChatService {
           if (fs.existsSync(log.dir)) {
             fs.appendFileSync(log.path(`${ id }.log`), line.endsWith('\n') ? line : `${ line }\n`);
           }
+          const active = this.#active.get(id);
+
+          if (active) {
+            // The runner logs the command it starts: `$ copilot …`.
+            active.doing = line.startsWith('$ ') ? undefined : ChatService.doing(line) || active.doing;
+          }
         }
       });
-      const text = fs.existsSync(replyFile) ? fs.readFileSync(replyFile, 'utf8').trim() : '';
+      const text = ChatService.#written(log, id);
 
       if (!text) {
         throw new Error(`no reply was written (see chat/${ id }.log in the run folder)`);
@@ -276,7 +319,7 @@ export class ChatService {
     } catch (e) {
       return {
         status: 'failed',
-        text:   '',
+        text:   ChatService.#written(log, id),
         error:  (e as Error).name === 'TimeoutError' ? 'no reply within 15 minutes' : errorMessage(e)
       };
     } finally {

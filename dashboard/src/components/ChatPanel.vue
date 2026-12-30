@@ -70,7 +70,7 @@ const entries = computed<Entry[]>(() => [
     files:  q.attachments,
     viaApi: forCaller.value
   }] : [])]),
-  ...props.messages.map((m): Entry => ({
+  ...props.messages.filter((m) => m.status !== 'pending' || m.text).map((m): Entry => ({
     key:    m.id,
     at:     m.at,
     mine:   m.role === 'user',
@@ -81,6 +81,15 @@ const entries = computed<Entry[]>(() => [
     reply:  m.role === 'agent' ? m : undefined
   }))
 ].sort((a, b) => a.at.localeCompare(b.at)));
+
+/** The replies being written: each has a row above the input. */
+const pending = computed(() => props.messages.filter((m) => m.status === 'pending'));
+/** Those to the user: not what another agent asked through the API. */
+const mine = computed(() => pending.value.filter((r) => !props.messages.find((m) => m.id === r.replyTo)?.via));
+/** The last message sent from here, which is not in the chat at once. */
+const sent = ref('');
+const replying = computed(() => mine.value.length > 0 || (!!sent.value && !props.messages.some((m) => m.id === sent.value)));
+const titleOf = (agent?: string) => (agent ? agentById.value.get(agent)?.title || agent : 'Harness');
 
 // The questions of this run go to the harness that started it, not to the user.
 const forCaller = computed(() => props.run.interruptMode === 'agents');
@@ -119,13 +128,15 @@ async function send(draft: ChatDraft): Promise<void> {
   if (waiting.value) {
     await api.answerQuestion(props.run.id, waiting.value.id, draft.text, toInput(draft.files));
   } else {
-    await api.sendChat(props.run.id, {
+    sent.value = (await api.sendChat(props.run.id, {
       text:        draft.text,
       agent:       draft.agent || undefined,
       attachments: toInput(draft.files)
-    });
+    })).id;
   }
 }
+
+const stopMine = () => Promise.all(mine.value.map((m) => api.stopReply(props.run.id, m.id)));
 
 async function attempt(action: Promise<unknown>): Promise<void> {
   error.value = '';
@@ -222,7 +233,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
                 <span
                   v-if="!e.mine"
                   class="author"
-                >{{ e.agent ? agentById.get(e.agent)?.title || e.agent : 'Harness' }}</span>
+                >{{ titleOf(e.agent) }}</span>
                 <div
                   v-if="e.mine && (e.agent || e.files?.length)"
                   class="tags"
@@ -253,21 +264,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
                 />
                 <!-- eslint-enable vue/no-v-html -->
                 <div
-                  v-if="e.reply?.status === 'pending'"
-                  class="pending text-muted"
-                >
-                  <i class="icon-spinner" /> Looking into it…
-                  <button
-                    type="button"
-                    class="link"
-                    data-testid="chat-stop"
-                    @click="attempt(api.stopReply(run.id, e.key))"
-                  >
-                    Stop
-                  </button>
-                </div>
-                <div
-                  v-else-if="e.reply?.status === 'stopped'"
+                  v-if="e.reply?.status === 'stopped'"
                   class="text-muted"
                 >
                   Stopped
@@ -321,6 +318,29 @@ async function attempt(action: Promise<unknown>): Promise<void> {
         <i class="icon-error" /> {{ error }}
       </div>
       <div
+        v-for="m in pending"
+        :key="m.id"
+        class="pending text-muted"
+        :data-testid="`pending-${ m.id }`"
+      >
+        <i class="icon-spinner" />
+        <span
+          class="doing"
+          :title="m.doing"
+        ><b>{{ titleOf(m.agent) }}</b> {{ m.text ? 'Finishing…' : m.doing || 'Looking into it…' }}</span>
+        <button
+          v-if="!mine.includes(m)"
+          type="button"
+          class="link"
+          title="Another agent asked for this reply, through the API"
+          :aria-label="`Stop the reply of ${ titleOf(m.agent) }`"
+          data-testid="chat-stop-api"
+          @click="attempt(api.stopReply(run.id, m.id))"
+        >
+          Stop
+        </button>
+      </div>
+      <div
         v-if="waiting"
         class="status text-muted"
       >
@@ -338,7 +358,9 @@ async function attempt(action: Promise<unknown>): Promise<void> {
         ref="chatConsole"
         :agents="agents"
         :waiting="waiting && askerOf(waiting)"
+        :replying="!waiting && replying"
         :send="send"
+        @stop="attempt(stopMine())"
       />
     </div>
   </aside>
@@ -470,6 +492,14 @@ async function attempt(action: Promise<unknown>): Promise<void> {
     display: flex;
     align-items: center;
     gap: 6px;
+    font-size: 12px;
+  }
+
+  .doing {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .failed,
@@ -592,7 +622,7 @@ async function attempt(action: Promise<unknown>): Promise<void> {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 0 16px 16px;
+    padding: 8px 16px 16px;
   }
 
   .status {

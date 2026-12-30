@@ -99,6 +99,42 @@ test('without a tag the harness replies, with the run and its files in its promp
   }), ChatRejected);
 });
 
+test('a pending reply shows what its agent does, then its text as soon as it is written; stopped, it keeps it', async() => {
+  let log: RunnerContext['log'] = () => {};
+  let write = () => {};
+  const { runner } = fakeRunner({
+    reply: (ctx) => {
+      log = ctx.log;
+      write = () => fs.writeFileSync(ctx.markdownPath, 'It waits for the test Rancher.\n');
+
+      return new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }));
+    }
+  });
+  const manager = runManager({ runner });
+  const { id } = await manager.start({ inputs }).done;
+  const chat = new ChatService(manager);
+  const message = chat.send(id, { text: 'Is it stuck?' })!;
+  const reply = () => {
+    const { status, text, doing } = chat.replyTo(id, message.id)!;
+
+    return [status, text, doing];
+  };
+
+  await waitFor(() => !!chat.replyTo(id, message.id));
+  log('$ copilot -p # Rancher Harness\n');
+  assert.deepEqual(reply(), ['pending', '', undefined], 'not the command the runner starts');
+  log(' $ Shell Look at the logs of `test`          57s\n   cd /data/runs; tail logs/test-1.log\n   total 36\n');
+  assert.deepEqual(reply(), ['pending', '', 'Shell Look at the logs of test']);
+  log('   more output\n');
+  assert.equal(reply()[2], 'Shell Look at the logs of test', 'details change nothing');
+  write();
+  assert.deepEqual(reply().slice(0, 2), ['pending', 'It waits for the test Rancher.'], 'a caller of the API still waits for its end');
+  assert.deepEqual(chat.replies(id), [], 'no notification yet');
+  assert.ok(chat.stop(id, chat.replyTo(id, message.id)!.id));
+  await settled(chat, id);
+  assert.deepEqual(reply(), ['stopped', 'It waits for the test Rancher.', undefined]);
+});
+
 test('what the user writes to an agent reaches its next iterations, and no other agent', async() => {
   let send = () => {};
   const { runner, steps } = fakeRunner({

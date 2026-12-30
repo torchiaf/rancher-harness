@@ -12,8 +12,7 @@ import {
  */
 const props = defineProps<{ config: DashboardConfig }>();
 
-/** `also`: a result a step gets from further back; drawn only while one of the two is pointed at. */
-interface Edge { from: string; to: string; kind: 'next' | 'also' | 'loop'; d: string }
+interface Edge { from: string; to: string; kind: 'next' | 'loop'; d: string }
 
 const INPUTS = '$inputs';
 /** In every result: they say nothing about what a step hands on. */
@@ -33,7 +32,7 @@ const size = ref({
 });
 const edges = ref<Edge[]>([]);
 const loopLabel = ref<{ x: number; y: number } | null>(null);
-/** The card under the pointer or with the focus: its connections stand out. */
+/** The card under the pointer or with the focus: its arrows stand out, and the cards it gets a result from or gives one to. */
 const active = ref('');
 
 /** How far the loop's label (two lines) goes below the lowest card. */
@@ -101,11 +100,13 @@ const builtins = computed(() => (props.config.builtins || []).map((b) => {
   };
 }));
 
-const related = computed(() => new Set([active.value, ...edges.value.filter((e) => e.from === active.value || e.to === active.value).flatMap((e) => [e.from, e.to])]));
-const isDim = (id: string) => !!active.value && !related.value.has(id);
 const touches = (e: Edge) => e.from === active.value || e.to === active.value;
-/** The `also` ones only for the card pointed at. */
-const shownEdges = computed(() => edges.value.filter((e) => e.kind !== 'also' || touches(e)));
+const related = computed(() => new Set([
+  active.value,
+  ...edges.value.filter(touches).flatMap((e) => [e.from, e.to]),
+  ...props.config.steps.flatMap((s) => (s.id === active.value ? s.dependsOn || [] : s.dependsOn?.includes(active.value) ? [s.id] : []))
+]));
+const isDim = (id: string) => !!active.value && !related.value.has(id);
 
 const {
   pan, startPan, movePan, endPan, setZoom, fitWidth, fitScreen, onWheel
@@ -145,8 +146,9 @@ function draw({ w, h, box }: Measured): void {
     if (!step.dependsOn?.length) {
       connect(INPUTS, step.id, 'next');
     }
-    for (const dep of step.dependsOn || []) {
-      connect(dep, step.id, direct.includes(dep) ? 'next' : 'also', direct.includes(dep) && colOf.get(step.id)! - colOf.get(dep)! > 1);
+    // Only what it waits for: a line to each result it also gets, from further back, would cross other cards.
+    for (const dep of direct) {
+      connect(dep, step.id, 'next', colOf.get(step.id)! - colOf.get(dep)! > 1);
     }
   }
   const { loop } = props.config;
@@ -177,7 +179,7 @@ function draw({ w, h, box }: Measured): void {
     <h3><i class="icon-os-management" /> Preview</h3>
     <p class="text-muted">
       A step starts when every step it waits for is done, and gets their results.
-      Point at a step to follow its connections.
+      Point at a step: its arrows stand out, and the steps it gets a result from or gives one to.
     </p>
     <div class="panel">
       <GraphZoom
@@ -210,7 +212,7 @@ function draw({ w, h, box }: Measured): void {
           >
             <defs>
               <marker
-                v-for="kind in ['next', 'also', 'loop']"
+                v-for="kind in ['next', 'loop']"
                 :id="`rh-preview-${ kind }`"
                 :key="kind"
                 viewBox="0 0 10 10"
@@ -226,7 +228,7 @@ function draw({ w, h, box }: Measured): void {
               /></marker>
             </defs>
             <path
-              v-for="e in shownEdges"
+              v-for="e in edges"
               :key="`${ e.from }-${ e.to }-${ e.kind }`"
               :d="e.d"
               :class="[e.kind, { on: touches(e) }]"
@@ -368,12 +370,6 @@ function draw({ w, h, box }: Measured): void {
           class="next"
           d="M0,6 H28"
         /></svg> waits for it and gets its result
-      </li>
-      <li v-if="cards.some((c) => c.also)">
-        <svg><path
-          class="also"
-          d="M0,6 H28"
-        /></svg> also gets its result (when pointed at)
       </li>
       <li v-if="config.loop">
         <svg><path
@@ -578,10 +574,6 @@ function draw({ w, h, box }: Measured): void {
   path.loop {
     stroke: var(--loop);
     stroke-dasharray: 5 5;
-  }
-
-  path.also {
-    stroke-dasharray: 2 4;
   }
 
   path.arrow {

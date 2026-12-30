@@ -114,10 +114,11 @@ onMounted(load);
   <div class="state">
     <div class="masthead">
       <h1><i class="icon-history" /> State</h1>
-      <p class="text-muted">
-        The documents the built-in agents keep across runs (the <code>state</code> of their step in <code>builtins.json</code>), in
-        <code>{{ state?.location || '…' }}</code>. Download them to back them up or move them to another harness; uploading a
-        downloaded file replaces the documents it contains (the previous versions are kept) and keeps the others.
+      <p
+        class="text-muted"
+        :title="state ? `Saved in ${ state.location }` : undefined"
+      >
+        What the agents remember from one run to the next. Download it as a backup, or to use it in another harness.
       </p>
     </div>
 

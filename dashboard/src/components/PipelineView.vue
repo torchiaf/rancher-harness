@@ -58,11 +58,7 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
     >
       <h3><i class="icon-edit" /> Inputs</h3>
       <p class="text-muted">
-        The run inputs (<code>inputs</code>): the fields of the New-run form, <code>--input key=value</code> of the CLI and
-        <code>inputs</code> of the API. Every agent gets all of them.
-        <template v-if="hasSubRunsOnly">
-          Those for sub-runs only are not in the form: another harness, that starts this one for a part of its own run, gives them.
-        </template>
+        What you fill in to start a run. Every agent gets these values.
       </p>
       <table
         v-if="config.inputs?.length"
@@ -81,7 +77,7 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             </th><th
               v-if="hasSubRunsOnly"
               class="flag"
-              data-tip="Given by a harness that starts this one for a part of its own run: not in the New-run form"
+              data-tip="Filled in by the harness that starts this one, so it is not in the New run form"
             >
               Sub-runs only
             </th>

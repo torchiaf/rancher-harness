@@ -309,7 +309,8 @@ pre,
 }
 
 select,
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="search"]::-webkit-search-cancel-button {
   cursor: pointer;
 }
 

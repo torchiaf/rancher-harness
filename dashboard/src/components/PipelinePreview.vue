@@ -174,8 +174,7 @@ function draw({ w, h, box }: Measured): void {
   >
     <h3><i class="icon-os-management" /> Preview</h3>
     <p class="text-muted">
-      A step starts when every step it waits for is done, and gets their results.
-      Point at a step to follow its arrows; “Also gets” names the results it has from further back.
+      The steps of a run, in order. Point at a step to see what it is connected to.
     </p>
     <div class="panel">
       <GraphZoom

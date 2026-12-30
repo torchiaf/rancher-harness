@@ -157,12 +157,14 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ argv: process.argv.slice(3), 
     });
 
     await runner.execute({
+      prompt:       'Do it',
+      promptFile:   '/run/prompt.md',
       artifactPath,
-      cwd:    dir,
-      runDir: dir,
-      agent:  { dir: '/skills/x' },
-      signal: new AbortController().signal,
-      log:    () => {}
+      cwd:        dir,
+      runDir:     dir,
+      agent:      { dir: '/skills/x' },
+      signal:     new AbortController().signal,
+      log:        () => {}
     } as unknown as RunnerContext);
   } finally {
     delete process.env.FAKE_BASE_URL;
@@ -300,12 +302,14 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ alpha: process.env.ALPHA_TOKE
     const artifactPath = path.join(dir, `${ (agent as { name: string }).name }.json`);
 
     await runner.execute({
+      prompt:       'Do it',
+      promptFile:   '/run/prompt.md',
       artifactPath,
-      cwd:    dir,
-      runDir: dir,
+      cwd:        dir,
+      runDir:     dir,
       agent,
-      signal: new AbortController().signal,
-      log:    () => {}
+      signal:     new AbortController().signal,
+      log:        () => {}
     } as unknown as RunnerContext);
 
     return JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
@@ -433,6 +437,8 @@ test('an agent whose required setting is not set is blocked before it starts', a
     scope:   new AgentScope([agent], {})
   })
     .execute({
+      prompt:       'Do it',
+      promptFile:   path.join(dir, 'p.md'),
       artifactPath: path.join(dir, 'a.json'),
       cwd:          dir,
       runDir:       dir,
@@ -445,6 +451,34 @@ test('an agent whose required setting is not set is blocked before it starts', a
   assert.ok(!fs.existsSync(ran), 'the agent CLI is not started');
   await run({ ALPHA_URL: 'https://x' });
   assert.ok(fs.existsSync(ran));
+});
+
+test('a prompt too long for the command line is read from its file instead', async() => {
+  const dir = tmpDir();
+  const cli = path.join(dir, 'cli.mjs');
+  const promptFile = path.join(dir, 'p.md');
+
+  fs.writeFileSync(cli, 'import fs from "node:fs"; fs.writeFileSync("got", process.argv[2]);');
+  const got = async(prompt: string) => {
+    fs.writeFileSync(promptFile, prompt);
+    await new CommandRunner({ command: [process.execPath, cli, '{prompt}'] }).execute({
+      prompt,
+      promptFile,
+      artifactPath: path.join(dir, 'a.json'),
+      cwd:          dir,
+      runDir:       dir,
+      agent:        {},
+      signal:       new AbortController().signal,
+      log:          () => {}
+    } as unknown as RunnerContext);
+
+    return fs.readFileSync(path.join(dir, 'got'), 'utf8');
+  };
+
+  assert.equal(await got('Do it'), 'Do it');
+  const long = await got('é'.repeat(100_000));
+
+  assert.ok(long.length < 1000 && long.includes(promptFile), 'its size is counted in bytes');
 });
 
 test('in Kubernetes, settings live in a ConfigMap (non-sensitive) and a Secret (sensitive), read and written through the API', async() => {

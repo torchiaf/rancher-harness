@@ -532,7 +532,7 @@ test('the sources a done agent lists as unread are its warnings; the words of it
   assert.equal(state.steps.side.warnings, undefined);
 });
 
-test('inputs declared in the config are listed in every prompt', async() => {
+test('inputs declared in the config are listed in every prompt, a text only once', async() => {
   const prompts: string[] = [];
   const state = await runManager({
     runner: fakeRunner({
@@ -549,13 +549,15 @@ test('inputs declared in the config are listed in every prompt', async() => {
   }).start({
     inputs: {
       ...inputs,
-      links: ['https://example.com/a']
+      links: ['https://example.com/a'],
+      notes: 'Mind the gap'
     },
     limits: { retries: 0 }
   }).done;
 
   assert.equal(state.status, 'passed');
   assert.match(prompts[0], /## Run input: Links \(`links`\)\n\n- https:\/\/example\.com\/a/);
+  assert.equal(prompts[0].split('Mind the gap').length, 2);
 });
 
 test('the simulate runner plays an agent\'s simulate.ts, or a generic result that meets its output contract', async() => {

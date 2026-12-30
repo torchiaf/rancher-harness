@@ -59,6 +59,9 @@ export interface CommandRunnerOptions {
   scope?: AgentScope;
 }
 
+/** Linux refuses an argument of 128 KB (`spawn E2BIG`); the rest is for what the command template puts around the prompt. */
+const MAX_PROMPT_BYTES = 127 * 1024;
+
 export interface SpawnOptions {
   cwd: string;
   env?: Record<string, string>;
@@ -118,7 +121,7 @@ export class CommandRunner implements Runner {
       servers:  this.#scope?.serversFor(ctx.agent)
     }) : '';
     const [bin, ...args] = CommandRunner.expand([...this.command, ...this.extraArgs], {
-      prompt:     ctx.prompt,
+      prompt:     CommandRunner.promptArgument(ctx),
       promptFile: ctx.promptFile,
       artifact:   ctx.artifactPath,
       markdown:   ctx.markdownPath,
@@ -220,6 +223,18 @@ export class CommandRunner implements Runner {
     }
 
     return value;
+  }
+
+  /** The prompt, or where to read it when it is too long for the command line. */
+  static promptArgument({ prompt, promptFile, log }: Pick<RunnerContext, 'prompt' | 'promptFile' | 'log'>): string {
+    const size = Buffer.byteLength(prompt);
+
+    if (size <= MAX_PROMPT_BYTES) {
+      return prompt;
+    }
+    log(`The prompt is too long for the command line (${ Math.round(size / 1024) } KB): the agent reads it from ${ promptFile }`);
+
+    return `Your task is in the file ${ promptFile }. Read all of it first, to its last line, in parts when your tool cuts it. Then do exactly what it says, as if it were written here.`;
   }
 
   /** Replaces {placeholders} in each argument; unknown placeholders are kept. */

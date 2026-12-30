@@ -756,6 +756,13 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
     return `- Your working directory: \`${ this.#checkoutPath }\`${ what }`;
   }
 
+  /** The run inputs without the texts: these may be long, and have a section of their own in the prompt. */
+  #shortInputs(): Partial<RunInputs> {
+    const texts = ['notes', ...(this.#config.inputs || []).filter((d) => d.type === 'text').map((d) => d.key)];
+
+    return Object.fromEntries(Object.entries(this.state.inputs).filter(([k]) => !texts.includes(k)));
+  }
+
   buildPrompt(step: StepConfig, ctx: { iteration: number; context: UpstreamContext[]; feedback: Feedback | null; artifactPath: string; markdownPath: string }): string {
     const a = this.#agents[step.id];
     const parts = [
@@ -765,7 +772,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       ...(a.type === 'harness' && ['agents', 'all'].includes(this.state.interruptMode || '') ? ['The agents of the run you start may ask questions, when your skill says how to answer them.', ''] : []),
       this.#workingDirectory(),
       `- Run directory: \`${ this.#store.dir }\``, '',
-      '## Task inputs', Orchestrator.fence(this.state.inputs), ''
+      '## Task inputs', Orchestrator.fence(this.#shortInputs()), ''
     ];
     const tools = Orchestrator.bundledTools(this.#config, a.tools);
 

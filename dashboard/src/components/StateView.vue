@@ -5,6 +5,7 @@ import { api, type HarnessState } from '../api.ts';
 
 // The documents the built-in steps keep across runs (their `state` in builtins.json): download them, or upload a downloaded file.
 const state = ref<HarnessState | null>(null);
+const loading = ref(true);
 const notice = ref('');
 const error = ref('');
 const input = ref<HTMLInputElement | null>(null);
@@ -26,6 +27,8 @@ async function load(): Promise<void> {
     state.value = await api.state();
   } catch (e) {
     error.value = (e as Error).message;
+  } finally {
+    loading.value = false;
   }
 }
 
@@ -126,10 +129,7 @@ onMounted(load);
       class="box section"
       data-testid="state"
     >
-      <ul
-        v-if="documents.length"
-        class="docs"
-      >
+      <ul class="docs">
         <li
           v-for="[name, text] in documents"
           :key="name"
@@ -139,13 +139,19 @@ onMounted(load);
             <pre class="doc">{{ text }}</pre>
           </details>
         </li>
+        <!-- As high as a document: the buttons below stay where they are when it is replaced. -->
+        <li
+          v-if="!documents.length"
+          class="no-docs text-muted"
+        >
+          <template v-if="loading">
+            <i class="icon-spinner" /> Loading…
+          </template>
+          <template v-else>
+            {{ state ? 'No documents yet.' : 'Not available.' }}
+          </template>
+        </li>
       </ul>
-      <p
-        v-else-if="state"
-        class="empty text-muted"
-      >
-        No documents yet.
-      </p>
       <div class="actions">
         <button
           type="button"
@@ -173,6 +179,7 @@ onMounted(load);
         <span
           v-if="notice"
           class="saved"
+          :title="notice"
         ><i class="icon-checkmark" /> {{ notice }}</span>
       </div>
       <div
@@ -243,10 +250,6 @@ onMounted(load);
     padding: 0;
   }
 
-  .empty {
-    margin: 0 0 12px;
-  }
-
   .docs li {
     padding: 8px 0;
   }
@@ -255,10 +258,16 @@ onMounted(load);
     border-top: 1px solid var(--border);
   }
 
-  .docs summary {
+  .docs summary,
+  .no-docs {
     display: flex;
     gap: 10px;
     align-items: center;
+    box-sizing: content-box;
+    height: 20px;
+  }
+
+  .docs summary {
     cursor: pointer;
   }
 
@@ -281,8 +290,15 @@ onMounted(load);
     gap: 10px;
   }
 
+  .actions .btn {
+    flex: none;
+  }
+
   .saved {
+    overflow: hidden;
     color: var(--success);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .replace {

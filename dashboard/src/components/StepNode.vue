@@ -189,7 +189,7 @@ onBeforeUnmount(() => observer?.disconnect());
     text-align: left;
     cursor: pointer;
     box-shadow: 0 1px 3px var(--shadow);
-    transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+    transition: border-color 0.15s, transform 0.15s; /* not box-shadow: the layers of .harness would move */
   }
 
   /* The work of this agent is a run of another harness: two more cards behind it, with a border that sets them apart. */

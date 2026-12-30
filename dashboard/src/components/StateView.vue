@@ -141,7 +141,7 @@ onMounted(load);
       </ul>
       <p
         v-else-if="state"
-        class="text-muted"
+        class="empty text-muted"
       >
         No documents yet.
       </p>
@@ -240,6 +240,10 @@ onMounted(load);
     list-style: none;
     margin: 0 0 12px;
     padding: 0;
+  }
+
+  .empty {
+    margin: 0 0 12px;
   }
 
   .docs li {

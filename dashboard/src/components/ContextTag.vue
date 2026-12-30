@@ -5,7 +5,7 @@ defineEmits<{ remove: [] }>();
 </script>
 
 <template>
-  <span
+  <div
     class="context-tag"
     :class="type"
     :title="title"
@@ -22,7 +22,7 @@ defineEmits<{ remove: [] }>();
     >
       <i class="icon-close" />
     </button>
-  </span>
+  </div>
 </template>
 
 <style scoped>

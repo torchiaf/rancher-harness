@@ -7,6 +7,7 @@ import {
   agentOf, duration, subRunPage, type StepState, type SubRun
 } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
+import { usePointed } from '../composables/usePointed.ts';
 
 /**
  * `rerunBlocker`: why the run cannot restart from this card now (null = it can). `waiting`: its agent asked the user something.
@@ -15,6 +16,7 @@ const props = defineProps<{ step: StepState; icon?: string; isHarness?: boolean;
 const emit = defineEmits<{ select: [id: string]; rerun: [id: string] }>();
 
 const now = useNow();
+const { isPointed, pointable } = usePointed();
 const subRunUrl = computed(() => (props.subRun ? subRunPage(props.subRun, location.pathname) : ''));
 const subRunTitle = computed(() => {
   if (!props.subRun) {
@@ -64,11 +66,12 @@ onBeforeUnmount(() => observer?.disconnect());
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
+    v-on="pointable(step.id)"
     @click="emit('select', step.id)"
     @keydown.enter.self.prevent="emit('select', step.id)"
     @keydown.space.self.prevent="emit('select', step.id)"
   >
-    <span class="head">
+    <div class="head">
       <i
         class="node-icon"
         :class="step.status === 'running' ? 'icon-spinner icon-spin' : `icon-${ icon || 'gear' }`"
@@ -83,35 +86,43 @@ onBeforeUnmount(() => observer?.disconnect());
         v-else-if="step.optional"
         class="tag outline"
       >optional</span>
-      <a
-        v-if="isHarness && !step.disabled"
-        class="action open"
-        :class="{ off: !subRunUrl }"
-        :href="subRunUrl || undefined"
-        target="_blank"
-        rel="noopener"
-        :title="subRunTitle"
-        :aria-label="subRunTitle"
-        :data-testid="`open-${ step.id }`"
-        @click.stop
-        @keydown.stop
-      >
-        <i class="icon-external-link" />
-      </a>
-      <button
+      <div
         v-if="!step.disabled && !step.builtin"
-        type="button"
-        class="action rerun"
-        :disabled="!!rerunBlocker"
-        :title="rerunBlocker || 'Edit the prompt and rerun from here'"
-        :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
-        :data-testid="`rerun-${ step.id }`"
-        @click.stop="emit('rerun', step.id)"
-        @keydown.stop
+        class="actions"
+        :class="{ two: isHarness }"
       >
-        <i class="icon-edit" />
-      </button>
-    </span>
+        <template v-if="isPointed(step.id)">
+          <a
+            v-if="isHarness"
+            class="action"
+            :class="{ off: !subRunUrl }"
+            :href="subRunUrl || undefined"
+            target="_blank"
+            rel="noopener"
+            :title="subRunTitle"
+            :aria-label="subRunTitle"
+            :data-testid="`open-${ step.id }`"
+            @click.stop
+            @keydown.stop
+          >
+            <i class="icon-external-link" />
+          </a>
+          <button
+            v-if="step.status !== 'pending'"
+            type="button"
+            class="action"
+            :disabled="!!rerunBlocker"
+            :title="rerunBlocker || 'Edit the prompt and rerun from here'"
+            :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
+            :data-testid="`rerun-${ step.id }`"
+            @click.stop="emit('rerun', step.id)"
+            @keydown.stop
+          >
+            <i class="icon-edit" />
+          </button>
+        </template>
+      </div>
+    </div>
     <span class="id">{{ step.builtin ? 'after the run' : `${ step.id } · ${ agentOf(step) }` }}</span>
     <span
       ref="summary"
@@ -129,8 +140,8 @@ onBeforeUnmount(() => observer?.disconnect());
     >
       <i :class="expanded ? 'icon-chevron-up' : 'icon-chevron-down'" /> {{ expanded ? 'Show less' : 'Show more' }}
     </button>
-    <span class="foot">
-      <span class="badges">
+    <div class="foot">
+      <div class="badges">
         <BadgeState
           v-if="step.disabled"
           state="disabled"
@@ -158,7 +169,7 @@ onBeforeUnmount(() => observer?.disconnect());
           :title="`Reported done, but could not read:\n${ step.warnings.join('\n') }`"
           :data-testid="`warning-${ step.id }`"
         />
-      </span>
+      </div>
       <span class="text-muted">
         <template v-if="step.builtin">{{ time }}</template>
         <template v-else>
@@ -167,7 +178,7 @@ onBeforeUnmount(() => observer?.disconnect());
           <template v-if="time"> · {{ time }}</template>
         </template>
       </span>
-    </span>
+    </div>
   </div>
 </template>
 
@@ -318,38 +329,38 @@ onBeforeUnmount(() => observer?.disconnect());
     overflow-y: auto;
   }
 
+  /* As wide as its buttons also without them, so that the title does not move. */
+  .actions {
+    display: flex;
+    gap: 4px;
+    width: 26px;
+    height: 26px;
+    margin: -4px -6px -4px 0;
+  }
+
+  .actions.two {
+    width: 56px;
+  }
+
   .action {
     display: grid;
     place-items: center;
     width: 26px;
     height: 26px;
-    margin: -4px -6px -4px 0;
     padding: 0;
     border: 0;
     border-radius: var(--border-radius);
     background: none;
-    color: var(--muted);
-    cursor: pointer;
-    transition: opacity 0.15s, color 0.15s, background-color 0.15s;
-  }
-
-  .action.open:not(.off) {
     color: var(--link);
+    cursor: pointer;
+    transition: color 0.15s, background-color 0.15s;
   }
 
-  .action.off {
+  .action.off,
+  .action:disabled {
+    color: var(--muted);
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  /* Shown on hover/focus. */
-  .rerun {
-    opacity: 0;
-  }
-
-  .node:hover .rerun,
-  .node:focus-within .rerun {
-    opacity: 1;
   }
 
   .action:hover:not(:disabled, .off) {
@@ -357,18 +368,8 @@ onBeforeUnmount(() => observer?.disconnect());
     background: var(--tertiary);
   }
 
-  .rerun:focus-visible {
-    opacity: 1;
+  .action:focus-visible {
     outline: 2px solid var(--primary);
-  }
-
-  .rerun:disabled {
-    cursor: not-allowed;
-    opacity: 0.35;
-  }
-
-  .node:not(:hover, :focus-within) .rerun:disabled {
-    opacity: 0;
   }
 
   .toggle {

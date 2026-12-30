@@ -104,6 +104,8 @@ const builtins = computed(() => (props.config.builtins || []).map((b) => {
 const related = computed(() => new Set([active.value, ...edges.value.filter((e) => e.from === active.value || e.to === active.value).flatMap((e) => [e.from, e.to])]));
 const isDim = (id: string) => !!active.value && !related.value.has(id);
 const touches = (e: Edge) => e.from === active.value || e.to === active.value;
+/** The `also` ones only for the card pointed at. */
+const shownEdges = computed(() => edges.value.filter((e) => e.kind !== 'also' || touches(e)));
 
 const {
   pan, startPan, movePan, endPan, setZoom, fitWidth, fitScreen, onWheel
@@ -224,7 +226,7 @@ function draw({ w, h, box }: Measured): void {
               /></marker>
             </defs>
             <path
-              v-for="e in edges"
+              v-for="e in shownEdges"
               :key="`${ e.from }-${ e.to }-${ e.kind }`"
               :d="e.d"
               :class="[e.kind, { on: touches(e) }]"
@@ -590,13 +592,7 @@ function draw({ w, h, box }: Measured): void {
     transition: opacity 0.15s;
   }
 
-  .edges > path.also,
   .edges.following > path {
-    opacity: 0;
-  }
-
-  .edges.following > path.next,
-  .edges.following > path.loop {
     opacity: 0.2;
   }
 

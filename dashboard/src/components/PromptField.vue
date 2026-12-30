@@ -84,7 +84,7 @@ function remove(index: number): void {
         class="file-input"
         @change="onPick"
       >
-      <span
+      <div
         v-for="(f, i) in attachments"
         :key="`${ f.name }-${ i }`"
         class="tag outline file-tag"
@@ -100,7 +100,7 @@ function remove(index: number): void {
         >
           ×
         </button>
-      </span>
+      </div>
     </div>
     <p
       v-if="fileError"

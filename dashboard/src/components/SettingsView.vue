@@ -504,7 +504,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
             class="tag"
             :class="serverStatus(s).cls || 'outline'"
           >{{ serverStatus(s).text }}</span>
-          <span
+          <div
             v-if="s.auth !== 'not-applicable'"
             class="mcp-actions"
           >
@@ -512,7 +512,9 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
               v-if="s.auth === 'connected'"
               class="btn btn-sm role-secondary"
               @click="disconnectMcp(s.name)"
-            >Disconnect</button>
+            >
+              Disconnect
+            </button>
             <button
               class="btn btn-sm role-primary"
               :disabled="mcpBusy === s.name"
@@ -520,7 +522,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
             >
               <i :class="mcpBusy === s.name ? 'icon-spinner' : 'icon-unlock'" /> {{ s.auth === 'connected' ? 'Reconnect' : 'Connect' }}
             </button>
-          </span>
+          </div>
           <span
             class="mcp-users text-muted"
           >used by {{ usedBy(s.name).map((a) => a.title).join(', ') || 'no agent' }}</span>
@@ -578,7 +580,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
         <span class="text-muted">
           While you are not on this page: when a run passes or fails, when an agent asks you something, and when you get a reply in a chat. Applies to this browser only.
         </span>
-        <span
+        <div
           v-if="form.notifications && notificationPermission !== 'granted'"
           class="permission"
           data-testid="settings-notifications-permission"
@@ -593,7 +595,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           >
             Allow
           </button>
-        </span>
+        </div>
       </div>
     </section>
 

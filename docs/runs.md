@@ -92,7 +92,7 @@ following it any more.
 
 ## Rerunning from a card
 
-In the dashboard, hover a card and click its edit icon (or use `rerun --from <step>` in the CLI). The dialog lets you change the **run prompt**: the new prompt replaces the previous one, is sent to every card that reruns (as a "Developer prompt" section that takes precedence over older instructions in upstream artifacts) and is shown in the run header. Earlier prompts stay in the rerun history (header tooltip). Skills and agent files are not changed. The icon is disabled, with the reason as tooltip, when the rerun is not allowed.
+In the dashboard, hover a card that is no longer pending and click its edit icon (or use `rerun --from <step>` in the CLI). The dialog lets you change the **run prompt**: the new prompt replaces the previous one, is sent to every card that reruns (as a "Developer prompt" section that takes precedence over older instructions in upstream artifacts) and is shown in the run header. Earlier prompts stay in the rerun history (header tooltip). Skills and agent files are not changed. The icon is disabled, with the reason as tooltip, when the rerun is not allowed.
 
 - The run restarts **in the same run**. The chosen card, every card after it and any card without a result run again; the other cards keep their result. Earlier attempts stay in the card's iteration history.
 - Iterations restart at 1, so the loop gets a fresh budget of `maxIterations`. Each rerun is numbered, and its prompts, logs and artifacts are named `<step>-r<rerun>-<iteration>`, so nothing from earlier attempts is overwritten.

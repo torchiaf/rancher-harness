@@ -28,7 +28,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
           alt="Rancher"
         >
       </a>
-      <span class="product">
+      <div class="product">
         <a
           class="product-name"
           :href="homepage"
@@ -51,7 +51,7 @@ defineEmits<{ navigate: [view: View]; newRun: []; toggleChat: [] }>();
           class="product-sub"
           data-testid="header-subtitle"
         >{{ subtitle }}</span>
-      </span>
+      </div>
     </div>
 
     <nav class="top-nav">

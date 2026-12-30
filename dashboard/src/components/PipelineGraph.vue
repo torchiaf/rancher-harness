@@ -338,6 +338,7 @@ watch(() => props.run, redraw, { deep: true });
   .edges path.active {
     stroke: var(--info);
     stroke-dasharray: 6 6;
+    animation: flow 2.5s linear infinite;
   }
 
   .edges path.loop {
@@ -346,7 +347,7 @@ watch(() => props.run, redraw, { deep: true });
   }
 
   .edges path.loop.active {
-    stroke-width: 3;
+    animation: flow 2s linear infinite;
   }
 
   .edges .arrow {
@@ -367,5 +368,12 @@ watch(() => props.run, redraw, { deep: true });
     stroke: var(--box-bg);
     stroke-width: 5px;
     stroke-linejoin: round;
+  }
+
+  /* The dashes move towards the card that runs: 60 is a whole number of both patterns, so that they do not jump. */
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -60;
+    }
   }
 </style>

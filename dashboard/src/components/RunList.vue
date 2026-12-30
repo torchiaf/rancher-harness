@@ -2,11 +2,13 @@
 import BadgeState from './BadgeState.vue';
 import { ago, openQuestions, runLabel, type RunState } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
+import { usePointed } from '../composables/usePointed.ts';
 
 defineProps<{ runs: RunState[]; activeId: string | null }>();
 defineEmits<{ select: [id: string]; delete: [run: RunState]; rerun: [run: RunState]; clearFinished: [] }>();
 
 const now = useNow();
+const { isPointed, pointable } = usePointed();
 const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pending';
 </script>
 
@@ -36,8 +38,11 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
         v-for="r in runs"
         :key="r.id"
         :class="{ active: r.id === activeId }"
+        tabindex="0"
         :data-testid="`run-${ r.id }`"
+        v-on="pointable(r.id)"
         @click="$emit('select', r.id)"
+        @keydown.enter.self="$emit('select', r.id)"
       >
         <div class="line">
           <span class="issue"><i :class="r.inputs.issue ? 'icon-github' : 'icon-pipeline'" /> {{ runLabel(r) }}</span>
@@ -54,27 +59,34 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
         </div>
         <div class="meta">
           <span class="meta-text">iteration {{ r.iteration }}/{{ r.limits.maxIterations }}{{ r.reruns?.length ? ` (rerun ${ r.reruns.length })` : "" }} · {{ r.runner }} · {{ ago(r.createdAt, now) }}</span>
-          <button
-            v-if="isFinished(r)"
-            type="button"
-            class="delete rerun"
-            title="Rerun – a new run with the same inputs, choosing the agents"
-            :aria-label="`Rerun ${ r.id }`"
-            :data-testid="`rerun-run-${ r.id }`"
-            @click.stop="$emit('rerun', r)"
+          <div
+            class="actions"
+            :class="{ two: isFinished(r) }"
           >
-            <i class="icon-refresh" />
-          </button>
-          <button
-            type="button"
-            class="delete"
-            :title="isFinished(r) ? 'Delete run' : 'Delete run (still marked running)'"
-            :aria-label="`Delete run ${ r.id }`"
-            :data-testid="`delete-${ r.id }`"
-            @click.stop="$emit('delete', r)"
-          >
-            <i class="icon-trash" />
-          </button>
+            <template v-if="r.id === activeId || isPointed(r.id)">
+              <button
+                v-if="isFinished(r)"
+                type="button"
+                class="delete rerun"
+                title="Rerun – a new run with the same inputs, choosing the agents"
+                :aria-label="`Rerun ${ r.id }`"
+                :data-testid="`rerun-run-${ r.id }`"
+                @click.stop="$emit('rerun', r)"
+              >
+                <i class="icon-refresh" />
+              </button>
+              <button
+                type="button"
+                class="delete"
+                :title="isFinished(r) ? 'Delete run' : 'Delete run (still marked running)'"
+                :aria-label="`Delete run ${ r.id }`"
+                :data-testid="`delete-${ r.id }`"
+                @click.stop="$emit('delete', r)"
+              >
+                <i class="icon-trash" />
+              </button>
+            </template>
+          </div>
         </div>
       </li>
     </ul>
@@ -148,6 +160,19 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
     cursor: pointer;
   }
 
+  /* As large as its buttons also without them, so that nothing moves. */
+  .actions {
+    flex-shrink: 0;
+    display: flex;
+    gap: 6px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .actions.two {
+    width: 54px;
+  }
+
   .delete {
     flex-shrink: 0;
     display: inline-flex;
@@ -163,14 +188,7 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
     background: transparent;
     color: var(--muted);
     cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.15s, color 0.15s;
-  }
-
-  li:hover .delete,
-  li.active .delete,
-  .delete:focus-visible {
-    opacity: 1;
+    transition: color 0.15s;
   }
 
   .delete i {
@@ -186,6 +204,7 @@ const isFinished = (r: RunState) => r.status !== 'running' && r.status !== 'pend
     color: var(--primary);
   }
 
+  li:focus-visible,
   .delete:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 1px;

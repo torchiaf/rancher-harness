@@ -65,6 +65,7 @@ const isLong = computed(() => props.more || isLongText(props.text));
     font-size: 13px;
   }
 
+  /* Without its line breaks: with them it would be as wide as its longest line, also a hidden one, far from the button. */
   .text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -73,7 +74,6 @@ const isLong = computed(() => props.more || isLongText(props.text));
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 

@@ -68,6 +68,8 @@ export interface RunInputDecl {
   type: 'url' | 'urls' | 'list' | 'text';
   /** A run can't start without it. */
   required?: boolean;
+  /** `false`: not a field of the dashboard's forms, for an input that only a caller (another harness) gives, through the API. */
+  form?: boolean;
   help?: string;
   placeholder?: string;
 }

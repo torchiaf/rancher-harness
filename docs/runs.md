@@ -5,10 +5,11 @@
 **New run** in the dashboard, or `node src/cli.ts run` ([CLI](cli.md)). A run takes the inputs the configuration declares, and
 optionally a prompt for every agent, attached files, a runner, and which agents take part. The dashboard follows it live: each
 agent's card, and for the selected one its log, prompt and artifact. Above them: what the run is about, its other links, its prompt
-(**Show more** opens all of a long text), the runner and the repositories it works on.
+and its other inputs (**Show more** opens all of a long text), the runner and the repositories it works on.
 
 The **Pipeline** page shows what a run will do before you start one: the steps, with the repository each one's
-work is for, the inputs and a preview of the graph.
+work is for, the inputs and a preview of the graph. The inputs marked **Sub-runs only** are not in the New-run form: a harness that
+starts this one for a part of its own run gives them. **Rerun** as a new run keeps them.
 
 ## Turning steps off
 

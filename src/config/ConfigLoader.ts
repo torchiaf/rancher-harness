@@ -144,6 +144,9 @@ export class ConfigLoader {
       if (!RunInputParser.TYPES.includes(d.type)) {
         errors.push(`input "${ d.key }" has unknown type "${ d.type }" (${ RunInputParser.TYPES.join(', ') })`);
       }
+      if (d.required && d.form === false) {
+        errors.push(`input "${ d.key }" is required, so it cannot have "form": false: no run could start from the dashboard`);
+      }
       inputKeys.add(d.key);
     }
     if (errors.length) {

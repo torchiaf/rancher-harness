@@ -34,7 +34,7 @@ export interface NewRunRequest {
   notes?: string;
   attachments?: AttachmentInput[];
   /** Values of the run inputs declared in the config (`inputs`), by key. */
-  inputs?: Record<string, string>;
+  inputs?: Record<string, string | string[]>;
   /** Steps turned on or off for this run, by step id. */
   enabled?: Record<string, boolean>;
   runner?: string;

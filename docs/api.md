@@ -12,7 +12,7 @@ Runs take minutes, so it is asynchronous:
 
 | Call | What it does |
 |---|---|
-| `GET /api/v1/config` | the pipeline: its name, the repositories it works on (`repos`; `checkout` is the one that is the agents' working directory, if any), its steps, with the repository each one's work is for (`target`), agents and run inputs (key, label, type, `required`) |
+| `GET /api/v1/config` | the pipeline: its name, the repositories it works on (`repos`; `checkout` is the one that is the agents' working directory, if any), its steps, with the repository each one's work is for (`target`), agents and run inputs (key, label, type, `required`; `form: false`: only for a harness that starts the run as a part of its own) |
 | `POST /api/v1/runs` | starts a run with `inputs: { <key>: <value> }`; answers `202 Accepted` with the run id and a `Location` |
 | `GET /api/v1/runs/{id}/wait?since=<cursor>` | follows it: returns as soon as something happened or the run ended – at most 240 s –, with only what is new since the previous call's `cursor`: the steps that finished, questions, chat replies |
 | `GET /api/v1/runs?status=running` | a summary of each run; `view=full` for whole states |

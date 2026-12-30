@@ -49,7 +49,10 @@ export class RunInputParser {
   }
 
   static fieldSchema(d: RunInputDecl): Record<string, unknown> {
-    const description = [d.label, d.help, d.placeholder && `e.g. ${ d.placeholder }`].filter(Boolean).join(' – ');
+    const description = [
+      d.form === false && 'Only for a harness that starts this run as a part of its own: otherwise leave it out',
+      d.label, d.help, d.placeholder && `e.g. ${ d.placeholder }`
+    ].filter(Boolean).join(' – ');
 
     if (d.type === 'url') {
       return {

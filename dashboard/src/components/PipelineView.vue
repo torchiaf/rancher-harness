@@ -31,14 +31,19 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
       <h3><i class="icon-edit" /> Inputs</h3>
       <p class="text-muted">
         The run inputs (<code>inputs</code>): the fields of the New-run form, <code>--input key=value</code> of the CLI and
-        <code>inputs</code> of the API. Every agent gets all of them.
+        <code>inputs</code> of the API. Every agent gets all of them. Those for sub-runs only are not in the form: another harness,
+        that starts this one for a part of its own run, gives them.
       </p>
       <table
         v-if="config.inputs?.length"
         class="sortable-table"
       >
         <thead>
-          <tr><th>Key</th><th>Label</th><th>Type</th><th>Required</th><th>Description</th></tr>
+          <tr>
+            <th>Key</th><th>Label</th><th>Type</th><th>Description</th><th>Required</th><th title="Given by a harness that starts this one for a part of its own run: not in the New-run form">
+              Sub-runs only
+            </th>
+          </tr>
         </thead>
         <tbody>
           <tr
@@ -48,16 +53,22 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
             <td><code>{{ i.key }}</code></td>
             <td>{{ i.label }}</td>
             <td><code class="text-muted">{{ i.type }}</code></td>
+            <td class="text-muted">
+              {{ i.help || '–' }}<template v-if="i.placeholder">
+                <br><small>e.g. {{ i.placeholder }}</small>
+              </template>
+            </td>
             <td>
               <i
                 v-if="i.required"
                 class="icon-checkmark"
               />
             </td>
-            <td class="text-muted">
-              {{ i.help || '–' }}<template v-if="i.placeholder">
-                <br><small>e.g. {{ i.placeholder }}</small>
-              </template>
+            <td>
+              <i
+                v-if="i.form === false"
+                class="icon-checkmark"
+              />
             </td>
           </tr>
         </tbody>

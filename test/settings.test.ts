@@ -12,6 +12,7 @@ import { KubernetesClient } from '../src/kubernetes/KubernetesClient.ts';
 import { hostGuard } from '../src/server/middleware.ts';
 import { SettingsService } from '../src/settings/SettingsService.ts';
 import { ConfigLoader } from '../src/config/ConfigLoader.ts';
+import { RunInputParser } from '../src/pipeline/RunInputParser.ts';
 import { AgentCatalog } from '../src/config/AgentCatalog.ts';
 import { ConfigBundle } from '../src/config/ConfigBundle.ts';
 import { RunRepository } from '../src/storage/RunRepository.ts';
@@ -333,6 +334,24 @@ test('config validation rejects a step that joins the loop source with another d
     ...config,
     steps
   }), /step "report" runs after the loop .*must be its only direct dependency/);
+});
+
+test('config validation rejects a required input that is not in the form', () => {
+  const withInput = (required: boolean) => new ConfigLoader(catalog).validate({
+    ...config,
+    inputs: [{
+      key:   'brief',
+      label: 'Brief',
+      type:  'text',
+      form:  false,
+      required
+    }]
+  });
+
+  assert.throws(() => withInput(true), /input "brief" is required, so it cannot have "form": false/);
+  const [brief] = withInput(false).inputs || [];
+
+  assert.match(String(RunInputParser.fieldSchema(brief).description), /^Only for a harness that starts this run .* – Brief$/, 'callers are told');
 });
 
 test('an agent whose required setting is not set is blocked before it starts', async() => {

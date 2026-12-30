@@ -20,8 +20,11 @@ const form = reactive({
   checkout:        ''
 });
 const attachments = ref<AttachmentDraft[]>([]);
-// Values of the run inputs declared in the config (`inputs`), by key.
+const fields = computed(() => (props.config.inputs || []).filter((d) => d.form !== false));
+// Their values, by key.
 const extra = reactive<Record<string, string>>({});
+// The inputs of `from` that are not in the form: the new run gets them as they are.
+const kept = computed(() => (props.config.inputs || []).filter((d) => d.form === false && props.from?.inputs[d.key]?.length));
 // Steps to run, by step id: their default (Agents page) until changed here.
 const enabled = reactive<Record<string, boolean>>({});
 const titleOf = (agent: string) => props.config.agents.find((a) => a.name === agent)?.title || agent;
@@ -60,7 +63,7 @@ watch(() => props.open, (open) => {
         maxIterations:   from.limits.maxIterations,
         interruptMode: from.interruptMode ?? 'off'
       });
-      for (const d of props.config.inputs || []) {
+      for (const d of fields.value) {
         const v = from.inputs[d.key];
 
         if (v?.length) {
@@ -93,7 +96,10 @@ async function submit(): Promise<void> {
         type,
         content
       })) : undefined,
-      inputs:          Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
+      inputs:          {
+        ...Object.fromEntries(kept.value.map((d) => [d.key, props.from!.inputs[d.key]!])),
+        ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim()))
+      },
       enabled:         { ...enabled },
       runner:          form.runner,
       maxIterations:   Number(form.maxIterations),
@@ -131,7 +137,7 @@ async function submit(): Promise<void> {
       </p>
 
       <div
-        v-for="d in config.inputs || []"
+        v-for="d in fields"
         :key="d.key"
         class="labeled-input"
       >
@@ -161,6 +167,13 @@ async function submit(): Promise<void> {
           :data-testid="`new-run-input-${ d.key }`"
         >
       </div>
+      <p
+        v-if="kept.length"
+        class="text-muted"
+        data-testid="new-run-kept"
+      >
+        Kept from that run, as the harness that started it set them: {{ kept.map((d) => d.label).join(', ') }}.
+      </p>
       <PromptField
         id="nr-notes"
         v-model="form.notes"

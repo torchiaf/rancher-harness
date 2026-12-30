@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import BadgeState from './BadgeState.vue';
 import LongText from './LongText.vue';
 import {
-  duration, isLongText, issueLabel, reposLabel, runLabel, type DashboardConfig, type RunState
+  duration, issueLabel, reposLabel, runLabel, type DashboardConfig, type RunState
 } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 
@@ -25,8 +25,7 @@ const extraInputs = computed(() => (props.inputs || []).filter((d) => d.key !== 
   }));
 }));
 const links = computed(() => extraInputs.value.filter((x) => x.url));
-const longTexts = computed(() => extraInputs.value.filter((x) => !x.url && isLongText(x.value)));
-const shortTexts = computed(() => extraInputs.value.filter((x) => !x.url && !isLongText(x.value)));
+const texts = computed(() => extraInputs.value.filter((x) => !x.url));
 
 const repos = computed(() => (props.run.repos?.length ? props.run.repos : [props.run.checkout.repo || props.run.checkout.path]));
 // The checkout is where the agents work; the others are the targets of the steps.
@@ -121,7 +120,7 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
         </template>
       </LongText>
       <LongText
-        v-for="x in longTexts"
+        v-for="x in texts"
         :key="x.key"
         icon="icon-info"
         :label="x.name"
@@ -142,12 +141,6 @@ const iterations = computed(() => Array.from({ length: props.run.limits.maxItera
           :title="reposTitle"
           data-testid="run-repos"
         ><i class="icon-repository" /> <code>{{ reposLabel(repos) }}</code></span>
-        <span
-          v-for="x in shortTexts"
-          :key="x.key"
-          :title="`${ x.name }: ${ x.value }`"
-          data-testid="run-input-short"
-        ><i class="icon-info" /> {{ x.value }}</span>
       </div>
     </div>
 

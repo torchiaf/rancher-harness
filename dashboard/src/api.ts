@@ -453,16 +453,16 @@ export function openQuestions(run: RunState): RunQuestion[] {
   return run.interruptMode === 'agents' ? [] : (run.questions || []).filter((q) => q.status === 'open');
 }
 
-/** The steps that run with a setting of type `steps`: `<step>=on` or `<step>=off`, over what that harness does by itself. */
+/** The steps that run with a setting of type `steps`: `<step>=on` or `<step>=off`, over what runs while nothing is chosen. */
 export function stepsOn(steps: HarnessStep[], value: string): string[] {
   const chosen = new Map(value.split(/[\s,]+/).map((item) => item.split('=') as [string, string]));
 
-  return steps.filter((s) => (s.fixed || !chosen.has(s.id) ? s.enabled : chosen.get(s.id) === 'on')).map((s) => s.id);
+  return steps.filter((s) => (chosen.has(s.id) ? chosen.get(s.id) === 'on' : s.enabled)).map((s) => s.id);
 }
 
-/** The setting that makes these steps run: only what differs from what that harness does by itself. */
+/** The setting that makes these steps run: only what differs from what runs while nothing is chosen. */
 export function stepsSetting(steps: HarnessStep[], on: string[]): string {
-  return steps.filter((s) => !s.fixed && s.enabled !== on.includes(s.id)).map((s) => `${ s.id }=${ s.enabled ? 'off' : 'on' }`).join(',');
+  return steps.filter((s) => s.enabled !== on.includes(s.id)).map((s) => `${ s.id }=${ s.enabled ? 'off' : 'on' }`).join(',');
 }
 
 /** Mirrors StepSwitches.key: the setting that says whether the agent runs by default. */

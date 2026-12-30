@@ -422,13 +422,13 @@ export interface SettingDecl {
   required?: boolean;
   /**
    * `boolean`: a checkbox, saved as "true"/"false". `steps`: which steps of another harness run, saved as `<step>=on` or
-   * `<step>=off`, separated by commas, for those that differ from its own settings.
+   * `<step>=off`, separated by commas, for those that differ from what runs while nothing is chosen.
    */
   type?: 'boolean' | 'steps';
   /** Of `steps`: the setting with the base URL of that harness. */
   harness?: string;
-  /** Of `steps`: those that cannot be chosen, and whether they run. */
-  fixed?: Record<string, boolean>;
+  /** Of `steps`: whether these run while nothing is chosen for them, instead of what that harness does by itself. */
+  defaults?: Record<string, boolean>;
   /** Value used while it is not set. */
   default?: string;
 }
@@ -462,16 +462,15 @@ export interface EnvField {
   mcpServers?: string[];
   type?: SettingDecl['type'];
   harness?: string;
-  fixed?: Record<string, boolean>;
+  defaults?: Record<string, boolean>;
   default?: string;
 }
 
-/** A step of another harness, for a setting of type `steps`: whether it runs there by default, or `fixed`. */
+/** A step of another harness, for a setting of type `steps`: whether it runs while nothing is chosen. */
 export interface HarnessStep {
   id: string;
   title: string;
   enabled: boolean;
-  fixed: boolean;
 }
 
 export interface SettingsUpdate {

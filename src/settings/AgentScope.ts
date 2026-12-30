@@ -74,7 +74,7 @@ export class AgentScope {
       }
       if (decl.harness) {
         f.harness = decl.harness;
-        f.fixed = decl.fixed;
+        f.defaults = decl.defaults;
       }
       if (decl.default !== undefined) {
         f.default = decl.default;

@@ -72,8 +72,7 @@ export class SettingsController {
       return steps.map((s) => ({
         id:      s.id,
         title:   agents.find((a) => a.name === s.agent)?.title || s.agent,
-        enabled: field.fixed?.[s.id] ?? enabled[s.id] !== false,
-        fixed:   field.fixed?.[s.id] !== undefined
+        enabled: field.defaults?.[s.id] ?? enabled[s.id] !== false
       }));
     } catch (e) {
       throw new HttpError(502, `${ url } does not answer (${ errorMessage(e) })`);

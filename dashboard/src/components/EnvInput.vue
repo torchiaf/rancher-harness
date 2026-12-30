@@ -32,8 +32,8 @@ const stepsError = ref('');
 const stepOptions = computed(() => (steps.value || []).map((s) => ({
   value:    s.id,
   label:    s.title,
-  title:    s.fixed ? `Always ${ s.enabled ? 'on' : 'off' } in the runs started from here` : s.id,
-  disabled: s.fixed || props.field.fromEnvironment
+  title:    s.id,
+  disabled: props.field.fromEnvironment
 })));
 const selectedSteps = computed({
   get: () => stepsOn(steps.value || [], (props.modelValue === undefined ? props.field.value : props.modelValue) || ''),

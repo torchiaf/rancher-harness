@@ -229,8 +229,7 @@ test('a setting of type `steps` lists the steps of the harness its URL setting n
   assert.deepEqual(step('start'), {
     id:      'start',
     title:   'Intake',
-    enabled: false,
-    fixed:   true
+    enabled: false
   });
   assert.deepEqual([step('side')?.enabled, step('check')?.enabled], [false, true]);
 
@@ -240,8 +239,8 @@ test('a setting of type `steps` lists the steps of the harness its URL setting n
   assert.equal(stepsSetting(steps, own), '');
   const changed = stepsOn(steps, 'side=on, check=off start=on');
 
-  assert.ok(changed.includes('side') && !changed.includes('check') && !changed.includes('start'), 'a fixed step is not changed');
-  assert.equal(stepsSetting(steps, changed), 'side=on,check=off');
+  assert.ok(changed.includes('side') && !changed.includes('check') && changed.includes('start'), 'a choice wins over the defaults');
+  assert.equal(stepsSetting(steps, changed), 'start=on,side=on,check=off');
 });
 
 test('a run does not start while an agent of the pipeline misses a required setting', async(t) => {

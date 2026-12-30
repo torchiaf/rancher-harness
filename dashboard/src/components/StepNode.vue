@@ -25,6 +25,8 @@ const subRunTitle = computed(() => {
 
   return subRunUrl.value ? `Open its run in the other harness: ${ props.subRun.id }` : `Its run ${ props.subRun.id } is at ${ props.subRun.url }, an address inside the cluster: open this dashboard through Rancher to follow the link`;
 });
+const canRerun = computed(() => !props.step.disabled && !props.step.builtin && props.step.status !== 'pending');
+const buttons = computed(() => Number(canRerun.value) + Number(!!props.isHarness && !props.step.disabled));
 const last = computed(() => props.step.history[props.step.history.length - 1]);
 const result = computed(() => (last.value?.result === 'pass' || last.value?.result === 'fail' ? last.value.result : null));
 const time = computed(() => (props.step.startedAt ? duration(props.step.startedAt, props.step.finishedAt, now.value) : ''));
@@ -87,11 +89,24 @@ onBeforeUnmount(() => observer?.disconnect());
         class="tag outline"
       >optional</span>
       <div
-        v-if="!step.disabled && !step.builtin"
+        v-if="buttons"
         class="actions"
-        :class="{ two: isHarness }"
+        :style="{ '--buttons': buttons }"
       >
         <template v-if="isPointed(step.id)">
+          <button
+            v-if="canRerun"
+            type="button"
+            class="action"
+            :disabled="!!rerunBlocker"
+            :title="rerunBlocker || 'Edit the prompt and rerun from here'"
+            :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
+            :data-testid="`rerun-${ step.id }`"
+            @click.stop="emit('rerun', step.id)"
+            @keydown.stop
+          >
+            <i class="icon-edit" />
+          </button>
           <a
             v-if="isHarness"
             class="action"
@@ -107,19 +122,6 @@ onBeforeUnmount(() => observer?.disconnect());
           >
             <i class="icon-external-link" />
           </a>
-          <button
-            v-if="step.status !== 'pending'"
-            type="button"
-            class="action"
-            :disabled="!!rerunBlocker"
-            :title="rerunBlocker || 'Edit the prompt and rerun from here'"
-            :aria-label="`Edit the prompt of ${ step.title } and rerun from here`"
-            :data-testid="`rerun-${ step.id }`"
-            @click.stop="emit('rerun', step.id)"
-            @keydown.stop
-          >
-            <i class="icon-edit" />
-          </button>
         </template>
       </div>
     </div>
@@ -329,17 +331,14 @@ onBeforeUnmount(() => observer?.disconnect());
     overflow-y: auto;
   }
 
-  /* As wide as its buttons also without them, so that the title does not move. */
+  /* As wide as the card's buttons also while they are not shown, so that the title does not move. */
   .actions {
     display: flex;
+    flex-shrink: 0;
     gap: 4px;
-    width: 26px;
+    width: calc(var(--buttons) * 30px - 4px);
     height: 26px;
     margin: -4px -6px -4px 0;
-  }
-
-  .actions.two {
-    width: 56px;
   }
 
   .action {

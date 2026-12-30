@@ -5,7 +5,7 @@ import {
 } from 'vue';
 import EnvInput from './EnvInput.vue';
 import {
-  api, type DashboardConfig, type EnvView, type McpServerView, type SettingsView
+  api, enabledKey, type DashboardConfig, type EnvView, type McpServerView, type SettingsView
 } from '../api.ts';
 import { mcpStatus } from '../mcpStatus.ts';
 import { useRoute } from '../composables/useRoute.ts';
@@ -97,8 +97,14 @@ const fieldsOf = (a: AgentInfo) => (view.value?.env || []).filter((f) => f.agent
 const sharedWith = (f: EnvView, a: AgentInfo) => (f.agents || []).filter((n) => n !== a.name);
 const isSet = (key: string) => (view.value?.env || []).some((f) => f.key === key && f.set);
 const status = (server: string) => mcpStatus(mcp.value.find((s) => s.name === server), isSet);
-// A setting with a default (e.g. the Enabled switch) counts as set.
-const setCount = (a: AgentInfo) => fieldsOf(a).filter((f) => f.set || f.default !== undefined).length;
+// A setting with a default (e.g. the Enabled switch) counts as set; so does a choice of steps, which is empty when it is the default one.
+const setCount = (a: AgentInfo) => fieldsOf(a).filter((f) => f.set || f.default !== undefined || f.type === 'steps').length;
+// As the engine sees it when a run starts: what this agent requires itself, unless it is turned off.
+const missing = (a: AgentInfo) => {
+  const on = fieldsOf(a).find((f) => f.key === enabledKey(a.name));
+
+  return /^(false|0|no|off)$/i.test(on?.value ?? on?.default ?? '') ? [] : (a.settings || []).filter((s) => s.required && !isSet(s.key)).map((s) => s.label);
+};
 const dirty = (a: AgentInfo) => fieldsOf(a).some((f) => env[f.key] !== undefined);
 
 function discard(a: AgentInfo): void {
@@ -293,7 +299,8 @@ onBeforeUnmount(() => {
             <i class="icon-gear" /> <span class="link-label">Settings</span>
             <span
               class="text-muted"
-              :class="{ 'text-warning': setCount(h) < fieldsOf(h).length }"
+              :class="{ 'text-warning': missing(h).length }"
+              :title="missing(h).length ? `Required, not set: ${ missing(h).join(', ') }` : undefined"
             >({{ setCount(h) }}/{{ fieldsOf(h).length }} set)</span>
             <span
               v-if="dirty(h)"

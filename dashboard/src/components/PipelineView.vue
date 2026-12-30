@@ -157,10 +157,6 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 v-if="config.enabled?.[s.id] !== false"
                 class="icon-checkmark"
               />
-              <span
-                v-else
-                class="text-muted"
-              >off</span>
             </td>
             <td />
           </tr>
@@ -189,10 +185,6 @@ const harnessOf = (c: DashboardConfig, name: string) => (agentOf(c, name)?.type 
                 v-if="config.enabled?.[s.id] !== false"
                 class="icon-checkmark"
               />
-              <span
-                v-else
-                class="text-muted"
-              >off</span>
             </td>
             <td
               class="flag"

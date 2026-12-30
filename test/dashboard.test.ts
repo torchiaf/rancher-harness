@@ -232,6 +232,7 @@ test('a setting of type `steps` lists the steps of the harness its URL setting n
     enabled: false
   });
   assert.deepEqual([step('side')?.enabled, step('check')?.enabled], [false, true]);
+  assert.equal(step('memory')?.title, 'Memory', 'the built-in steps too');
 
   const own = stepsOn(steps, '');
 

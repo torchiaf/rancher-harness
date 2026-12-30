@@ -10,6 +10,7 @@ and its other inputs (**Show more** opens all of a long text), the runner and th
 The **Pipeline** page shows what a run will do before you start one: the steps, with the repository each one's
 work is for, the inputs and a preview of the graph. The inputs marked **Sub-runs only** are not in the New-run form: a harness that
 starts this one for a part of its own run gives them. **Rerun** as a new run keeps them.
+A column that would be empty is hidden: the **+n** at the end of the header names it.
 
 ## Turning steps off
 

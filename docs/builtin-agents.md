@@ -10,13 +10,14 @@ configuration's agents everywhere:
   it on or off with `enabled` – the Agents selection of the New-run form, `--disable`/`--enable` of the CLI, `enabled`
   in the REST API and the MCP `startRun`; `getPipeline` lists them in `builtins`, their agents in `agents` (flagged
   `builtin`) and their defaults in `enabled`. A disabled built-in step is skipped: its agent does not start, no LLM is
-  called. Rerunning a run from a step keeps the steps it turned off; `from` copies them.
+  called. Rerunning a run from a step keeps the steps it turned off; `from` copies them. A harness that starts runs of another one
+  chooses its built-in agents too, with a setting of type `steps` ([configurations.md](configurations.md#agent-settings-and-mcp-servers)).
 - **Running**: with the run's runner, in the run's working directory, with its `SKILL.md` and output contract; it never changes
   the run's result. The run stays **running** meanwhile: it is only passed or failed – with its
   notification, callback and result – once the built-in steps are done. Cancelling then stops only them; a rerun
   stops them too, and they run again after it.
-- **Shown**: in a **Builtin** column after the pipeline's steps (logs, prompt and artifact, like any step), tagged
-  *builtin* in the steps table of the **Pipeline** page (last in its preview, *After the pipeline*) and on the **Agents** page; `node src/cli.ts agents` lists
+- **Shown**: in a **Builtin** column after the pipeline's steps (logs, prompt and artifact, like any step), marked
+  in the *Built-in* column of the **Pipeline** page (last in its preview, *After the pipeline*), tagged *builtin* on the **Agents** page; `node src/cli.ts agents` lists
   them too.
 - **Reserved**: a configuration may not use their step ids and agent names.
 

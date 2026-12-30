@@ -466,7 +466,7 @@ export interface EnvField {
   default?: string;
 }
 
-/** A step of another harness, for a setting of type `steps`: whether it runs while nothing is chosen. */
+/** A step of another harness, its built-in ones too, for a setting of type `steps`: whether it runs while nothing is chosen. */
 export interface HarnessStep {
   id: string;
   title: string;

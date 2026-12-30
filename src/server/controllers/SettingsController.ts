@@ -67,9 +67,13 @@ export class SettingsController {
       if (!res.ok) {
         throw new Error(`HTTP ${ res.status }`);
       }
-      const { steps, agents, enabled = {} } = await res.json() as Pick<HarnessConfig, 'steps'> & { agents: { name: string; title: string }[]; enabled?: Record<string, boolean> };
+      const {
+        steps, builtins = [], agents, enabled = {}
+      } = await res.json() as {
+        steps: { id: string; agent: string }[]; builtins?: { id: string; agent: string }[]; agents: { name: string; title: string }[]; enabled?: Record<string, boolean>;
+      };
 
-      return steps.map((s) => ({
+      return [...steps, ...builtins].map((s) => ({
         id:      s.id,
         title:   agents.find((a) => a.name === s.agent)?.title || s.agent,
         enabled: field.defaults?.[s.id] ?? enabled[s.id] !== false

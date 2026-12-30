@@ -30,21 +30,22 @@ export function edgePath(a: DOMRect, b: DOMRect, skips = false, gap = GAP): stri
   return skips ? `M${ x1 },${ y1 } C${ x1 + gap / 2 },${ y1 } ${ x1 + gap / 2 },${ y2 } ${ x1 + gap },${ y2 } L${ x2 },${ y2 }` : `M${ x1 },${ y1 } C${ mx },${ y1 } ${ mx },${ y2 } ${ x2 },${ y2 }`;
 }
 
-/** The line of the loop, below the cards, from the step that checks to the one that works again, and where its label goes. */
-export function loopPath(from: DOMRect, to: DOMRect): { d: string; label: { x: number; y: number } } {
+/**
+ * The line of the loop, from the step that checks back to the one that works again, and where its label goes: below every one of
+ * the `cards` it passes.
+ */
+export function loopPath(from: DOMRect, to: DOMRect, cards: (DOMRect | null)[]): { d: string; label: { x: number; y: number } } {
   const x1 = from.left + from.width / 2;
   const x2 = to.left + to.width / 2;
-  const y1 = from.bottom;
-  const y2 = to.bottom + 6;
-  const lowest = Math.max(y1, y2);
-  const yb = lowest + 36;
+  const passed = cards.filter((c): c is DOMRect => !!c && c.right > to.left && c.left < from.right);
+  const y = Math.max(from.bottom, to.bottom, ...passed.map((c) => c.bottom)) + 24;
+  const r = 16;
 
   return {
-    d:     `M${ x1 },${ y1 } C${ x1 },${ yb } ${ x2 },${ yb } ${ x2 },${ y2 }`,
-    // A cubic Bézier only reaches ~3/4 of the way to its control points: put the label below that.
+    d:     `M${ x1 },${ from.bottom } V${ y - r } Q${ x1 },${ y } ${ x1 - r },${ y } H${ x2 + r } Q${ x2 },${ y } ${ x2 },${ y - r } V${ to.bottom + 6 }`,
     label: {
       x: (x1 + x2) / 2,
-      y: lowest + (0.75 * (yb - lowest)) + 18
+      y: y + 18
     }
   };
 }

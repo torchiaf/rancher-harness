@@ -32,7 +32,7 @@ const size = ref({
 });
 const edges = ref<Edge[]>([]);
 const loopLabel = ref<{ x: number; y: number } | null>(null);
-/** The card under the pointer or with the focus: its arrows stand out, and the cards it gets a result from or gives one to. */
+/** The card under the pointer or with the focus: its arrows stand out, and the cards at their other end. */
 const active = ref('');
 
 /** How far the loop's label (two lines) goes below the lowest card. */
@@ -101,11 +101,7 @@ const builtins = computed(() => (props.config.builtins || []).map((b) => {
 }));
 
 const touches = (e: Edge) => e.from === active.value || e.to === active.value;
-const related = computed(() => new Set([
-  active.value,
-  ...edges.value.filter(touches).flatMap((e) => [e.from, e.to]),
-  ...props.config.steps.flatMap((s) => (s.id === active.value ? s.dependsOn || [] : s.dependsOn?.includes(active.value) ? [s.id] : []))
-]));
+const related = computed(() => new Set([active.value, ...edges.value.filter(touches).flatMap((e) => [e.from, e.to])]));
 const isDim = (id: string) => !!active.value && !related.value.has(id);
 
 const {
@@ -157,7 +153,7 @@ function draw({ w, h, box }: Measured): void {
 
   loopLabel.value = null;
   if (loop && from && to) {
-    const { d, label } = loopPath(from, to);
+    const { d, label } = loopPath(from, to, props.config.steps.map((s) => box(s.id)));
 
     out.push({
       from: loop.from,
@@ -179,7 +175,7 @@ function draw({ w, h, box }: Measured): void {
     <h3><i class="icon-os-management" /> Preview</h3>
     <p class="text-muted">
       A step starts when every step it waits for is done, and gets their results.
-      Point at a step: its arrows stand out, and the steps it gets a result from or gives one to.
+      Point at a step to follow its arrows; “Also gets” names the results it has from further back.
     </p>
     <div class="panel">
       <GraphZoom
@@ -236,6 +232,7 @@ function draw({ w, h, box }: Measured): void {
             />
             <text
               v-if="loopLabel && config.loop"
+              :class="{ on: [config.loop.from, config.loop.to].includes(active) }"
               :x="loopLabel.x"
               :y="loopLabel.y"
               text-anchor="middle"
@@ -272,6 +269,8 @@ function draw({ w, h, box }: Measured): void {
               :class="{ dim: isDim(INPUTS) }"
               :data-step="INPUTS"
               :style="{ gridColumn: 1, gridRow: `2 / span ${ layout.rows }` }"
+              @mouseenter="active = INPUTS"
+              @mouseleave="active = ''"
             >
               <b>Run inputs</b>
               <ul v-if="config.inputs?.length">
@@ -580,16 +579,16 @@ function draw({ w, h, box }: Measured): void {
     stroke-dasharray: none;
   }
 
-  .edges > path {
+  .edges > path,
+  .edges > text {
     transition: opacity 0.15s;
   }
 
-  .edges.following > path {
+  .edges.following > :not(.on) {
     opacity: 0.2;
   }
 
   .edges.following > path.on {
-    opacity: 1;
     stroke-width: 2;
   }
 

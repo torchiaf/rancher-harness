@@ -308,6 +308,49 @@ pre,
   color: var(--input-text);
 }
 
+select,
+input[type="checkbox"] {
+  cursor: pointer;
+}
+
+/* The open list as a part of the page, like the one of MultiSelect: else the browser draws it, with its own cursor and colours. */
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  /* `icon-chevron-down` and `-up`, as in MultiSelect. */
+  select::picker-icon {
+    content: "\ea11";
+    font-family: icons, sans-serif;
+  }
+
+  select:open::picker-icon {
+    content: "\ea15";
+  }
+
+  select::picker(select) {
+    margin: 4px 0;
+    padding: 6px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    background: var(--dropdown-bg);
+    box-shadow: 0 4px 16px var(--shadow);
+  }
+
+  select option {
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    outline: 0;
+    background: var(--sortable-table-hover-bg);
+  }
+}
+
 .labeled-input label.checkbox {
   display: flex;
   align-items: center;

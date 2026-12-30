@@ -85,7 +85,7 @@ function draw({ w, h, box }: Measured): void {
   loopLabel.value = null;
   if (loop && from && to) {
     const looping = props.run.iteration > 1 && props.run.steps[loop.to].status === 'running';
-    const { d, label } = loopPath(from, to);
+    const { d, label } = loopPath(from, to, props.config.steps.map((s) => box(s.id)));
 
     out.push({
       d,

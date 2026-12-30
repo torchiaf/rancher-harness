@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import type { EnvView } from '../api.ts';
+import { computed, onMounted, ref } from 'vue';
+import MultiSelect from './MultiSelect.vue';
+import {
+  api, stepsOn, stepsSetting, type EnvView, type HarnessStep
+} from '../api.ts';
 
 // v-model semantics: undefined = unchanged, string = new value, null = remove.
 const props = defineProps<{ field: EnvView; modelValue: string | null | undefined }>();
@@ -23,6 +26,35 @@ const placeholder = computed(() => {
 // A boolean setting is a checkbox: unset means its default.
 const checked = computed(() => /^(true|1|yes|on)$/i.test(String(props.modelValue ?? props.field.value ?? props.field.default ?? '')));
 
+// The steps of another harness are a list to choose from; while that harness does not answer, a text.
+const steps = ref<HarnessStep[] | null>(null);
+const stepsError = ref('');
+const stepOptions = computed(() => (steps.value || []).map((s) => ({
+  value:    s.id,
+  label:    s.title,
+  title:    s.fixed ? `Always ${ s.enabled ? 'on' : 'off' } in the runs started from here` : s.id,
+  disabled: s.fixed || props.field.fromEnvironment
+})));
+const selectedSteps = computed({
+  get: () => stepsOn(steps.value || [], (props.modelValue === undefined ? props.field.value : props.modelValue) || ''),
+  set: (on) => {
+    const value = stepsSetting(steps.value || [], on);
+
+    emit('update:modelValue', value === (props.field.value ?? '') ? undefined : value);
+  }
+});
+
+async function loadSteps(): Promise<void> {
+  stepsError.value = '';
+  try {
+    steps.value = await api.harnessSteps(props.field.key);
+  } catch (e) {
+    stepsError.value = (e as Error).message;
+  }
+}
+
+onMounted(() => props.field.type === 'steps' && loadSteps());
+
 function onToggle(e: Event): void {
   const value = String((e.target as HTMLInputElement).checked);
 
@@ -39,7 +71,24 @@ function onInput(e: Event): void {
 
 <template>
   <div class="env-field">
+    <MultiSelect
+      v-if="steps"
+      :id="`env-${ field.key }`"
+      v-model="selectedSteps"
+      :label="field.label"
+      :options="stepOptions"
+    >
+      <template #label>
+        {{ field.label }} <code class="key">{{ field.key }}</code>
+        <span
+          v-if="field.fromEnvironment"
+          class="tag outline"
+          title="Set by a variable of the shell that started the harness: it cannot be changed here"
+        ><i class="icon-terminal" />&nbsp;from shell</span>
+      </template>
+    </MultiSelect>
     <div
+      v-else
       class="labeled-input"
       :class="{ removed }"
     >
@@ -108,6 +157,20 @@ function onInput(e: Event): void {
     <p class="help text-muted">
       {{ field.help }}
     </p>
+    <p
+      v-if="stepsError"
+      class="help text-muted"
+      :data-testid="`env-error-${ field.key }`"
+    >
+      <i class="icon-warning" /> No list to choose from: {{ stepsError }}. Write <code>&lt;step&gt;=on</code> or <code>&lt;step&gt;=off</code>, separated by commas, or
+      <button
+        type="button"
+        class="link"
+        @click="loadSteps"
+      >
+        try again
+      </button>.
+    </p>
   </div>
 </template>
 
@@ -123,6 +186,15 @@ function onInput(e: Event): void {
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .key {
+    margin-left: 3px;
+  }
+
+  /* It opens above the field, inside the dialog. */
+  .env-field :deep(.menu) {
+    max-height: 240px;
   }
 
   .labeled-input.removed input {
@@ -142,5 +214,17 @@ function onInput(e: Event): void {
     grid-column: 1 / -1;
     margin: 0;
     font-size: 12px;
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .link:hover {
+    text-decoration: underline;
   }
 </style>

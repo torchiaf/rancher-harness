@@ -6,11 +6,11 @@ export type {
   AttachmentInput, ChatMessage, ConnectionResult, EnvView, RunAttachment, RunEvent, RunQuestion, RunState, SettingsUpdate, SettingsView, StepConfig, StepState
 } from '../../src/types.ts';
 import type {
-  ChatMessage, ChatReply, ConnectionResult, McpServerView, SettingsUpdate, SettingsView
+  ChatMessage, ChatReply, ConnectionResult, HarnessStep, McpServerView, SettingsUpdate, SettingsView
 } from '../../src/types.ts';
 
 export type {
-  InterruptMode, McpServerView, SubRun
+  HarnessStep, InterruptMode, McpServerView, SubRun
 } from '../../src/types.ts';
 
 export type DashboardConfig = Pick<HarnessConfig, 'name' | 'checkout' | 'runner' | 'limits' | 'steps' | 'loop' | 'inputs'> & {
@@ -95,6 +95,7 @@ export const api = {
   eventsUrl:        (id: string) => `api/runs/${ encodeURIComponent(id) }/events`,
   settings:         () => request<SettingsView>('api/settings'),
   saveSettings:     (update: SettingsUpdate) => send<SettingsView>('PUT', 'api/settings', update),
+  harnessSteps:     (key: string) => request<HarnessStep[]>(`api/settings/${ encodeURIComponent(key) }/steps`),
   testConnection:   (runner: string, live: boolean) => post<ConnectionResult>('api/settings/test', {
     runner,
     live
@@ -450,6 +451,18 @@ export function isLive(run: RunState): boolean {
 /** The questions the agents of a run wait for the user to answer, oldest first; not those for the harness that started it. */
 export function openQuestions(run: RunState): RunQuestion[] {
   return run.interruptMode === 'agents' ? [] : (run.questions || []).filter((q) => q.status === 'open');
+}
+
+/** The steps that run with a setting of type `steps`: `<step>=on` or `<step>=off`, over what that harness does by itself. */
+export function stepsOn(steps: HarnessStep[], value: string): string[] {
+  const chosen = new Map(value.split(/[\s,]+/).map((item) => item.split('=') as [string, string]));
+
+  return steps.filter((s) => (s.fixed || !chosen.has(s.id) ? s.enabled : chosen.get(s.id) === 'on')).map((s) => s.id);
+}
+
+/** The setting that makes these steps run: only what differs from what that harness does by itself. */
+export function stepsSetting(steps: HarnessStep[], on: string[]): string {
+  return steps.filter((s) => !s.fixed && s.enabled !== on.includes(s.id)).map((s) => `${ s.id }=${ s.enabled ? 'off' : 'on' }`).join(',');
 }
 
 /** Mirrors StepSwitches.key: the setting that says whether the agent runs by default. */

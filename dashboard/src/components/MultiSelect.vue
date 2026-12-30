@@ -51,7 +51,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
       <span
         class="label"
         data-match
-      >{{ label }}</span>
+      ><slot name="label">{{ label }}</slot></span>
       <span class="value">
         <span class="text">{{ summary }}</span>
         <i :class="open ? 'icon-chevron-up' : 'icon-chevron-down'" />

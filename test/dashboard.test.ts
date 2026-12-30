@@ -6,7 +6,10 @@ import http from 'node:http';
 import { startServer, tmpDir } from './helpers.ts';
 import { ConfigWatcher } from '../src/server/ConfigWatcher.ts';
 import type { Runner, RunState } from '../src/types.ts';
-import { issueLabel, repoUrl, reposLabel, subRunPage } from '../dashboard/src/api.ts';
+import {
+  issueLabel, repoUrl, reposLabel, stepsOn, stepsSetting, subRunPage
+} from '../dashboard/src/api.ts';
+import type { HarnessStep } from '../src/types.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -201,6 +204,44 @@ test('GET /api/v1/runs: summaries by default, filtered by status and limited; vi
   assert.deepEqual((await list('?status=passed,failed')).map((r) => r.status), ['failed', 'passed'], 'newest first');
   assert.equal((await list('?limit=1')).length, 1);
   assert.ok((await list('?view=full')).every((r) => 'steps' in r), 'view=full returns whole states');
+});
+
+test('a setting of type `steps` lists the steps of the harness its URL setting names, and is saved as what differs there', async(t) => {
+  const { base } = await startServer(t);
+  const other = await startServer(t);
+  const save = (at: string, env: Record<string, string>) => fetch(`${ at }/api/settings`, {
+    method:  'PUT',
+    headers: { 'content-type': 'application/json' },
+    body:    JSON.stringify({ env })
+  });
+  const ask = (key = 'OTHER_STEPS') => fetch(`${ base }/api/settings/${ key }/steps`);
+
+  assert.equal((await ask('OTHER_URL')).status, 404);
+  assert.equal((await ask()).status, 409, 'its URL is not set');
+  await save(base, { OTHER_URL: 'http://127.0.0.1:1' });
+  assert.equal((await ask()).status, 502, 'nobody answers there');
+
+  await save(base, { OTHER_URL: `${ other.base }/` });
+  await save(other.base, { SIDE_ENABLED: 'false' });
+  const steps = await (await ask()).json() as HarnessStep[];
+  const step = (id: string) => steps.find((s) => s.id === id);
+
+  assert.deepEqual(step('start'), {
+    id:      'start',
+    title:   'Intake',
+    enabled: false,
+    fixed:   true
+  });
+  assert.deepEqual([step('side')?.enabled, step('check')?.enabled], [false, true]);
+
+  const own = stepsOn(steps, '');
+
+  assert.ok(!own.includes('side') && own.includes('check'));
+  assert.equal(stepsSetting(steps, own), '');
+  const changed = stepsOn(steps, 'side=on, check=off start=on');
+
+  assert.ok(changed.includes('side') && !changed.includes('check') && !changed.includes('start'), 'a fixed step is not changed');
+  assert.equal(stepsSetting(steps, changed), 'side=on,check=off');
 });
 
 test('a run does not start while an agent of the pipeline misses a required setting', async(t) => {

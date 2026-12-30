@@ -420,8 +420,15 @@ export interface SettingDecl {
   secret?: boolean;
   /** The agent cannot work without it: the step fails as `blocked` before the agent starts when it is not set. */
   required?: boolean;
-  /** `boolean`: a checkbox, saved as "true"/"false". */
-  type?: 'boolean';
+  /**
+   * `boolean`: a checkbox, saved as "true"/"false". `steps`: which steps of another harness run, saved as `<step>=on` or
+   * `<step>=off`, separated by commas, for those that differ from its own settings.
+   */
+  type?: 'boolean' | 'steps';
+  /** Of `steps`: the setting with the base URL of that harness. */
+  harness?: string;
+  /** Of `steps`: those that cannot be chosen, and whether they run. */
+  fixed?: Record<string, boolean>;
   /** Value used while it is not set. */
   default?: string;
 }
@@ -453,8 +460,18 @@ export interface EnvField {
   agents?: string[];
   /** MCP servers whose mcp.json entry references it: agents using those servers receive it. */
   mcpServers?: string[];
-  type?: 'boolean';
+  type?: SettingDecl['type'];
+  harness?: string;
+  fixed?: Record<string, boolean>;
   default?: string;
+}
+
+/** A step of another harness, for a setting of type `steps`: whether it runs there by default, or `fixed`. */
+export interface HarnessStep {
+  id: string;
+  title: string;
+  enabled: boolean;
+  fixed: boolean;
 }
 
 export interface SettingsUpdate {

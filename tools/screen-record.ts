@@ -1,10 +1,10 @@
-// Records what a page of the browser shows, through the Chrome DevTools Protocol (CDP), into an animated GIF (shown
-// inline on GitHub) and a .webm video. Dependency-free (Node >= 22.18: built-in WebSocket, native TypeScript); ffmpeg is
-// taken from the PATH, else installed once from npm (@ffmpeg-installer/<platform>-<arch>) into ~/.cache/screen-record.
+// Records what a page of the browser shows, through the Chrome DevTools Protocol (CDP), into an MP4 video
+// (H.264: every browser plays it, and GitHub shows it as a player when it is attached). Dependency-free (Node >= 22.18: built-in WebSocket, native TypeScript); ffmpeg is
+// taken from the PATH when it can write H.264, else installed once from npm (@ffmpeg-installer/<platform>-<arch>) into ~/.cache/screen-record.
 //
 //   node screen-record.ts start <dir> [--match <url part>]   start recording in the background (default: the page
 //                                                            showing localhost:8005, else the most recent page)
-//   node screen-record.ts stop <dir> <name>                  stop, and write <dir>/<name>.gif and <dir>/<name>.webm
+//   node screen-record.ts stop <dir> <name>                  stop, and write <dir>/<name>.mp4
 //   node screen-record.ts status                             list the pages the browser has open
 //
 // The browser is the one at $BROWSER_CDP_URL (the harness's browser sidecar), else http://127.0.0.1:9222 – the same
@@ -142,23 +142,24 @@ async function record(dir: string, match: string): Promise<void> {
 
 function ffmpeg(): string {
   try {
-    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-
-    return 'ffmpeg';
-  } catch {
-    // A static ffmpeg build for this platform (its npm package holds the binary), installed once.
-    const pkg = `@ffmpeg-installer/${ process.platform }-${ process.arch }`;
-    const cache = path.join(os.homedir(), '.cache', 'screen-record');
-    const bin = path.join(cache, 'node_modules', pkg, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-
-    if (!fs.existsSync(bin)) {
-      fs.mkdirSync(cache, { recursive: true });
-      execFileSync('npm', ['install', '--silent', '--no-audit', '--no-fund', '--prefix', cache, pkg], { stdio: 'inherit' });
+    if (execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { stdio: ['ignore', 'pipe', 'ignore'] }).includes('libx264')) {
+      return 'ffmpeg';
     }
-    fs.chmodSync(bin, 0o755);
-
-    return bin;
+  } catch {
+    // There is none in the PATH.
   }
+  // A static ffmpeg build for this platform (its npm package holds the binary), installed once.
+  const pkg = `@ffmpeg-installer/${ process.platform }-${ process.arch }`;
+  const cache = path.join(os.homedir(), '.cache', 'screen-record');
+  const bin = path.join(cache, 'node_modules', pkg, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+
+  if (!fs.existsSync(bin)) {
+    fs.mkdirSync(cache, { recursive: true });
+    execFileSync('npm', ['install', '--silent', '--no-audit', '--no-fund', '--prefix', cache, pkg], { stdio: 'inherit' });
+  }
+  fs.chmodSync(bin, 0o755);
+
+  return bin;
 }
 
 async function stop(dir: string, name: string): Promise<void> {
@@ -176,18 +177,15 @@ async function stop(dir: string, name: string): Promise<void> {
     throw new Error('no frames were recorded – did the page change while recording?');
   }
   const bin = ffmpeg();
-  const gif = path.join(dir, `${ name }.gif`);
-  const webm = path.join(dir, `${ name }.webm`);
+  const mp4 = path.join(dir, `${ name }.mp4`);
   const input = ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list];
 
-  execFileSync(bin, [...input, '-vf', 'fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer', gif], { cwd: dir });
-  execFileSync(bin, [...input, '-vf', 'fps=15,scale=1280:-2', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '40', '-pix_fmt', 'yuv420p', webm], { cwd: dir });
+  // yuv420p: some players show nothing else. faststart: it plays, and jumps, before the whole file is there.
+  execFileSync(bin, [...input, '-vf', 'fps=15,scale=1280:-2', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], { cwd: dir });
   for (const f of fs.readdirSync(dir).filter((f) => /^frame-\d+\.png$/.test(f) || ['frames.txt', 'recorder.pid', 'recording.json'].includes(f))) {
     fs.rmSync(path.join(dir, f));
   }
-  const size = (f: string) => `${ (fs.statSync(f).size / 1024 / 1024).toFixed(1) } MB`;
-
-  console.log(`GIF=${ gif } (${ size(gif) })\nWEBM=${ webm } (${ size(webm) })`);
+  console.log(`MP4=${ mp4 } (${ (fs.statSync(mp4).size / 1024 / 1024).toFixed(1) } MB)`);
 }
 
 try {

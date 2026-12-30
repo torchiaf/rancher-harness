@@ -126,7 +126,7 @@ Any configuration's agents can list these in their `agent.json` `tools`; they ar
 |---|---|
 | `figma.ts` | Figma REST API: node tree, styles, text, PNG/SVG exports (`FIGMA_TOKEN`) |
 | `browser-sidecar.ts` | runs a command in the chart's browser sidecar (`$BROWSER_SIDECAR_URL`) |
-| `screen-record.ts` | records a browser page over CDP (`$BROWSER_CDP_URL`) into an animated GIF and a .webm |
+| `screen-record.ts` | records a browser page over CDP (`$BROWSER_CDP_URL`) into an MP4 video |
 | `ask-user.ts` | asks a question – to the user, or to the harness that started the run – and waits for the answer (given to every agent of a run in [Interrupt Mode](runs.md#interrupt-mode)) |
 | `deploy-rancher.sh` | a Rancher to test against, created or reused (a privileged pod in the cluster, Docker locally) |
 

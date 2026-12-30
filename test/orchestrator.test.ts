@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { directDependencies } from '../src/pipeline/dag.ts';
 import { RerunRejected } from '../src/errors.ts';
+import { RunResult } from '../src/pipeline/RunResult.ts';
 import { StepSwitches } from '../src/pipeline/StepSwitches.ts';
 import {
   catalog, config, fixtureAgents, runManager, startServer, tmpDir
@@ -570,6 +571,36 @@ test('the simulate runner plays an agent\'s simulate.ts, or a generic result tha
   assert.equal(state.status, 'passed', state.error);
   assert.equal(state.iteration, 2, 'the checker\'s simulate.ts fails its first iteration (failFirst: 1)');
   assert.equal(state.steps.make.status, 'done', 'the generic result satisfies output.nonEmptyUnless');
+});
+
+test('a failed run of another harness is told as the result of its step, and this run goes on', async() => {
+  const reports = (id: string) => ({
+    status:  'done',
+    summary: 'ok',
+    result:  'failed',
+    id
+  });
+  const state = await runManager({
+    runner: fakeRunner({
+      check: checker(1),
+      ship:  () => reports('ship'),
+      start: () => reports('start')
+    })
+  }).start({
+    inputs,
+    limits: { retries: 0 }
+  }).done;
+
+  assert.equal(state.status, 'passed');
+  assert.deepEqual([state.steps.ship.status, state.steps.ship.history.at(-1)?.result], ['done', 'failed']);
+  assert.equal(state.steps.start.history.at(-1)?.result, 'done', 'only of an agent that is another harness');
+
+  const { changes } = RunResult.progress(state, '');
+  const told = (id: string) => changes.find((c) => c.step === id);
+
+  assert.deepEqual([told('ship')?.status, told('ship')?.result], ['done', 'failed'], 'the callers of the API see it too');
+  assert.equal(told('check')?.result, 'pass');
+  assert.ok(!('result' in told('start')!), 'nothing to add to its status');
 });
 
 test('the prompt lists the bundled tools of the agent (the config\'s, then the harness\'s), not CLI tools', async() => {

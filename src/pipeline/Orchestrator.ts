@@ -1301,6 +1301,8 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       fs.writeFileSync(this.#store.path(artifactRel), JSON.stringify(artifact, null, 2));
     }
     const w = warnings.length ? warnings : undefined;
+    // The step did its work, so the run goes on: it is the run of the other harness that failed.
+    const result = this.#agents[step.id].type === 'harness' && artifact.result === 'failed' ? 'failed' : artifact.status;
 
     this.state.steps[step.id].history.push({
       pass:     pass || undefined,
@@ -1308,7 +1310,7 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       status,
       summary,
       artifact: artifactRel,
-      result:   artifact.status,
+      result,
       warnings: w
     });
     this.#setStep(step.id, {
@@ -1326,9 +1328,9 @@ export class Orchestrator extends EventEmitter<{ event: [RunEvent] }> implements
       });
     }
     this.#emit(status === 'done' ? 'step.completed' : 'step.skipped', {
-      step:   step.id,
+      step: step.id,
       summary,
-      result: artifact.status
+      result
     });
   }
 

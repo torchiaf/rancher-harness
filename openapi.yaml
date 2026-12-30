@@ -383,6 +383,7 @@ components:
             type: object
             properties:
               status: { type: string }
+              result: { type: string, description: 'What the agent reported, when it is not the status: e.g. pass or fail of a check. failed: its work was a run of another harness, and that one failed' }
               iteration: { type: integer }
               summary: { type: string }
               error: { type: string }
@@ -407,6 +408,7 @@ components:
               step: { type: string }
               title: { type: string }
               status: { type: string }
+              result: { type: string, description: 'What the agent reported, when it is not the status: e.g. pass or fail of a check. failed: its work was a run of another harness, and that one failed' }
               iteration: { type: integer }
               summary: { type: string }
               error: { type: string }

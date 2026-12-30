@@ -187,6 +187,7 @@ export interface StepHistoryEntry {
   summary?: string;
   error?: string;
   artifact?: string;
+  /** The `status` its agent reported, e.g. pass or fail; `failed` when its work was a run of another harness, and that one failed. */
   result?: string;
   warnings?: string[];
 }

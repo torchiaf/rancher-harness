@@ -37,6 +37,29 @@ test('a run that passes or fails is notified once, also one started and ended be
   assert.deepEqual(titles([run()], [run({ status: 'cancelled' })]), []);
 });
 
+test('a failed run of another harness is notified each time, while the run that started it goes on', () => {
+  const shipped = (...results: string[]) => run({
+    steps: {
+      ship: {
+        id:      'ship',
+        agent:   'shipper',
+        title:   'Shipper',
+        history: results.map((result, i) => ({
+          iteration: i + 1,
+          status:    'done',
+          summary:   `Run ${ i + 1 }`,
+          result
+        }))
+      }
+    } as unknown as RunListItem['steps']
+  });
+
+  assert.deepEqual(noticesBetween([shipped()], [shipped('failed')]).map((n) => [n.title, n.body, n.source]), [['Shipper failed', 'repo#7: Run 1', 'run']]);
+  assert.deepEqual(titles([shipped('failed')], [shipped('failed')]), []);
+  assert.deepEqual(titles([shipped('failed')], [shipped('failed', 'done')]), []);
+  assert.deepEqual(titles([shipped('failed')], [shipped('failed', 'failed')]), ['Shipper failed']);
+});
+
 test('a new question and every new chat reply are notified, with who wrote them', () => {
   const [asked] = noticesBetween([run()], [run(question('open'))]);
 

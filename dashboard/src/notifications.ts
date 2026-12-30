@@ -1,4 +1,6 @@
-import { agentOf, openQuestions, runLabel, type RunListItem } from './api.ts';
+import {
+  agentOf, openQuestions, runLabel, type RunListItem, type StepState
+} from './api.ts';
 
 export interface RunNotice {
   /** The same thing seen by two tabs is one notification. */
@@ -9,11 +11,15 @@ export interface RunNotice {
   source: 'run' | 'chat';
 }
 
+/** The iterations of a step whose run in another harness failed (see subRunFailed). */
+const failedSubRuns = (step?: StepState) => (step?.history || []).filter((h) => h.status === 'done' && h.result === 'failed');
+
 const plain = (markdown: string) => markdown.replace(/[*`]+/g, '').trim();
 
 /**
  * What happened between two readings of the runs that the user wants to know: a run that passed or failed (not a
- * cancelled one: the user did that), an agent that asks something, a reply in a chat.
+ * cancelled one: the user did that), a run of another harness that failed for one of its steps, an agent that asks something,
+ * a reply in a chat.
  */
 export function noticesBetween(before: RunListItem[], after: RunListItem[]): RunNotice[] {
   const earlier = new Map(before.map((r) => [r.id, r]));
@@ -43,6 +49,19 @@ export function noticesBetween(before: RunListItem[], after: RunListItem[]): Run
           title:  `${ titleOf(m.agent) } ${ m.failed ? 'could not reply' : 'replied' }`,
           body:   `${ label }: ${ plain(m.text) }`,
           source: 'chat'
+        });
+      }
+    }
+    for (const step of Object.values(run.steps)) {
+      const failed = failedSubRuns(step);
+
+      if (failed.length > failedSubRuns(old?.steps[step.id]).length) {
+        notices.push({
+          tag:    `${ run.id }-${ step.id }-${ failed.length }`,
+          run:    run.id,
+          title:  `${ step.title } failed`,
+          body:   `${ label }: ${ plain(failed.at(-1)!.summary || 'its run in the other harness failed') }`,
+          source: 'run'
         });
       }
     }

@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import BadgeState from './BadgeState.vue';
 import {
-  api, fileBase, markdown, openQuestions, stepOf, type RunEvent, type RunState
+  api, fileBase, markdown, openQuestions, stepOf, subRunFailed, type RunEvent, type RunState
 } from '../api.ts';
 
 type Tab = 'logs' | 'artifact' | 'prompt' | 'timeline' | 'summary';
@@ -197,6 +197,11 @@ function scrollToBottom(): void {
         v-if="openQuestions(run).some((q) => q.step === stepId)"
         state="warning"
         label="Your turn"
+      />
+      <BadgeState
+        v-else-if="subRunFailed(step)"
+        state="failed"
+        title="Its run in the other harness failed. This run goes on"
       />
       <BadgeState
         v-else

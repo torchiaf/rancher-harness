@@ -580,7 +580,7 @@ const fieldNames = (fields: EnvView[]) => fields.flatMap((f) => [f.label, f.key]
           {{ form.notifications ? 'On' : 'Off' }}
         </label>
         <span class="text-muted">
-          While you are not on this page: when a run passes or fails, when an agent asks you something, and when you get a reply in a chat. Applies to this browser only.
+          While you are not on this page: when a run passes or fails, when the run of another harness that it started fails, when an agent asks you something, and when you get a reply in a chat. Applies to this browser only.
         </span>
         <div
           v-if="form.notifications && notificationPermission !== 'granted'"

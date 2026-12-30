@@ -111,7 +111,7 @@ API: `POST /api/runs/:id/rerun` with `{ "step": "<step id>", "prompt": "<text>" 
 ## Desktop notifications
 
 **Settings → Desktop notifications** (off by default) tells you what happens while you are not looking at the dashboard:
-a run that passed or failed (not one you cancelled), a question of an agent, a reply in a chat – of any run, not only the
+a run that passed or failed (not one you cancelled), a run of another harness that failed for one of its steps, a question of an agent, a reply in a chat – of any run, not only the
 open one. Click a notification to open its run. Turning it on asks for the browser's permission; both belong to that
 browser. The dashboard must be open in a tab – a browser may check a tab in the background only once a minute – and be
 served over HTTPS or from localhost.

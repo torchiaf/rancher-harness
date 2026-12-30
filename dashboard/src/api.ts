@@ -439,6 +439,11 @@ export function markdown(md: string): string {
   return out.join('');
 }
 
+/** The work of a step was a run of another harness, and that one failed: the step is done, and this run goes on. */
+export function subRunFailed(step: StepState): boolean {
+  return step.status === 'done' && step.history.at(-1)?.result === 'failed';
+}
+
 /** The agent of a step; runs saved before the harness → agent rename stored it as `harness`. */
 export function agentOf(step?: StepState): string {
   return step?.agent ?? step?.harness ?? '';

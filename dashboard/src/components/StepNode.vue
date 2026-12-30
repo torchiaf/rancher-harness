@@ -4,7 +4,7 @@ import {
 } from 'vue';
 import BadgeState from './BadgeState.vue';
 import {
-  agentOf, duration, subRunPage, type StepState, type SubRun
+  agentOf, duration, subRunFailed, subRunPage, type StepState, type SubRun
 } from '../api.ts';
 import { useNow } from '../composables/useNow.ts';
 import { usePointed } from '../composables/usePointed.ts';
@@ -64,7 +64,7 @@ onBeforeUnmount(() => observer?.disconnect());
     role="button"
     tabindex="0"
     class="node"
-    :class="[step.disabled ? 'skipped disabled' : step.status, { selected, waiting, builtin: step.builtin, harness: isHarness }]"
+    :class="[step.disabled ? 'skipped disabled' : subRunFailed(step) ? 'failed' : step.status, { selected, waiting, builtin: step.builtin, harness: isHarness }]"
     :aria-pressed="selected"
     :data-step="step.id"
     :data-testid="`node-${ step.id }`"
@@ -156,6 +156,12 @@ onBeforeUnmount(() => observer?.disconnect());
           label="Your turn"
           title="Its agent asked a question: reply in the chat"
           :data-testid="`waiting-${ step.id }`"
+        />
+        <BadgeState
+          v-else-if="subRunFailed(step)"
+          state="failed"
+          title="Its run in the other harness failed. This run goes on"
+          :data-testid="`subrun-failed-${ step.id }`"
         />
         <BadgeState
           v-else

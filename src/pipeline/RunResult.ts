@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { RunRepository } from '../storage/RunRepository.ts';
-import type { Artifact, ChatMessage, RunState } from '../types.ts';
+import type { Artifact, ChatMessage, RunState, StepState } from '../types.ts';
 
 /** What a caller (another agent, an API client) gets for a run: its outcome and every step's latest artifact. */
 export interface RunResultView {
@@ -13,7 +13,7 @@ export interface RunResultView {
   startedAt?: string;
   finishedAt?: string;
   iteration: number;
-  steps: Record<string, { status: string; iteration: number; summary?: string; error?: string }>;
+  steps: Record<string, { status: string; result?: string; iteration: number; summary?: string; error?: string }>;
   /** The latest artifact of each step that produced one: the agents' structured output (e.g. a pull request URL). */
   outputs: Record<string, Artifact>;
 }
@@ -25,7 +25,7 @@ export interface RunProgressView {
   error?: string;
   /** Pass it back as `since` to get only what happens next. */
   cursor: string;
-  changes: { step: string; title: string; status: string; iteration: number; summary?: string; error?: string; at: string }[];
+  changes: { step: string; title: string; status: string; result?: string; iteration: number; summary?: string; error?: string; at: string }[];
   /** What the agents are waiting for now, also when an earlier call returned it. `answerBy`: then the agent decides by itself. */
   questions: { id: string; step: string; title: string; question: string; options?: string[]; at: string; answerBy?: string }[];
   /** The replies to the messages sent through the API that ended since then. */
@@ -51,6 +51,13 @@ export interface RunSummaryView {
 const FINISHED = ['done', 'skipped', 'failed', 'cancelled'];
 
 export class RunResult {
+  /** What a finished step reported, when its status does not say it: a `done` check may be a `fail` (see StepHistoryEntry). */
+  static #reported({ status, history }: StepState): { result?: string } {
+    const result = FINISHED.includes(status) ? history.at(-1)?.result : undefined;
+
+    return result && result !== status ? { result } : {};
+  }
+
   /**
    * The steps that finished and the chat replies that ended after `since` (oldest first), and the open questions. The
    * returned cursor is the latest time of all of them: each is saved as soon as it happens, so what happens later
@@ -68,6 +75,7 @@ export class RunResult {
         step:      s.id,
         title:     s.title,
         status:    s.status,
+        ...RunResult.#reported(s),
         iteration: s.iteration,
         at:        s.finishedAt!,
         ...(s.summary ? { summary: s.summary } : {}),
@@ -142,6 +150,7 @@ export class RunResult {
       iteration:  state.iteration,
       steps:      Object.fromEntries([...Object.values(state.steps), ...Object.values(state.builtins || {})].map((s) => [s.id, {
         status:    s.status,
+        ...RunResult.#reported(s),
         iteration: s.iteration,
         ...(s.summary ? { summary: s.summary } : {}),
         ...(s.error ? { error: s.error } : {})

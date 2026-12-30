@@ -635,7 +635,7 @@ export class HarnessCli {
     case 'step.log': return void (verbose && console.log(paint('skipped', `    ${ e.step } │ ${ String(e.text).trimEnd() }`)));
     case 'step.question': return console.log(paint('loop', `${ it } ? ${ e.step } asks (${ e.id }): ${ e.question }\n    answer in the dashboard, or: node src/cli.ts answer <run-id> ${ e.id } "<answer>"`));
     case 'step.answer': return console.log(`${ it } ${ paint('done', '✔') } ${ e.step } got its answer: ${ e.answer }`);
-    case 'step.completed': return console.log(`${ it } ${ e.result !== 'fail' ? paint('done', '✔') : paint('cancelled', '✖') } ${ e.step } – ${ e.summary }`);
+    case 'step.completed': return console.log(`${ it } ${ !['fail', 'failed'].includes(String(e.result)) ? paint('done', '✔') : paint('cancelled', '✖') } ${ e.step } – ${ e.summary }`);
     case 'step.skipped': return console.log(`${ it } ${ paint('skipped', '↷') } ${ e.step } – ${ e.summary }`);
     case 'step.error': return console.log(`${ it } ${ paint('failed', '!') } ${ e.step } attempt ${ e.attempt }: ${ e.error }`);
     case 'subrun.cancelled': return console.log(`${ paint('cancelled', '✖') } ${ e.summary }`);

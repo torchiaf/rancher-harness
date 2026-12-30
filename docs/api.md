@@ -16,7 +16,7 @@ Runs take minutes, so it is asynchronous:
 | `POST /api/v1/runs` | starts a run with `inputs: { <key>: <value> }`; answers `202 Accepted` with the run id and a `Location` |
 | `GET /api/v1/runs/{id}/wait?since=<cursor>` | follows it: returns as soon as something happened or the run ended – at most 240 s –, with only what is new since the previous call's `cursor`: the steps that finished, questions, chat replies |
 | `GET /api/v1/runs?status=running` | a summary of each run; `view=full` for whole states |
-| `GET /api/v1/runs/{id}/result` | the status, each step's summary and the latest artifact of every step in `outputs` |
+| `GET /api/v1/runs/{id}/result` | the status, each step's status and summary (and its `result` when the status does not say it: `fail` of a check, `failed` when its run in another harness failed) and the latest artifact of every step in `outputs` |
 | `GET /api/v1/runs/{id}/events` | everything as it happens (SSE) |
 
 - **For services**: a `callbackUrl` is called with the result when the run ends, also after a rerun; an `Idempotency-Key` header
